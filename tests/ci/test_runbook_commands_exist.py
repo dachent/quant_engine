@@ -16,7 +16,10 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNBOOKS = (ROOT / "docs" / "decision-refresh-runbook.md",)
+RUNBOOKS = (
+    ROOT / "docs" / "decision-refresh-runbook.md",
+    ROOT / "docs" / "static-archive-runbook.md",
+)
 COMMAND = re.compile(r"python (tools/[a-z0-9_]+\.py) ([a-z][a-z0-9-]*)\b")
 
 
