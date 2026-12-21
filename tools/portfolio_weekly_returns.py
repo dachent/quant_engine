@@ -24,6 +24,7 @@ from quant_engine.core import (
     SourceArtifact,
     VerificationStatus,
     hash_file,
+    is_nyse_trading_day,
     last_nyse_trading_day,
     publish_generation,
     read_current,
@@ -36,8 +37,10 @@ from quant_engine.portfolio_ledger import decimal_text
 import series_label
 
 
-BUILDER_VERSION: Final = "0.5.0"
+BUILDER_VERSION: Final = "0.6.0"
 SCHEMA_VERSION: Final = 2
+# Calendar buckets published beside the ISO weeks; compounded from the same daily rows.
+PERIODS: Final = ("month", "year")
 STRATEGY_MODES: Final = ("LIVE_ONLY", "LIVE_PLUS_BACKTEST")
 PUBLIC_SOURCES: Final = {
     "us-economic": (
@@ -128,11 +131,12 @@ def _flag_week_origins(
     metadata: dict[str, list[Any]],
     backtest_days: Iterable[date],
     live_layer: str,
+    period: str = "week",
 ) -> None:
     flag = ORIGIN_FLAG_BY_LAYER.get(live_layer)
     if flag is None:
         return
-    backtest_weeks = {_week_start(day).isoformat() for day in backtest_days}
+    backtest_weeks = {_period_start(day, period).isoformat() for day in backtest_days}
     for key, entry in metadata.items():
         origin = ORIGIN_BACKTEST_FLAG if key in backtest_weeks else flag
         entry[4] = [*entry[4], origin]
@@ -223,8 +227,60 @@ def _decimal_text(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def _period_start(day: date, period: str = "week") -> date:
+    """First day of the ISO week, calendar month or calendar year holding day."""
+
+    if period == "week":
+        return day - timedelta(days=day.weekday())
+    if period == "month":
+        return day.replace(day=1)
+    return day.replace(month=1, day=1)
+
+
+def _period_last_day(start: date, period: str = "week") -> date:
+    if period == "week":
+        return start + timedelta(days=6)
+    if period == "month":
+        return (start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(
+            days=1
+        )
+    return date(start.year, 12, 31)
+
+
+def _period_complete_through(
+    start: date, calendar_basis: str, period: str = "week"
+) -> date:
+    """The date from which a period holds every observation its calendar can produce.
+
+    A seven-day calendar (crypto) is complete on the period's last calendar day; a
+    weekday calendar is complete on the period's last trading day, so a Friday
+    cutoff, or a Thursday cutoff before Good Friday, is a complete trading week.
+    """
+
+    last = _period_last_day(start, period)
+    if calendar_basis == "CALENDAR_7_DAY":
+        return last
+    return last_nyse_trading_day(
+        start + timedelta(days=4) if period == "week" else last
+    )
+
+
+def _period_first_expected(start: date, calendar_basis: str, period: str) -> date:
+    """First day a complete period can hold: its start, or its first trading day.
+
+    Weeks keep their Monday; a month or year that opens on a weekend or holiday is
+    not a late source start when its first trading day is observed.
+    """
+
+    day = start
+    if period != "week" and calendar_basis != "CALENDAR_7_DAY":
+        while not is_nyse_trading_day(day):
+            day += timedelta(days=1)
+    return day
+
+
 def _week_start(day: date) -> date:
-    return day - timedelta(days=day.weekday())
+    return _period_start(day, "week")
 
 
 def _last_trading_day_of_week(start: date) -> date:
@@ -234,22 +290,24 @@ def _last_trading_day_of_week(start: date) -> date:
 
 
 def _week_complete_through(start: date, calendar_basis: str) -> date:
-    """The date from which a week holds every observation its calendar can produce.
-
-    A seven-day calendar (crypto) is complete on the Sunday; a weekday calendar is
-    complete on the week's last trading day, so a Friday cutoff, or a Thursday cutoff
-    before Good Friday, is a complete trading week.
-    """
-
-    if calendar_basis == "CALENDAR_7_DAY":
-        return start + timedelta(days=6)
-    return _last_trading_day_of_week(start)
+    return _period_complete_through(start, calendar_basis, "week")
 
 
 def current_week_is_partial(as_of: date) -> bool:
     """True only while data stops before the last trading day of the as-of week."""
 
     return as_of < _last_trading_day_of_week(_week_start(as_of))
+
+
+def _current_period(as_of: date, period: str) -> dict[str, Any]:
+    start = _period_start(as_of, period)
+    return {
+        "data_through_date": as_of.isoformat(),
+        "default_visible": True,
+        "is_partial": as_of < _period_complete_through(start, "WEEKDAY", period),
+        "period_end": _period_last_day(start, period).isoformat(),
+        "period_start": start.isoformat(),
+    }
 
 
 def _current_week(as_of: date) -> dict[str, Any]:
@@ -265,7 +323,10 @@ def _current_week(as_of: date) -> dict[str, Any]:
 
 
 def _weekly_series(
-    observations: Iterable[tuple[date, Decimal]], *, as_of: date
+    observations: Iterable[tuple[date, Decimal]],
+    *,
+    as_of: date,
+    period: str = "week",
 ) -> tuple[dict[str, str], dict[str, list[Any]], str]:
     daily: dict[date, Decimal] = {}
     for observed_date, observed_return in observations:
@@ -281,7 +342,7 @@ def _weekly_series(
     )
     grouped: dict[date, list[tuple[date, Decimal]]] = {}
     for observed_date, observed_return in sorted(daily.items()):
-        start = _week_start(observed_date)
+        start = _period_start(observed_date, period)
         grouped.setdefault(start, []).append((observed_date, observed_return))
     first_observed = min(daily)
     last_observed = max(daily)
@@ -294,17 +355,19 @@ def _weekly_series(
         actual_start = rows[0][0]
         actual_end = rows[-1][0]
         boundary_reasons: list[str] = []
-        if actual_start == first_observed and actual_start > start:
+        if actual_start == first_observed and actual_start > _period_first_expected(
+            start, calendar_basis, period
+        ):
             boundary_reasons.append("SOURCE_START")
-        expected_end = _week_complete_through(start, calendar_basis)
+        expected_end = _period_complete_through(start, calendar_basis, period)
         if (
             actual_end == last_observed
             and actual_end < min(expected_end, as_of)
-            and start <= _week_start(as_of)
+            and start <= _period_start(as_of, period)
         ):
             boundary_reasons.append("SOURCE_END")
-        if start == _week_start(as_of) and as_of < _week_complete_through(
-            start, calendar_basis
+        if start == _period_start(as_of, period) and as_of < _period_complete_through(
+            start, calendar_basis, period
         ):
             boundary_reasons.append("CURRENT_AS_OF")
         status = (
@@ -361,6 +424,45 @@ def _coverage(values: Mapping[str, str]) -> dict[str, Any]:
         "status": "AVAILABLE_SPARSE_MAP_ABSENT_IS_UNAVAILABLE",
         "weekly_observations": len(values),
     }
+
+
+def _period_coverage(values: Mapping[str, str], period: str) -> dict[str, Any]:
+    if not values:
+        return {
+            "first_period": None,
+            "internal_missing_periods": 0,
+            "last_period": None,
+            "period_observations": 0,
+            "status": "UNAVAILABLE_NO_PERIOD_OBSERVATIONS",
+        }
+    first = date.fromisoformat(min(values))
+    last = date.fromisoformat(max(values))
+    span = (last.year - first.year) * (12 if period == "month" else 1)
+    if period == "month":
+        span += last.month - first.month
+    return {
+        "first_period": first.isoformat(),
+        "internal_missing_periods": span + 1 - len(values),
+        "last_period": last.isoformat(),
+        "period_observations": len(values),
+        "status": "AVAILABLE_SPARSE_MAP_ABSENT_IS_UNAVAILABLE",
+    }
+
+
+def _period_returns(
+    observations: Sequence[tuple[date, Decimal]], as_of: date
+) -> dict[str, dict[str, Any]]:
+    """Calendar month and year returns, bucketed and compounded exactly as the weeks."""
+
+    out: dict[str, dict[str, Any]] = {}
+    for period in PERIODS:
+        values, meta, _basis = _weekly_series(observations, as_of=as_of, period=period)
+        out[period] = {
+            "coverage": _period_coverage(values, period),
+            "observation_meta": meta,
+            "values": values,
+        }
+    return out
 
 
 @dataclass(frozen=True)
@@ -682,6 +784,29 @@ def _load_gap_fills(
     )
 
 
+def _gap_fill_days(
+    values: Mapping[str, str], fill: GapFill, as_of: date
+) -> tuple[list[str], dict[date, Decimal]]:
+    """The unobserved weeks between observed segments and the fill days inside them."""
+
+    first = date.fromisoformat(min(values))
+    last = date.fromisoformat(max(values))
+    gap_weeks: list[str] = []
+    cursor = first
+    while cursor <= last:
+        key = cursor.isoformat()
+        if key not in values:
+            gap_weeks.append(key)
+        cursor += timedelta(days=7)
+    gap_set = set(gap_weeks)
+    inside = {
+        day: value
+        for day, value in fill.observations.items()
+        if _week_start(day).isoformat() in gap_set and day <= as_of
+    }
+    return gap_weeks, inside
+
+
 def _apply_gap_fill(
     values: dict[str, str],
     observation_meta: dict[str, list[Any]],
@@ -694,25 +819,11 @@ def _apply_gap_fill(
         raise WeeklyReturnError(
             f"gap fill target has no weeks: {fill.strategy_series_id}"
         )
-    first = date.fromisoformat(min(values))
-    last = date.fromisoformat(max(values))
-    gap_weeks: list[str] = []
-    cursor = first
-    while cursor <= last:
-        key = cursor.isoformat()
-        if key not in values:
-            gap_weeks.append(key)
-        cursor += timedelta(days=7)
+    gap_weeks, inside = _gap_fill_days(values, fill, as_of)
     if not gap_weeks:
         raise WeeklyReturnError(
             f"gap fill declared but the series has no gap: {fill.strategy_series_id}"
         )
-    gap_set = set(gap_weeks)
-    inside = {
-        day: value
-        for day, value in fill.observations.items()
-        if _week_start(day).isoformat() in gap_set and day <= as_of
-    }
     fill_values, fill_meta, _calendar = _weekly_series(inside.items(), as_of=as_of)
     unfilled = [week for week in gap_weeks if week not in fill_values]
     if unfilled:
@@ -841,6 +952,7 @@ def _strategy_rows(
         observation_meta_by_mode: dict[str, dict[str, list[Any]]] = {}
         calendar_by_mode: dict[str, str] = {}
         mode_coverage: dict[str, dict[str, Any]] = {}
+        period_by_mode: dict[str, dict[str, dict[str, Any]]] = {}
         for mode in STRATEGY_MODES:
             item = compositions[mode][series_id]
             version = _text(item.get("strategy_version"), "strategy version")
@@ -899,11 +1011,23 @@ def _strategy_rows(
             values, observation_meta, calendar_basis = _weekly_series(
                 selected, as_of=as_of
             )
+            fill = fills.get(series_id) if mode == GAP_FILL_MODE else None
+            fill_days = (
+                _gap_fill_days(values, fill, as_of)[1] if fill and values else {}
+            )
+            periods = _period_returns([*selected, *fill_days.items()], as_of)
             research_detail: dict[str, Any] = {}
             if mode == GAP_FILL_MODE and live:
                 _flag_week_origins(
                     observation_meta, [row[0] for row in backtest], live_layer
                 )
+                for period in PERIODS:
+                    _flag_week_origins(
+                        periods[period]["observation_meta"],
+                        [row[0] for row in backtest],
+                        live_layer,
+                        period,
+                    )
                 labels = _segment_labels(
                     series_id, [("BACKTEST", backtest), (live_layer, live)]
                 )
@@ -919,6 +1043,22 @@ def _strategy_rows(
                 values, observation_meta, fill_detail = _apply_gap_fill(
                     values, observation_meta, fills[series_id], as_of
                 )
+            if fill and fill_days:
+                for period in PERIODS:
+                    own = {
+                        _period_start(day, period).isoformat() for day, _ in selected
+                    }
+                    for day in fill_days:
+                        entry = periods[period]["observation_meta"][
+                            _period_start(day, period).isoformat()
+                        ]
+                        # a month or year of fill days only is that fill's origin, never the live flag
+                        entry[4] = (
+                            [*entry[4], fill.origin_flag]
+                            if _period_start(day, period).isoformat() in own
+                            else [fill.origin_flag]
+                        )
+            period_by_mode[mode] = periods
             values_by_mode[mode] = values
             observation_meta_by_mode[mode] = observation_meta
             calendar_by_mode[mode] = calendar_basis
@@ -956,6 +1096,20 @@ def _strategy_rows(
                 "display_name": series_id,
                 "mode_coverage": mode_coverage,
                 "observation_meta_by_mode": observation_meta_by_mode,
+                "period_returns": {
+                    period: {
+                        key: {
+                            mode: period_by_mode[mode][period][field]
+                            for mode in STRATEGY_MODES
+                        }
+                        for key, field in (
+                            ("coverage_by_mode", "coverage"),
+                            ("observation_meta_by_mode", "observation_meta"),
+                            ("values_by_mode", "values"),
+                        )
+                    }
+                    for period in PERIODS
+                },
                 "primary_group": "STRATEGY",
                 "return_basis": "STRATEGY_TOTAL_RETURN",
                 "series_id": f"strategy:{series_id}",
@@ -1155,6 +1309,7 @@ def _public_rows(
                 "display_name": display_name,
                 "primary_group": primary_group,
                 "observation_meta": observation_meta,
+                "period_returns": _period_returns(list(observations), as_of),
                 "return_basis": return_basis,
                 "series_id": canonical_id,
                 "source_key": source_key,
@@ -1193,6 +1348,7 @@ def _public_rows(
             "display_name": f"{column} · {CORE_BENCHMARKS[column]}",
             "primary_group": market_group,
             "observation_meta": observation_meta,
+            "period_returns": _period_returns(list(observations), as_of),
             "return_basis": market_basis,
             "series_id": canonical_id,
             "source_key": "core-benchmark-market",
@@ -1242,6 +1398,28 @@ def build_weekly_returns(
         else:
             for values in row["values_by_mode"].values():
                 weeks.update(values)
+    period_axes: dict[str, Any] = {}
+    for period in PERIODS:
+        keys: set[str] = set()
+        for row in rows:
+            block = row["period_returns"][period]
+            if "values" in block:
+                keys.update(block["values"])
+            else:
+                for values in block["values_by_mode"].values():
+                    keys.update(values)
+        current = _current_period(as_of, period)
+        keys.add(current["period_start"])
+        period_axes[period] = {
+            "current_period": current,
+            "periods": sorted(keys),
+            "policy": {
+                "absent_value": "UNAVAILABLE_NOT_ZERO",
+                "aggregation": "PRODUCT_OF_ONE_PLUS_DAILY_RETURN_MINUS_ONE",
+                "boundary": f"CALENDAR_{period.upper()}",
+                "non_trading_dates": "NO_OBSERVATION_REQUIRED",
+            },
+        }
     current_week = _current_week(as_of)
     current_week_start = date.fromisoformat(current_week["week_start"])
     weeks.add(current_week_start.isoformat())
@@ -1263,6 +1441,7 @@ def build_weekly_returns(
             "INDUSTRY",
             "CORE_BENCHMARK",
         ],
+        "period_axes": period_axes,
         "observation_meta_fields": [
             "daily_observation_count",
             "actual_observed_start",

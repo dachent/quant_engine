@@ -665,6 +665,7 @@
     attribution: "Factors & alpha",
     dependence: "Dependence",
     weekly: "Weekly returns",
+    monthly: "Monthly & annual returns",
     performance: "Performance charts",
     modelvsactual: "Model vs actual",
     concepts: "Strategy concepts",
@@ -3055,6 +3056,153 @@
     renderWeeklyTable();
   }
 
+  // Monthly and annual returns: the weekly tab's series, modes, groups and bases, bucketed by calendar month or year
+  // by the producer (data.weekly_returns.period_returns); nothing is derived from the weekly values here.
+  const periodAxes = weekly?.period_axes;
+  const periodLabels = { month: { noun: "month", plural: "months", title: "Monthly", windows: ["12", "24", "36", "full"], intensity: 0.15, page: 36 }, year: { noun: "year", plural: "years", title: "Annual", windows: ["3", "5", "full"], intensity: 0.5, page: 20 } };
+  let selectedPeriod = "month";
+  let selectedPeriodMode = weekly?.default_evidence_mode || "LIVE_ONLY";
+  let selectedPeriodGroup = "STRATEGY";
+  let selectedPeriodWindow = "12";
+  let periodPage = 0;
+  let periodSearch = "";
+  let includeCurrentPeriod = true;
+  let selectedPeriodCell = null;
+
+  function periodBlock(row) { return row.period_returns?.[selectedPeriod]; }
+
+  function periodValue(row, key) {
+    if (performanceLineageMismatch && row.primary_group === "STRATEGY") return null;
+    const block = periodBlock(row);
+    if (row.primary_group === "STRATEGY") return block?.values_by_mode?.[selectedPeriodMode]?.[key] ?? null;
+    return block?.values?.[key] ?? null;
+  }
+
+  function periodMeta(row, key) {
+    const block = periodBlock(row);
+    const raw = row.primary_group === "STRATEGY" ? block?.observation_meta_by_mode?.[selectedPeriodMode]?.[key] : block?.observation_meta?.[key];
+    if (!Array.isArray(raw) || raw.length !== 5) return null;
+    return { dailyCount: raw[0], actualStart: raw[1], actualEnd: raw[2], coverageStatus: raw[3], boundaryReasons: raw[4] || [] };
+  }
+
+  function periodHeading(key) {
+    return selectedPeriod === "year" ? key.slice(0, 4) : key.slice(0, 7);
+  }
+
+  function periodVisibleKeys() {
+    const axis = periodAxes[selectedPeriod];
+    const all = (axis.periods || []).filter((key) => includeCurrentPeriod || key !== axis.current_period?.period_start);
+    if (selectedPeriodWindow !== "full") return all.slice(-Number(selectedPeriodWindow));
+    const pageSize = periodLabels[selectedPeriod].page;
+    const end = Math.max(0, all.length - periodPage * pageSize);
+    return all.slice(Math.max(0, end - pageSize), end);
+  }
+
+  function renderPeriodDetail() {
+    const labels = periodLabels[selectedPeriod];
+    if (!selectedPeriodCell) {
+      $("#monthly-detail-title").textContent = "Choose a period cell";
+      $("#monthly-detail").innerHTML = `<div class="callout callout-neutral">A selected cell discloses its canonical series, source, return basis, evidence mode, ${labels.noun} boundary, and explicit availability state.</div>`;
+      return;
+    }
+    const row = weekly.series.find((item) => item.series_id === selectedPeriodCell.seriesId);
+    if (!row) return;
+    const key = selectedPeriodCell.key;
+    $("#monthly-detail-title").textContent = `${row.display_name} · ${labels.noun} of ${periodHeading(key)}`;
+    if (performanceLineageMismatch && row.primary_group === "STRATEGY") {
+      $("#monthly-detail").innerHTML = `<div class="validation-card"><div><strong>${labels.title} return withheld</strong><span>— UNAVAILABLE_SOURCE_LINEAGE_MISMATCH · ${safe(performanceLineageReason)}</span></div><div class="validation-score">UNAVAILABLE_SOURCE_LINEAGE_MISMATCH</div></div>`;
+      return;
+    }
+    const value = periodValue(row, key);
+    const meta = periodMeta(row, key);
+    const reasons = meta?.boundaryReasons?.length ? meta.boundaryReasons.map(humanStatus).join(", ") : "None";
+    $("#monthly-detail").innerHTML = `<div class="validation-card"><div><strong>${labels.title} return</strong><span>${value == null ? `No accepted observation in this ${labels.noun}` : "Compounded from accepted daily returns"}</span></div><div class="validation-score">${value == null ? "UNAVAILABLE" : pct(value, 2)}</div></div><div class="validation-card"><div><strong>Series</strong><span>${safe(row.series_id)} · ${safe(humanStatus(row.return_basis))} · ${safe(row.source_key || "")}</span></div><div class="validation-score">${safe(humanStatus(row.primary_group))}</div></div><div class="validation-card"><div><strong>Observed days</strong><span>${meta ? `${safe(meta.actualStart)} to ${safe(meta.actualEnd)}` : "No observation"} · boundary: ${safe(reasons)}</span></div><div class="validation-score">${meta ? safe(meta.dailyCount) : "—"}</div></div>`;
+  }
+
+  function renderPeriodTable() {
+    const labels = periodLabels[selectedPeriod];
+    if (!periodAxes || !weekly?.series?.length || !weekly.series.every((row) => row.period_returns)) {
+      $("#monthly-table").innerHTML = `<div class="callout callout-danger">Monthly and annual returns are unavailable in this snapshot: the governed weekly generation predates calendar-period returns.</div>`;
+      renderKpis("#monthly-kpis", [["Status", "UNAVAILABLE", "No calendar-period returns in this generation", "danger"]]);
+      return;
+    }
+    const axis = periodAxes[selectedPeriod];
+    const query = periodSearch.toLowerCase();
+    const queryMatch = (row) => !query || `${row.display_name} ${row.series_id} ${row.source_key}`.toLowerCase().includes(query);
+    const groupRows = weekly.series.filter((row) => (selectedPeriodGroup === "ALL" || row.display_groups.includes(selectedPeriodGroup)) && queryMatch(row));
+    const pinnedIds = new Set(Array.isArray(data.performance_tab?.benchmarks) ? data.performance_tab.benchmarks.map((item) => item.series_id) : []);
+    const pinnedRows = selectedPeriodGroup === "STRATEGY" ? weekly.series.filter((row) => pinnedIds.has(row.series_id) && !groupRows.includes(row) && queryMatch(row)) : [];
+    const pinnedSet = new Set(pinnedRows);
+    const rows = [...groupRows, ...pinnedRows];
+    const keys = periodVisibleKeys();
+    const missingCells = rows.reduce((count, row) => count + keys.filter((key) => periodValue(row, key) == null).length, 0);
+    renderKpis("#monthly-kpis", [
+      ["Visible series", String(rows.length), `${weeklyGroupLabels[selectedPeriodGroup] || selectedPeriodGroup}${pinnedRows.length ? ` + ${pinnedRows.length} pinned benchmark${pinnedRows.length === 1 ? "" : "s"}` : ""}`],
+      [`Displayed ${labels.plural}`, String(keys.length), selectedPeriodWindow === "full" ? `Full-history page ${periodPage + 1}` : `Latest ${selectedPeriodWindow}`],
+      ["Unavailable cells", String(missingCells), "Missing is never zero", missingCells ? "warning" : "positive"],
+      performanceLineageMismatch && selectedPeriodGroup === "STRATEGY"
+        ? ["Strategy evidence", "—", `UNAVAILABLE_SOURCE_LINEAGE_MISMATCH · ${performanceLineageReason}`, "danger"]
+        : ["Strategy evidence", humanStatus(selectedPeriodMode), selectedPeriodMode === "LIVE_ONLY" ? "Authoritative default" : "Version-matched pre-live backtest", selectedPeriodMode === "LIVE_ONLY" ? "positive" : "warning"],
+    ]);
+    const header = `<thead><tr><th scope="col">Series / basis</th>${keys.map((key) => `<th scope="col"><span class="weekly-date">${safe(periodHeading(key))}</span></th>`).join("")}</tr></thead>`;
+    const body = rows.map((row) => `<tr><th scope="row"><span class="cell-primary">${safe(row.display_name)}</span><span class="cell-secondary">${safe(humanStatus(row.return_basis))}${pinnedSet.has(row) ? " · pinned benchmark" : ""}</span></th>${keys.map((key) => {
+      const value = periodValue(row, key);
+      const meta = periodMeta(row, key);
+      const numeric = value == null ? null : Number(value);
+      const intensity = numeric == null ? 0 : Math.min(1, Math.abs(numeric) / labels.intensity);
+      const partial = meta?.coverageStatus === "PARTIAL_BOUNDARY";
+      return `<td><button type="button" class="weekly-cell ${numeric == null ? "is-unavailable" : numeric < 0 ? "is-negative" : "is-positive"} ${partial ? "is-partial" : ""}" style="--weekly-intensity:${intensity}" data-monthly-series="${safe(row.series_id)}" data-monthly-key="${safe(key)}" aria-label="${safe(row.display_name)} ${safe(periodHeading(key))} ${numeric == null ? "unavailable" : pct(value, 2)}${partial ? " partial boundary" : ""}">${numeric == null ? "—" : pct(value, 1)}</button></td>`;
+    }).join("")}</tr>`).join("");
+    const current = axis.current_period || {};
+    const currentVisible = keys.includes(current.period_start);
+    const currentCellPartial = currentVisible && rows.some((row) => periodMeta(row, current.period_start)?.coverageStatus === "PARTIAL_BOUNDARY");
+    const partialLabel = currentVisible && (current.is_partial === true || currentCellPartial) ? ` · PARTIAL · data through ${safe(current.data_through_date || "unavailable")}` : "";
+    $("#monthly-table").innerHTML = `<table class="weekly-table"><caption>${labels.title} returns${partialLabel}; absent cells are unavailable, not zero</caption>${header}<tbody>${body || `<tr><td colspan="${keys.length + 1}">No series match the current filter.</td></tr>`}</tbody></table>`;
+    prepareScrollableTableRegions();
+    $("#monthly-table-title").textContent = `${selectedPeriodWindow === "full" ? `Full history · page ${periodPage + 1}` : `Latest ${selectedPeriodWindow} ${labels.plural}`}${partialLabel}`;
+    $("#monthly-page-older").disabled = selectedPeriodWindow !== "full" || keys[0] === (axis.periods || [])[0];
+    $("#monthly-page-newer").disabled = selectedPeriodWindow !== "full" || periodPage === 0;
+    $$('[data-monthly-series]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodCell = { seriesId: button.dataset.monthlySeries, key: button.dataset.monthlyKey };
+      renderPeriodDetail();
+    }));
+    renderPeriodDetail();
+  }
+
+  function renderMonthly() {
+    const labels = periodLabels[selectedPeriod];
+    $("#monthly-current-toggle").checked = includeCurrentPeriod;
+    const groups = ["ALL", ...(weekly?.display_groups || [])];
+    $("#monthly-group-selector").innerHTML = groups.map((group) => `<button type="button" class="segment ${group === selectedPeriodGroup ? "is-active" : ""}" data-monthly-group="${safe(group)}" aria-pressed="${group === selectedPeriodGroup}">${safe(weeklyGroupLabels[group] || group)}</button>`).join("");
+    $$('[data-monthly-group]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodGroup = button.dataset.monthlyGroup;
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $("#monthly-window-selector").innerHTML = labels.windows.map((window) => `<button type="button" class="segment ${window === selectedPeriodWindow ? "is-active" : ""}" data-monthly-window="${window}" aria-pressed="${window === selectedPeriodWindow}">${window === "full" ? "Full" : `${window} ${labels.plural}`}</button>`).join("");
+    $$('[data-monthly-window]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodWindow = button.dataset.monthlyWindow;
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $$('[data-monthly-period]').forEach((button) => {
+      const active = button.dataset.monthlyPeriod === selectedPeriod;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    $$('[data-monthly-mode]').forEach((button) => {
+      const available = (weekly?.strategy_evidence_modes || []).includes(button.dataset.monthlyMode);
+      button.disabled = !available;
+      const active = button.dataset.monthlyMode === selectedPeriodMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+      if (!available) button.title = button.dataset.monthlyMode === "LIVE_PLUS_BACKTEST" ? weekly.hybrid_mode_reason : "This accepted weekly generation has no requested mode";
+    });
+    renderPeriodTable();
+  }
+
   let tierFilter = "all";
   let candidateSearch = "";
   function renderCandidateTable() {
@@ -4189,6 +4337,7 @@
     attribution: renderAttribution,
     dependence: renderDependence,
     weekly: renderWeekly,
+    monthly: renderMonthly,
     performance: renderPerformance,
     modelvsactual: renderModelVsActual,
     concepts: renderConcepts,
@@ -4391,6 +4540,31 @@
     });
     $("#weekly-page-older").addEventListener("click", () => { weeklyPage += 1; selectedWeeklyCell = null; renderWeeklyTable(); });
     $("#weekly-page-newer").addEventListener("click", () => { weeklyPage = Math.max(0, weeklyPage - 1); selectedWeeklyCell = null; renderWeeklyTable(); });
+    $$('[data-monthly-period]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriod = button.dataset.monthlyPeriod;
+      selectedPeriodWindow = periodLabels[selectedPeriod].windows[0];
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $$('[data-monthly-mode]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodMode = button.dataset.monthlyMode;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $("#monthly-current-toggle").addEventListener("change", (event) => {
+      includeCurrentPeriod = event.target.checked;
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    });
+    $("#monthly-search").addEventListener("input", (event) => {
+      periodSearch = event.target.value.trim();
+      selectedPeriodCell = null;
+      renderPeriodTable();
+    });
+    $("#monthly-page-older").addEventListener("click", () => { periodPage += 1; selectedPeriodCell = null; renderPeriodTable(); });
+    $("#monthly-page-newer").addEventListener("click", () => { periodPage = Math.max(0, periodPage - 1); selectedPeriodCell = null; renderPeriodTable(); });
     $$('[data-matrix]').forEach((button) => button.addEventListener("click", () => {
       selectedMatrix = button.dataset.matrix;
       if (selectedMatrix !== "observed_pearson") selectedCorrelationWindow = "full";

@@ -139,6 +139,14 @@ without preserving stale calculations or hard-coded operator conclusions.
   conceptual priors for unavailable pairs, and PSD projection. It is
   descriptive only; the correlation-one bound remains the explicit readiness
   governor.
+- Monthly and annual returns come from the same accepted weekly-returns generation
+  (`period_axes` and each row's `period_returns`, additive to schema 2). Every row
+  compounds the same accepted daily returns as `product(1 + r) - 1`, bucketed by
+  calendar month or calendar year instead of ISO week, with the same evidence modes,
+  return bases, partial-boundary flags (a period whose first trading day is observed
+  is not a late source start), origin flags and unavailable-not-zero rule. They are
+  never built from weekly values, because weeks straddle month and year ends.
+  A generation without them still loads and the Monthly view names itself unavailable.
 - Weekly returns come only from the accepted
   `<portfolio-root>/analytics/weekly-returns` generation. Every row uses an ISO
   Monday-through-Sunday week and compounds accepted daily returns as
@@ -341,6 +349,10 @@ industries, and nine core benchmarks. It provides 13-, 26-, and 52-week views
 plus paged full history, group and text filters, live-only versus eligible
 live-plus-backtest strategy evidence, an explicit partial-week control, and
 cell-level source/basis/availability detail.
+
+The Monthly & annual returns view repeats those series, groups, evidence modes and
+filters with a Monthly/Annual switch (12/24/36 months or 3/5 years, or paged full
+history), an include-current-period control and the same cell-level detail.
 
 ## Browser and interaction QA
 

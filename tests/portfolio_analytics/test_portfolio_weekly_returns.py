@@ -407,6 +407,28 @@ def test_weekly_generation_compounds_and_keeps_evidence_modes_separate(
     assert set(strategy["values_by_mode"]["LIVE_ONLY"]) == set(
         strategy["observation_meta_by_mode"]["LIVE_ONLY"]
     )
+    axes = payload["period_axes"]
+    assert axes["month"]["current_period"]["period_start"] == "2026-07-01"
+    # 2026-07-31 is the last trading day of July, but not of the year
+    assert axes["month"]["current_period"]["is_partial"] is False
+    assert axes["year"]["current_period"]["is_partial"] is True
+    assert axes["month"]["policy"]["boundary"] == "CALENDAR_MONTH"
+    for row in payload["series"]:
+        for period in ("month", "year"):
+            block = row["period_returns"][period]
+            groups = (
+                block["values_by_mode"].values()
+                if "values_by_mode" in block
+                else [block["values"]]
+            )
+            metas = (
+                block["observation_meta_by_mode"].values()
+                if "observation_meta_by_mode" in block
+                else [block["observation_meta"]]
+            )
+            for values, meta in zip(groups, metas):
+                assert set(values) == set(meta)
+                assert set(values) <= set(axes[period]["periods"])
     assert (
         sum("CORE_BENCHMARK" in row["display_groups"] for row in payload["series"])
         == 11

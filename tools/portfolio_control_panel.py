@@ -406,6 +406,7 @@ VIEWS: Final = (
     "attribution",
     "dependence",
     "weekly",
+    "monthly",
     "candidates",
     "data",
 )
@@ -7434,6 +7435,63 @@ def _weekly_return_analysis(
             raise ControlPanelValidationError(
                 "weekly market value and metadata weeks differ"
             )
+    # Calendar month and year returns are additive: an earlier generation without them
+    # still loads and the panel names the tab unavailable.  Where present they must be
+    # complete for every series, with values and metadata over the same periods.
+    axes = weekly.get("period_axes")
+    if axes is not None:
+        axes = _object(axes, "weekly period_axes")
+        if set(axes) != {"month", "year"}:
+            raise ControlPanelValidationError("weekly period axes differ")
+        for period, axis in axes.items():
+            axis = _object(axis, f"weekly {period} axis")
+            if not isinstance(axis.get("periods"), list) or not isinstance(
+                axis.get("current_period"), dict
+            ):
+                raise ControlPanelValidationError(f"weekly {period} axis is malformed")
+            current_start = axis["current_period"].get("period_start")
+            if current_start not in axis["periods"]:
+                raise ControlPanelValidationError(
+                    f"weekly {period} current period is not on the axis"
+                )
+            for row in rows:
+                block = _object(
+                    _object(row.get("period_returns"), "weekly period_returns").get(
+                        period
+                    ),
+                    f"weekly {period} returns",
+                )
+                if row.get("primary_group") == "STRATEGY":
+                    pairs = [
+                        (
+                            _object(
+                                block.get("values_by_mode", {}).get(mode), "values"
+                            ),
+                            _object(
+                                block.get("observation_meta_by_mode", {}).get(mode),
+                                "metadata",
+                            ),
+                        )
+                        for mode in (
+                            STRATEGY_EVIDENCE_MODES
+                            if include_hybrid
+                            else ("LIVE_ONLY",)
+                        )
+                    ]
+                else:
+                    pairs = [
+                        (
+                            _object(block.get("values"), "values"),
+                            _object(block.get("observation_meta"), "metadata"),
+                        )
+                    ]
+                for values, meta in pairs:
+                    if set(values) != set(meta) or not set(values) <= set(
+                        axis["periods"]
+                    ):
+                        raise ControlPanelValidationError(
+                            f"weekly {period} value and metadata periods differ"
+                        )
     accepted_weekly = dict(weekly)
     if not include_hybrid:
         accepted_rows: list[dict[str, Any]] = []
@@ -7449,6 +7507,10 @@ def _weekly_return_analysis(
                     value = row.get(field)
                     if isinstance(value, dict) and "LIVE_ONLY" in value:
                         row[field] = {"LIVE_ONLY": value["LIVE_ONLY"]}
+                for block in (row.get("period_returns") or {}).values():
+                    for field, value in list(block.items()):
+                        if isinstance(value, dict) and "LIVE_ONLY" in value:
+                            block[field] = {"LIVE_ONLY": value["LIVE_ONLY"]}
             accepted_rows.append(row)
         accepted_weekly["series"] = accepted_rows
         accepted_weekly["strategy_evidence_modes"] = ["LIVE_ONLY"]
