@@ -16,8 +16,11 @@ MODULE_PATH = (
 SPEC = importlib.util.spec_from_file_location("portfolio_weekly_returns", MODULE_PATH)
 assert SPEC is not None and SPEC.loader is not None
 weekly = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = weekly
-SPEC.loader.exec_module(weekly)
+with (
+    pytest.MonkeyPatch.context() as _patch
+):  # the dataclasses need the name only while the module executes
+    _patch.setitem(sys.modules, SPEC.name, weekly)
+    SPEC.loader.exec_module(weekly)
 
 ONE = Decimal("1")
 

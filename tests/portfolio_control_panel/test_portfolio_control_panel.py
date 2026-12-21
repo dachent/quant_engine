@@ -7715,7 +7715,7 @@ def test_mvp_exposes_all_nine_accepted_views() -> None:
     # elements anywhere in the document, and the last published generation
     # (41f41362) shipped none.
     # Decision, Context pack and Recommendations (the Decisions area) come first.
-    assert template.count('class="nav-item') == 14
+    assert template.count('class="nav-item') == 15
     for view in (
         "decision",
         "contextpack",
@@ -7727,6 +7727,7 @@ def test_mvp_exposes_all_nine_accepted_views() -> None:
         "attribution",
         "dependence",
         "weekly",
+        "monthly",
         "performance",
         "modelvsactual",
         "concepts",
