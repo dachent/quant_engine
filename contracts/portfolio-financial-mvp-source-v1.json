@@ -5352,7 +5352,7 @@
   },
   {
    "source_id": "portfolio-fx-rates",
-   "source_version": "portfolio-fx-rates:3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece",
+   "source_version": "portfolio-fx-rates:d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789",
    "strategy_version": {
     "status": "NOT_APPLICABLE",
     "binding": "REFERENCE_DATA_NOT_STRATEGY_VERSIONED",
@@ -5374,7 +5374,7 @@
     "FX_RATE"
    ],
    "authority": "OWNER_APPROVED_EVENT_DATE_AND_VALUATION_DATE_FX_SOURCE",
-   "endpoint_or_artifact_selector": "Yahoo USDC-USD and USDT-USD daily Close on each original UTC event or NAV date; generation 3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece, catalog 8affd9190d72c5812d8291d4a2ddc42a8efaa6d8d742e1ff6dc4cd66bc50264d, rates 93820428b3a7cd4342950fa7941a7e354197e7d04bcd7546d48b29e690cead1b",
+   "endpoint_or_artifact_selector": "Yahoo USDC-USD and USDT-USD daily Close on each original UTC event or NAV date; generation d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789, catalog 3d9c77919fdb61fc6b71fea0fc98d7bbf3aacaf552fbc9c28edde612c233f4d6, rates 2fba5281037a656663c38e66b81e48c47387f49a4a9198b491eee5f1cf6b986f",
    "acquisition": {
     "adapter": "agent-market-data-terminal-approved-route",
     "mode": "ALREADY_LOCAL_APPROVED_SOURCE_FREEZE",
@@ -5383,7 +5383,7 @@
    "evidence_layer": "MARKET_OBSERVATION",
    "interval": {
     "observed_start": "2025-01-01",
-    "observed_end": "2026-11-20",
+    "observed_end": "2026-12-18",
     "effective_start": null,
     "effective_end": null,
     "splice_policy": "EVENT_DATE_FOR_FLOWS_AND_DECLARED_VALUATION_DATE_FOR_NAV; ORIGINAL_UTC_DATE; NO_PARITY_INTERPOLATION_OR_FILL"
@@ -5422,9 +5422,9 @@
     "RELEASE_RECEIPT"
    ],
    "current_generation": {
-    "generation_id": "3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece",
-    "sha256": "fdbaadef5e548e2834acfedbc2de6c83c7b593fd6df8ed9111177f36bfa529a9",
-    "as_of": "2026-11-20"
+    "generation_id": "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789",
+    "sha256": "481e2490022be8eaf20c5771b3dedd3f561343d18b87c09b4fb3867e9f14a144",
+    "as_of": "2026-12-18"
    },
    "existence_status": "EXISTS",
    "capture_status": "CAPTURED_GOVERNED",

@@ -491,8 +491,14 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
     policy_exclusions = reporter.hwm_policy_exclusions(
         reporter._load_json(reporter.HWM_POLICY, "HWM policy")
     )
-    if policy_exclusions:
-        latest_exclusion = max(policy_exclusions.values()).isoformat()
+    # an exclusion dated after this baseline is not in effect for it
+    effective = [
+        day.isoformat()
+        for day in policy_exclusions.values()
+        if day.isoformat() <= baseline_doc["as_of_date"]
+    ]
+    if effective:
+        latest_exclusion = max(effective)
         shared_days = [
             observed for observed in shared_days if observed >= latest_exclusion
         ]

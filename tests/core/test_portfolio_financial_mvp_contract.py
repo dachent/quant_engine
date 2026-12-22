@@ -1075,7 +1075,7 @@ def test_contract_is_valid_and_has_stable_identity() -> None:
     # became a governed generation, and the strategy-backtests generation was
     # restaged from the bundle carrying its 4,208 pre-launch returns.
     assert contract_tool.contract_digest(contract) == (
-        "061eef573f313e9c1f226133728d2b48e866b6224843e0349f58937e1c60a27e"
+        "7eb7446a1e9866bd0db6e46531b4aff41af3bc594fc92137754971e5cf5ae60b"
     )
 
 
@@ -4466,7 +4466,7 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
     # source identities, including the four verified source-class bindings;
     # financial facts and admission membership stay unchanged.
     assert hashlib.sha256(historical_bytes).hexdigest() == (
-        "b0f7c12581e0923a7d1957eba78c1d6889c4d6105781addcf067222ab4541039"
+        "8f7bd902310e7710fbf11492b6cc9c3934d4adc7456ccc90a881c509fb007345"
     )
 
     legacy_views = contract_tool.render_views(legacy_contract)
@@ -4503,7 +4503,7 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
             + b"\n"
         )
     ).hexdigest() == (
-        "b0f7c12581e0923a7d1957eba78c1d6889c4d6105781addcf067222ab4541039"
+        "8f7bd902310e7710fbf11492b6cc9c3934d4adc7456ccc90a881c509fb007345"
     )
     augmented_matrix = json.loads(
         contract_tool.render_views(augmented_contract).source_matrix_json
@@ -4964,3 +4964,33 @@ def test_materialized_identities_follow_the_model_live_split() -> None:
     assert model_live["evidence_layer"] == "MODEL_LIVE"
     assert model_live["mode_admission"] == "INCLUDE_MODEL_LIVE_RESEARCH"
     assert "p123-ai-factor:model-live" not in identities
+
+
+def test_owner_approved_december_fx_generation_is_the_admitted_one() -> None:
+    source = _source(_contract(), "portfolio-fx-rates")
+    assert source["current_generation"] == {
+        "generation_id": (
+            "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789"
+        ),
+        "sha256": "481e2490022be8eaf20c5771b3dedd3f561343d18b87c09b4fb3867e9f14a144",
+        "as_of": "2026-12-18",
+    }
+    assert source["interval"]["observed_end"] == "2026-12-18"
+
+
+@pytest.mark.parametrize(
+    ("strategy_id", "effective"),
+    [("grizzlybears-vtma", "2026-12-05"), ("tt-portfolio", "2026-12-07")],
+)
+def test_hwm_policy_retires_vtma_and_tt_the_day_after_they_end(
+    strategy_id: str, effective: str
+) -> None:
+    policy = json.loads(
+        (ROOT / "contracts/portfolio-hwm-policy-v3.json").read_text(encoding="utf-8")
+    )
+    [entry] = [
+        row
+        for row in policy["material_perimeter"]["exclusions"]
+        if row["strategy_id"] == strategy_id
+    ]
+    assert entry["effective_date"] == effective

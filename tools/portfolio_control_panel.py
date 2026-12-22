@@ -4342,6 +4342,11 @@ def _capital_summary(
         capital[key] = value
         status[key] = state
         as_of[key] = day
+    cash = summary.get("Unallocated systematic cash")
+    if cash is not None and cash.get("value") is not None:
+        capital["unallocated_systematic"] = _text(
+            cash["value"], "portfolio_summary.Unallocated systematic cash"
+        )
     return {"capital": capital, "capital_as_of": as_of, "capital_status": status}
 
 
@@ -4381,7 +4386,13 @@ def _capital_identity_problems(data: Mapping[str, Any]) -> list[str]:
     ]
     if strategy_values and all(item is not None for item in strategy_values):
         strategy_total = _exact_capital_sum(
-            [Decimal(str(item)) for item in strategy_values]
+            [
+                Decimal(str(item))
+                for item in (
+                    *strategy_values,
+                    capital.get("unallocated_systematic") or 0,
+                )
+            ]
         )
         if values["systematic"] is None:
             problems.append(

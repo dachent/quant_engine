@@ -64,6 +64,7 @@ _CODE_SOURCE_ARTIFACT_IDS = {
 }
 _DISPOSITIONS = (
     "STRATEGY_MAPPED",
+    "CURRENT_POOL_ONLY",
     "HISTORICAL_POOL_ONLY",
     "RESERVE_NOT_APPLICABLE",
 )
@@ -1740,7 +1741,10 @@ def _expected_payload(
         "account_count": len(providers),
         "assignment_count": len(rows),
         "partition_counts": {
-            disposition: partition_counts[disposition] for disposition in _DISPOSITIONS
+            disposition: partition_counts[disposition]
+            for disposition in _DISPOSITIONS
+            # absent when unused, so earlier perimeters stay byte-identical
+            if disposition != "CURRENT_POOL_ONLY" or partition_counts[disposition]
         },
         "fact_bijection_status": (
             "BLOCKED_UNASSIGNED_FACTS" if unassigned_facts else "ONE_TO_ONE_VERIFIED"

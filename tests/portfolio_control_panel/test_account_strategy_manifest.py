@@ -18,6 +18,7 @@ from decimal import Decimal, Inexact, ROUND_DOWN, getcontext, setcontext
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 from quant_engine.core import (
     AdapterIdentity,
@@ -7243,3 +7244,62 @@ def test_cli_table_renders_unavailable_performance_on_ok_rows(
     assert manifest_module.main(argv) == 0
     table = capsys.readouterr().out
     assert table == manifest_module.format_table(manifest) + "\n"
+
+
+def test_partition_assignments_keeps_unallocated_systematic_cash_non_strategy(
+    manifest_module: Any,
+) -> None:
+    perimeter = manifest_module.partition_assignments(
+        [
+            {
+                "account_id": "cash-account",
+                "strategy_id": None,
+                "strategy_mapping_disposition": "CURRENT_POOL_ONLY",
+                "effective_start": "2026-12-07",
+                "effective_end": None,
+            }
+        ]
+    )
+
+    assert list(perimeter.non_strategy_chains) == ["cash-account"]
+    assert perimeter.mapped_chains == {}
+
+
+def test_perimeter_schema_accepts_current_pool_only() -> None:
+    schema = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "schemas/portfolio/account-assignment-perimeter.schema.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    def check(name: str, value: dict[str, Any]) -> list[str]:
+        validator = jsonschema.Draft202012Validator(
+            {"$ref": f"#/$defs/{name}", "$defs": schema["$defs"]}
+        )
+        return [error.message for error in validator.iter_errors(value)]
+
+    counts = {
+        "STRATEGY_MAPPED": 1,
+        "HISTORICAL_POOL_ONLY": 0,
+        "RESERVE_NOT_APPLICABLE": 0,
+    }
+    assert check("partition_counts", counts) == []
+    assert check("partition_counts", {**counts, "CURRENT_POOL_ONLY": 3}) == []
+    row = {
+        "assignment_identity": {"sha256": "0" * 64},
+        "account_id": "cash-account",
+        "provider": "SCHWAB",
+        "strategy_mapping_disposition": "CURRENT_POOL_ONLY",
+        "strategy_id": None,
+        "effective_start": "2026-12-07",
+        "effective_end": None,
+        "calculation_eligible": False,
+        "available_nav": 0,
+        "unavailable_nav": 0,
+        "raw_flows": 0,
+        "classified_flows": 0,
+    }
+    assert check("row", row) == []
+    assert check("row", {**row, "calculation_eligible": True}) != []
+    assert check("row", {**row, "strategy_id": "alpha"}) != []

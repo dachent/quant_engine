@@ -367,6 +367,11 @@ def restate_current_capital(
     )
     for row in systematic:
         row["current_weight"] = decimal_text(weights[row["strategy_id"]])
+    cash = restated.get("unallocated_systematic")
+    if cash is not None:
+        with localcontext() as context:
+            context.prec = _NAV_PRECISION
+            total += _decimal(cash["current_value"]["value"], "unallocated cash")
     part = restated.get("systematic")
     if (
         not isinstance(part, dict)

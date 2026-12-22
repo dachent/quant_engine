@@ -3241,6 +3241,7 @@ def _validate_interval_rows(assignments: object) -> None:
         disposition = assignment.get("strategy_mapping_disposition")
         if disposition not in {
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         }:
@@ -3471,6 +3472,7 @@ def _perimeter_identity(
         disposition = assignment.get("strategy_mapping_disposition")
         if disposition not in {
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         }:
@@ -3876,14 +3878,17 @@ def _perimeter_identity(
         "account_count": len(intervals),
         "assignment_count": len(rows),
         "partition_counts": {
-            disposition: sum(
-                row["strategy_mapping_disposition"] == disposition for row in rows
-            )
+            disposition: count
             for disposition in (
                 "STRATEGY_MAPPED",
+                "CURRENT_POOL_ONLY",
                 "HISTORICAL_POOL_ONLY",
                 "RESERVE_NOT_APPLICABLE",
             )
+            for count in [
+                sum(row["strategy_mapping_disposition"] == disposition for row in rows)
+            ]
+            if disposition != "CURRENT_POOL_ONLY" or count
         },
         "fact_bijection_status": (
             "BLOCKED_UNASSIGNED_FACTS" if unassigned_facts else "ONE_TO_ONE_VERIFIED"
@@ -4727,6 +4732,7 @@ def _derive_c4b3_2b2_fragments(
         )
         for disposition in (
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         )
@@ -8199,6 +8205,7 @@ def _verify_mixed_output_and_state(
         )
         for disposition in (
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         )

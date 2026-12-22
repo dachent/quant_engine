@@ -11581,6 +11581,33 @@ def test_account_manifest_renderer_is_decimal_safe_and_uses_exact_blockers() -> 
     assert "Independently rebuilt in financial mode" not in index
 
 
+def test_unallocated_systematic_cash_renders_its_accounts_in_node() -> None:
+    node = shutil.which("node")
+    assert node is not None, "Node.js is required to verify the browser row"
+    renderer = (panel.DEFAULT_TEMPLATE_ROOT / "app.js").read_text(encoding="utf-8")
+    section = (
+        "const unallocatedSystematicRow"
+        + renderer.split("const unallocatedSystematicRow", 1)[1].split(
+            "function renderCapital()", 1
+        )[0]
+    )
+    probe = (
+        "const safe=(v)=>String(v ?? ''),number=(v)=>v == null ? null : Number(v),"
+        "currency=(v)=>'$'+v,accountLabel=(v)=>v;\n"
+        "let data={capital:{unallocated_systematic:'5'},custody_current_capital:"
+        "{unallocated_systematic:{members:[{account_id:'acct-a',value:'5'}]}}};\n"
+        + section
+        + "\nconst shown=unallocatedSystematicRow();data={capital:{}};"
+        "console.log(JSON.stringify([shown,unallocatedSystematicRow()]));"
+    )
+    result = subprocess.run(
+        [node, "-e", probe], check=True, capture_output=True, text=True, timeout=10
+    )
+    shown, absent = json.loads(result.stdout)
+    assert "acct-a $5" in shown[0] and "Unallocated systematic cash" in shown[0]
+    assert absent == []
+
+
 def test_account_manifest_renderer_formats_exact_percentages_in_node() -> None:
     node = shutil.which("node")
     assert node is not None, "Node.js is required to verify the browser formatter"
@@ -16303,3 +16330,31 @@ def test_release_runs_render_live_every_time(
     _render_reuse_verify(inputs, Path(built["candidate_dir"]))
     assert live["n"] == 2
     assert not list((tmp_path / "render-state").rglob("*"))
+
+
+def test_capital_identity_counts_unallocated_systematic_cash() -> None:
+    module = panel
+    data = {
+        "capital": {
+            "reserve": "1",
+            "retained_excluded": "2",
+            "systematic": "15",
+            "total_liquid": "18",
+            "unallocated_systematic": "5",
+        },
+        "capital_status": dict.fromkeys(
+            ("reserve", "retained_excluded", "systematic", "total_liquid"),
+            "AVAILABLE",
+        ),
+        "capital_as_of": dict.fromkeys(
+            ("reserve", "retained_excluded", "systematic", "total_liquid")
+        ),
+        "strategies": [{"current_value_usd": "10", "current_status": "CURRENT"}],
+    }
+    assert module._capital_identity_problems(data) == []
+
+    data["capital"].pop("unallocated_systematic")
+
+    assert module._capital_identity_problems(data) == [
+        "systematic capital differs from the sum of the strategy rows"
+    ]

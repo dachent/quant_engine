@@ -4425,22 +4425,41 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
                 f"{row['strategy_id']}"
             )
 
+    # Systematic-pool cash not yet reallocated: systematic, but no strategy's.
+    cash = (
+        _capital_part(
+            block["unallocated_systematic"],
+            "current_capital.unallocated_systematic",
+            dated=False,
+        )
+        if "unallocated_systematic" in block
+        else None
+    )
+
     def reconcile(
-        name: str, group: Sequence[Mapping[str, Any]], label: str, *, empty_ready: bool
+        name: str,
+        group: Sequence[Mapping[str, Any]],
+        label: str,
+        *,
+        empty_ready: bool,
+        extra: Mapping[str, Any] | None = None,
     ) -> None:
         part = parts[name]
         ready = all(row["status"] == CAPITAL_AVAILABLE for row in group) and (
             bool(group) or empty_ready
         )
+        if extra is not None:
+            ready = ready and extra["status"] == CAPITAL_AVAILABLE
+        lines = [*group, *([] if extra is None else [extra])]
         if ready:
-            expected = _exact_total([row["value"] for row in group])
+            expected = _exact_total([row["value"] for row in lines])
             if part["status"] != CAPITAL_AVAILABLE or part["value"] != expected:
                 raise ReportValidationError(
                     f"current {label} capital differs from its strategies"
                 )
             # An aggregate is as old as the oldest strategy under it; an empty group
             # (no retained excluded strategy) is a current zero with no date.
-            if group and part["as_of_date"] != min(row["as_of_date"] for row in group):
+            if group and part["as_of_date"] != min(row["as_of_date"] for row in lines):
                 raise ReportValidationError(
                     f"current {label} capital is not dated at its oldest strategy"
                 )
@@ -4449,7 +4468,7 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
                 f"current {label} capital is current while a strategy is not"
             )
 
-    reconcile("systematic", required, "systematic", empty_ready=False)
+    reconcile("systematic", required, "systematic", empty_ready=False, extra=cash)
     reconcile("retained_excluded", excluded, "retained excluded", empty_ready=True)
     components = [parts["systematic"], parts["reserve"], parts["retained_excluded"]]
     total = parts["total_liquid"]
@@ -4465,7 +4484,10 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
         weights = [row["weight"] for row in required]
         if any(weight is None for weight in weights) or _exact_total(weights) != 1:
             raise ReportValidationError("current weights do not close to one")
-        systematic_total = parts["systematic"]["value"]
+        # weights are shares of the capital allocated to strategies
+        systematic_total = parts["systematic"]["value"] - (
+            0 if cash is None else cash["value"]
+        )
         with localcontext() as context:
             context.prec = 34
             for row in required:
@@ -4682,6 +4704,12 @@ def _portfolio_summary(
         name: _capital_part(block.get(name), f"current_capital.{name}", dated=False)
         for name in ("reserve", "retained_excluded", "systematic", "total_liquid")
     }
+    if "unallocated_systematic" in block:
+        parts["unallocated_systematic"] = _capital_part(
+            block["unallocated_systematic"],
+            "current_capital.unallocated_systematic",
+            dated=False,
+        )
 
     def capital_row(metric: str, name: str) -> dict[str, Any]:
         part = parts[name]
@@ -4744,6 +4772,11 @@ def _portfolio_summary(
         },
         capital_row("Total liquid", "total_liquid"),
         capital_row("Systematic capital", "systematic"),
+        *(
+            [capital_row("Unallocated systematic cash", "unallocated_systematic")]
+            if "unallocated_systematic" in block
+            else []
+        ),
         *(
             [capital_row("Retained excluded systematic balance", "retained_excluded")]
             if strategy_product_controls is not None

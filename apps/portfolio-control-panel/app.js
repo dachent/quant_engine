@@ -1173,7 +1173,7 @@
   // excluded strategies.  Text only, "" when no member is derived.
   const capitalAggregateText = (key) => {
     const custody = data.custody_current_capital || {};
-    const systematic = strategyMembers(custody.systematic?.components || []);
+    const systematic = [...strategyMembers(custody.systematic?.components || []), ...(custody.unallocated_systematic?.members || [])];
     const members = key === "systematic" ? systematic
       : key === "reserve" ? custody.reserve?.members || []
       : key === "total_liquid" ? [...(custody.reserve?.members || []), ...strategyMembers(custody.retained_excluded?.components || []), ...systematic]
@@ -1252,6 +1252,16 @@
     ]);
   }
 
+  // Idle cash that is systematic but assigned to no strategy: part of the systematic total,
+  // listed under it with the accounts holding it.  Nothing is shown when the report carries none.
+  const unallocatedSystematicRow = () => {
+    const value = data.capital?.unallocated_systematic;
+    if (!number(value)) return [];
+    const members = data.custody_current_capital?.unallocated_systematic?.members || [];
+    const holders = members.map((member) => `${accountLabel(member.account_id)} ${currency(member.value)}`).join("; ");
+    return [`<tr><td><span class="cell-primary">Unallocated systematic cash</span><span class="cell-secondary">${safe(holders)}</span></td><td>Cash</td><td class="numeric">${currency(value)}</td><td class="numeric">—</td><td colspan="3">In systematic capital, assigned to no strategy</td></tr>`];
+  };
+
   function renderCapital() {
     renderCapitalKpis();
     renderAllocationTable();
@@ -1264,7 +1274,7 @@
       const navStatus = performanceLineageMismatch ? "UNAVAILABLE_SOURCE_LINEAGE_MISMATCH" : row.nav_status;
       return `<tr><td><span class="cell-primary">${safe(row.strategy_name)}</span><span class="cell-secondary">${safe(row.strategy_id)} · version ${statusText(row.version_disposition || "UNRESOLVED")}</span>${scopeNote(row)}</td><td>${safe(row.economic_family)}</td><td class="numeric">${currency(row.current_value_usd)}${aggregateBasisNote([row.strategy_id])}</td><td class="numeric">${pct(row.systematic_weight)}</td><td><span class="cell-primary">Evidence ${statusText(navStatus)}</span><span class="cell-secondary">HWM ${statusText(qualification.status)} · ${safe(qualification.note)}</span><span class="cell-secondary">Design ${statusText(row.design_status)} · backtest ${statusText(row.backtest_status)} · live boundary ${statusText(row.live_boundary_status)}</span>${row.provider_evidence ? `<span class="cell-secondary">${safe(evidenceCoverage(row))}</span>` : ""}</td><td>${costDisclosure(row)}</td><td>${exactComparison(row)}<span class="cell-secondary">Version compatibility ${statusText(row.version_compatibility_status)}</span>${benchmarkDisclosure(row)}</td></tr>`;
     });
-    $("#strategy-table").innerHTML = tableMarkup([["Strategy / identity"], ["Economic family"], ["Value", "numeric"], ["Weight", "numeric"], ["NAV and evidence coverage"], ["Cost"], ["Provider/model comparison"]], rows, evidenceCaption("Current strategy evidence"));
+    $("#strategy-table").innerHTML = tableMarkup([["Strategy / identity"], ["Economic family"], ["Value", "numeric"], ["Weight", "numeric"], ["NAV and evidence coverage"], ["Cost"], ["Provider/model comparison"]], [...rows, ...unallocatedSystematicRow()], evidenceCaption("Current strategy evidence"));
     renderLifecycleTable();
     renderStrategyBasisDisclosure();
     renderPolicyConstantSensitivity();

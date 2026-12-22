@@ -2437,3 +2437,48 @@ def test_version_five_report_carries_period_returns_and_recomputes(
         if finding.klass in checks.BLOCKERS
     ]
     assert blocking == []
+
+
+def _with_unallocated_cash(catalog: dict[str, Any], value: str) -> dict[str, Any]:
+    block = catalog["current_capital"]
+    block["unallocated_systematic"] = {
+        "as_of_date": "2026-01-06",
+        "components": ["acct-cash"],
+        "current_value": fx.amount(value),
+        "members": [fx.member("acct-cash", value, "2026-01-06")],
+        "reason": None,
+        "status": fx.AVAILABLE,
+    }
+    total = block["systematic"]["current_value"]
+    total["value"] = str(Decimal(total["value"]) + Decimal(value))
+    return block
+
+
+def test_report_counts_unallocated_cash_in_systematic_capital() -> None:
+    catalog = _world()
+    block = _with_unallocated_cash(catalog, "25")
+
+    summary = {
+        row["metric"]: row
+        for row in reporter._portfolio_summary(
+            catalog, strategy_product_controls=_controls()
+        )
+    }
+
+    assert summary["Unallocated systematic cash"]["value"] == "25"
+    assert (
+        summary["Systematic capital"]["value"]
+        == block["systematic"]["current_value"]["value"]
+    )
+
+
+def test_report_rejects_systematic_capital_that_drops_unallocated_cash() -> None:
+    catalog = _world()
+    block = _with_unallocated_cash(catalog, "25")
+    block["unallocated_systematic"]["current_value"]["value"] = "26"
+
+    with pytest.raises(
+        reporter.ReportValidationError,
+        match="current systematic capital differs from its strategies",
+    ):
+        reporter._current_capital(catalog)

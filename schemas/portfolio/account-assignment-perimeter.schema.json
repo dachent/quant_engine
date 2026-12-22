@@ -238,6 +238,7 @@
       "required": ["STRATEGY_MAPPED", "HISTORICAL_POOL_ONLY", "RESERVE_NOT_APPLICABLE"],
       "properties": {
         "STRATEGY_MAPPED": {"type": "integer", "minimum": 0},
+        "CURRENT_POOL_ONLY": {"type": "integer", "minimum": 0},
         "HISTORICAL_POOL_ONLY": {"type": "integer", "minimum": 0},
         "RESERVE_NOT_APPLICABLE": {"type": "integer", "minimum": 0}
       }
@@ -250,7 +251,7 @@
         "assignment_identity": {"$ref": "#/$defs/assignment_identity"},
         "account_id": {"type": "string", "minLength": 1},
         "provider": {"type": "string", "minLength": 1},
-        "strategy_mapping_disposition": {"enum": ["STRATEGY_MAPPED", "HISTORICAL_POOL_ONLY", "RESERVE_NOT_APPLICABLE"]},
+        "strategy_mapping_disposition": {"enum": ["STRATEGY_MAPPED", "CURRENT_POOL_ONLY", "HISTORICAL_POOL_ONLY", "RESERVE_NOT_APPLICABLE"]},
         "strategy_id": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "null"}]},
         "effective_start": {"anyOf": [{"$ref": "#/$defs/date"}, {"type": "null"}]},
         "effective_end": {"anyOf": [{"$ref": "#/$defs/date"}, {"type": "null"}]},
@@ -266,7 +267,7 @@
           "then": {"properties": {"strategy_id": {"type": "string", "minLength": 1}, "effective_start": {"$ref": "#/$defs/date"}, "calculation_eligible": {"const": true}}}
         },
         {
-          "if": {"properties": {"strategy_mapping_disposition": {"enum": ["HISTORICAL_POOL_ONLY", "RESERVE_NOT_APPLICABLE"]}}, "required": ["strategy_mapping_disposition"]},
+          "if": {"properties": {"strategy_mapping_disposition": {"enum": ["CURRENT_POOL_ONLY", "HISTORICAL_POOL_ONLY", "RESERVE_NOT_APPLICABLE"]}}, "required": ["strategy_mapping_disposition"]},
           "then": {"properties": {"strategy_id": {"type": "null"}, "calculation_eligible": {"const": false}}}
         }
       ]
