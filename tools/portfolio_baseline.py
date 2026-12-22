@@ -3632,13 +3632,21 @@ def _unallocated_systematic_accounts(
     )
 
 
-def _closed_weights(values: Mapping[str, Decimal]) -> dict[str, Decimal]:
+def _closed_weights(
+    values: Mapping[str, Decimal], unallocated: Decimal = Decimal(0)
+) -> dict[str, Decimal]:
     """Shares of the total at precision 34, with the residual on the last row.
 
     The last share is ``1 - sum(others)`` computed exactly, so the published
-    weights sum to exactly one whatever the division rounded.
+    weights sum to exactly one whatever the division rounded.  Unallocated
+    systematic cash is part of the total and takes the residual, so with cash
+    the strategy weights sum to one less its share.
     """
 
+    if unallocated:
+        shares = _closed_weights({**values, "~cash": unallocated})
+        del shares["~cash"]
+        return shares
     ids = sorted(values)
     total = _exact_sum(values.values())
     weights: dict[str, Decimal] = {}
@@ -4274,7 +4282,8 @@ def _build_current_capital(
                 )
                 or Decimal(0)
                 for row in required
-            }
+            },
+            cash_total,
         )
         for row in required:
             row["current_weight"] = decimal_text(weights[row["strategy_id"]])
@@ -5009,7 +5018,8 @@ def _capital_identity_check(
                 strategy_id: value
                 for strategy_id, (value, _, _) in recomputed.items()
                 if scopes[strategy_id] == _SCOPE_SYSTEMATIC and value is not None
-            }
+            },
+            unallocated[0] or Decimal(0),
         ).items():
             wanted[strategy_id] = decimal_text(share)
     else:

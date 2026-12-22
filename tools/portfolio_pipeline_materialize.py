@@ -3856,6 +3856,8 @@ def _current_capital_identity(
     total = systematic[0]
     if total is not None:
         shares: list[Decimal] = []
+        # One less the unallocated cash share, which belongs to no strategy.
+        due = Decimal(0)
         for row in required_rows:
             if row.get("current_weight") is None:
                 weights_ok = False
@@ -3869,8 +3871,10 @@ def _current_capital_identity(
                     _CAPITAL_WEIGHT_TOLERANCE
                 ):
                     weights_ok = False
+                else:
+                    due += wanted / total
         weight_sum = _capital_sum(shares)
-        if abs(weight_sum - Decimal(1)) > WEIGHT_SUM_TOLERANCE:
+        if abs(weight_sum - due) > WEIGHT_SUM_TOLERANCE:
             weights_ok = False
     else:
         weights_ok = all(row.get("current_weight") is None for row in required_rows)

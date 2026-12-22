@@ -799,6 +799,13 @@ def _systematic(block: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     }
 
 
+def _cash(block: Mapping[str, Any]) -> Decimal:
+    cash = block.get("unallocated_systematic")
+    if cash is None:
+        return Decimal(0)
+    return _dec(cash["current_value"]["value"], "unallocated cash")
+
+
 def weight_restatement(
     before: Mapping[str, Any],
     after: Mapping[str, Any],
@@ -825,8 +832,9 @@ def weight_restatement(
     values_after = {
         k: _dec(v["current_value"]["value"], "value") for k, v in new.items()
     }
-    rederived_before = strategy_basis.closed_weights(values_before)
-    rederived_after = strategy_basis.closed_weights(values_after)
+    cash_before, cash_after = _cash(before), _cash(after)
+    rederived_before = strategy_basis.closed_weights(values_before, cash_before)
+    rederived_after = strategy_basis.closed_weights(values_after, cash_after)
     rows: list[dict[str, Any]] = []
     factors: dict[str, Decimal] = {}
     with localcontext() as context:
@@ -857,10 +865,11 @@ def weight_restatement(
         total_after = sum(
             (_dec(row["weight_after"], "weight") for row in rows), Decimal(0)
         )
-        if abs(total_after - 1) > WEIGHT_TOLERANCE:
+        due = 1 - cash_after / (sum(values_after.values(), Decimal(0)) + cash_after)
+        if abs(total_after - due) > WEIGHT_TOLERANCE:
             raise DisclosureError("the restated weights do not sum to one")
-        perimeter_before = sum(values_before.values(), Decimal(0))
-        perimeter_after = sum(values_after.values(), Decimal(0))
+        perimeter_before = sum(values_before.values(), Decimal(0)) + cash_before
+        perimeter_after = sum(values_after.values(), Decimal(0)) + cash_after
         factor = perimeter_before / perimeter_after
         if any(abs(item - factor) > WEIGHT_TOLERANCE for item in factors.values()):
             raise DisclosureError(

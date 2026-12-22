@@ -7111,14 +7111,13 @@ def test_unallocated_systematic_cash_is_systematic_not_reserve_or_retained() -> 
     assert amount(block, "systematic") == amount(before, "systematic") + 5
     assert amount(block, "total_liquid") == amount(before, "total_liquid")
     assert amount(block, "reserve") == amount(before, "reserve")
-    assert (
-        sum(
-            Decimal(row["current_weight"])
-            for row in block["strategies"]
-            if row["current_weight"] is not None
-        )
-        == 1
+    weight_sum = sum(
+        Decimal(row["current_weight"])
+        for row in block["strategies"]
+        if row["current_weight"] is not None
     )
+    due = 1 - Decimal(5) / amount(block, "systematic")
+    assert abs(weight_sum - due) < Decimal("1e-20")
     assert amount(block, "total_liquid") == (
         amount(block, "systematic")
         + amount(block, "reserve")

@@ -198,13 +198,20 @@ def _row(
     }
 
 
-def closed_weights(values: Mapping[str, Decimal]) -> dict[str, Decimal]:
+def closed_weights(
+    values: Mapping[str, Decimal], unallocated: Decimal = Decimal(0)
+) -> dict[str, Decimal]:
     """Shares of the total at precision 34 with the residual on the last row.
 
     The same rule the baseline builds its current weights with (the last share is
     ``1 - sum(others)`` computed exactly), so the weights sum to exactly one.
+    Unallocated systematic cash is part of the total and takes the residual.
     """
 
+    if unallocated:
+        shares = closed_weights({**values, "~cash": unallocated})
+        del shares["~cash"]
+        return shares
     ids = sorted(values)
     with localcontext() as context:
         context.prec = _NAV_PRECISION
@@ -359,15 +366,18 @@ def restate_current_capital(
             ),
             Decimal(0),
         )
+    cash = restated.get("unallocated_systematic")
     weights = closed_weights(
         {
             row["strategy_id"]: _decimal(row["current_value"]["value"], "current value")
             for row in systematic
-        }
+        },
+        Decimal(0)
+        if cash is None
+        else _decimal(cash["current_value"]["value"], "unallocated cash"),
     )
     for row in systematic:
         row["current_weight"] = decimal_text(weights[row["strategy_id"]])
-    cash = restated.get("unallocated_systematic")
     if cash is not None:
         with localcontext() as context:
             context.prec = _NAV_PRECISION
