@@ -135,7 +135,7 @@ def test_current_epoch_crosswalk_uses_rows_as_sole_disposition_authority(
     perimeter_module: Any,
     verifier_module: Any,
 ) -> None:
-    """Exactly 13 included rows come only from the supplied crosswalk authority."""
+    """Exactly 15 included rows come only from the supplied crosswalk authority."""
 
     from jsonschema import Draft202012Validator
 
@@ -186,7 +186,7 @@ def test_current_epoch_crosswalk_uses_rows_as_sole_disposition_authority(
     assert [row["assignment_id"] for row in producer_rows] == [
         row["assignment_id"] for row in verifier_rows
     ]
-    assert len(producer_rows) == 13
+    assert len(producer_rows) == 15
     forged = json.loads(crosswalk.contents)
     excluded = next(
         row
@@ -196,7 +196,7 @@ def test_current_epoch_crosswalk_uses_rows_as_sole_disposition_authority(
     excluded["product_epoch_disposition"] = "INCLUDED_PRODUCT_EPOCH"
     excluded["owner_reason"] = "MUTATED_CURRENT_PRODUCT_EPOCH"
     forged["disposition_counts"] = {
-        "INCLUDED_PRODUCT_EPOCH": 14,
+        "INCLUDED_PRODUCT_EPOCH": 16,
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 0,
         "EXCLUDED_IMMATERIAL": 1,
     }
@@ -247,12 +247,12 @@ def test_current_epoch_crosswalk_uses_rows_as_sole_disposition_authority(
 def test_crosswalk_selected_input_caps_current_subject_to_cutoff(
     perimeter_module: Any,
 ) -> None:
-    """Removing the crosswalk selector would restore all 15 mapped rows."""
+    """Removing the crosswalk selector would restore all 17 mapped rows."""
 
     selected = _mixed_crosswalk_selected_inputs(perimeter_module)
 
     mapped, _ = perimeter_module._c3_mapped_assignments(selected)
-    assert len(mapped) == 13
+    assert len(mapped) == 15
     assert perimeter_module._current_epoch_calculation_cutoff(selected) == date(
         2026, 2, 1
     )
@@ -536,7 +536,7 @@ def test_crosswalk_display_fields_are_joined_only_by_epoch_key(
         crosswalk
     )
     assert producer_display == verifier_display
-    assert len(producer_display) == 15
+    assert len(producer_display) == 17
     assert all(
         set(value) == {"account_label", "last_four"}
         for value in producer_display.values()
@@ -3496,6 +3496,20 @@ def _c4b1_bundle(
     )
     payloads = perimeter_module.build_blocked_account_manifest_payloads(selected_inputs)
     return verifier_inputs, payloads
+
+
+def _c4b1_perimeter_bundle(
+    perimeter_module: Any, verifier_module: Any
+) -> tuple[object, dict[str, bytes]]:
+    selected = _with_joined_accounts(
+        perimeter_module, _c3_selected_inputs(perimeter_module)
+    )
+    verifier_inputs = verifier_module.IndependentVerifierInputs(
+        **_selected_input_kwargs(selected)
+    )
+    return verifier_inputs, perimeter_module.build_blocked_account_manifest_payloads(
+        selected
+    )
 
 
 def test_c4b1_valid_c3_subjects_reach_explicit_c4b2_boundary(
@@ -20418,7 +20432,9 @@ def test_mvp_audit_001_report_schema_branches_and_semantic_finalization(
     """Closed v1/v2 branches reject cross-version and invalid count variants."""
     from jsonschema import Draft202012Validator
 
-    selected, payloads = _c4b1_bundle(perimeter_module, verifier_module)
+    selected, payloads = _c4b1_perimeter_bundle(
+        perimeter_module, verifier_module
+    )
     verifier = verifier_module.IndependentAccountManifestVerifier()
     generated = verifier.verify(selected, payloads)
     report = json.loads(generated)
@@ -21483,7 +21499,9 @@ def test_mvp_audit_001_schema_rejects_cross_version_count_branches(
     """Version selection cannot admit legacy/v2 fields or a mixed count branch."""
     from jsonschema import Draft202012Validator
 
-    selected, payloads = _c4b1_bundle(perimeter_module, verifier_module)
+    selected, payloads = _c4b1_perimeter_bundle(
+        perimeter_module, verifier_module
+    )
     report = json.loads(
         verifier_module.IndependentAccountManifestVerifier().verify(selected, payloads)
     )
@@ -21659,7 +21677,7 @@ def _mixed_membership_census_snapshot() -> InputSnapshot:
 
     intervals = [
         ("SYNTHETIC", f"synthetic-strategy-{number:02d}", "2025-01-01", None)
-        for number in range(1, 12)
+        for number in range(1, 9)
     ]
     intervals.extend(
         (
@@ -21668,7 +21686,7 @@ def _mixed_membership_census_snapshot() -> InputSnapshot:
             "2025-01-01",
             "2025-12-31",
         )
-        for number in range(12, 16)
+        for number in range(9, 18)
     )
     intervals.append(("SYNTHETIC2", "synthetic-strategy-02", "2025-01-01", None))
     intervals.extend(
@@ -21700,8 +21718,47 @@ def _mixed_membership_census_snapshot() -> InputSnapshot:
     )
 
 
+def _with_joined_accounts(module: Any, selected: object) -> object:
+    """The current-product perimeter: 17 mapped rows, the census end split.
+
+    Accounts 16 and 17 are mapped too.  Of the 15 included epochs, accounts
+    01-08 stay open and accounts 09-13, 16 and 17 are ended.
+    """
+
+    joined = {f"synthetic-account-{n}": f"synthetic-strategy-{n}" for n in (16, 17)}
+    ended = {f"synthetic-account-{n:02d}" for n in (9, 10, 11)}
+    payload = selected.baseline.json_object()
+    payload["assignments"] = [
+        _assignment(
+            row["account_id"],
+            "STRATEGY_MAPPED",
+            "2025-01-01",
+            "2025-12-31",
+            joined.get(row["account_id"], row["strategy_id"]),
+        )
+        if row["account_id"] in joined or row["account_id"] in ended
+        else row
+        for row in payload["assignments"]
+    ]
+    snapshot = InputSnapshot.from_bytes(
+        "17-mapped baseline", canonical_json_bytes(payload)
+    )
+    values = _selected_input_kwargs(selected)
+    values["baseline"] = snapshot
+    values["baseline_manifest"] = _generation_manifest_snapshot(
+        catalog=snapshot,
+        catalog_artifact_id="normalized/portfolio-baseline.json",
+        catalog_schema_name="portfolio-baseline-catalog",
+        catalog_schema_version="1",
+        as_of_date="2026-02-01",
+    )
+    return module.AccountManifestSelectedInputs(**values)
+
+
 def _mixed_base_selected_inputs(perimeter_module: Any) -> object:
-    selected = _c3_selected_inputs(perimeter_module)
+    selected = _with_joined_accounts(
+        perimeter_module, _c3_selected_inputs(perimeter_module)
+    )
     ledger = selected.provider_ledger.json_object()
     account_id = "synthetic-account-01"
     ledger["nav_observations"] = [
@@ -21914,7 +21971,7 @@ def _mixed_base_selected_inputs(perimeter_module: Any) -> object:
 
 
 def _mixed_crosswalk_selected_inputs(perimeter_module: Any) -> object:
-    """Attach one 15-row synthetic owner crosswalk to the mixed fixture."""
+    """Attach one 17-row synthetic owner crosswalk to the mixed fixture."""
 
     selected = _mixed_base_selected_inputs(perimeter_module)
     baseline = selected.baseline.json_object()
@@ -21924,14 +21981,14 @@ def _mixed_crosswalk_selected_inputs(perimeter_module: Any) -> object:
         for row in baseline["assignments"]
         if row["strategy_mapping_disposition"] == "STRATEGY_MAPPED"
     ]
-    assert len(mapped) == 15
+    assert len(mapped) == 17
     rows = []
     for index, row in enumerate(
         sorted(mapped, key=lambda item: item["assignment_id"]), 1
     ):
         disposition = (
             "INCLUDED_PRODUCT_EPOCH"
-            if index <= 13
+            if index not in (14, 15)
             else (
                 "EXCLUDED_DEPRECATED_HISTORY_ONLY"
                 if index == 14
@@ -21958,7 +22015,7 @@ def _mixed_crosswalk_selected_inputs(perimeter_module: Any) -> object:
         "as_of_date": baseline["as_of_date"],
         "calculation_cutoff_date": baseline["as_of_date"],
         "disposition_counts": {
-            "INCLUDED_PRODUCT_EPOCH": 13,
+            "INCLUDED_PRODUCT_EPOCH": 15,
             "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
             "EXCLUDED_IMMATERIAL": 1,
         },
@@ -21994,13 +22051,13 @@ def _mixed_composer_selected_inputs(perimeter_module: Any) -> object:
     return _mixed_crosswalk_selected_inputs(perimeter_module)
 
 
-def test_gate1_synthetic_crosswalk_mixed_transport_v3_has_thirteen_display_rows(
+def test_gate1_synthetic_crosswalk_mixed_transport_v3_has_fifteen_display_rows(
     perimeter_module: Any, verifier_module: Any
 ) -> None:
     selected = _mixed_crosswalk_selected_inputs(perimeter_module)
     payloads = perimeter_module.build_account_manifest_payloads(selected)
     output = json.loads(payloads["outputs/account-strategy-manifest.json"])
-    assert len(output["rows"]) == 13
+    assert len(output["rows"]) == 15
     assert all({"account_label", "last_four"} <= set(row) for row in output["rows"])
     assert payloads["authority/account-assignment-crosswalk.json"] == (
         selected.current_epoch_crosswalk.contents
@@ -22709,7 +22766,7 @@ def test_gate1_synthetic_crosswalk_stages_and_reads_back(
     reread = read_generation_bundle(tmp_path, bundle.manifest.generation_id)
     assert "authority/account-assignment-crosswalk.json" in reread.payloads
     output = json.loads(reread.payloads["outputs/account-strategy-manifest.json"])
-    assert len(output["rows"]) == 13
+    assert len(output["rows"]) == 15
 
 
 def test_gate1_mixed_stage_rejects_missing_crosswalk(
@@ -22887,7 +22944,7 @@ def test_gate1_count_preserving_disposition_swap_controls_exact_epoch_set(
     perimeter_module: Any,
     verifier_module: Any,
 ) -> None:
-    """The selected row identities, not the unchanged 13/1/1 counts, are authority."""
+    """The selected row identities, not the unchanged 15/1/1 counts, are authority."""
 
     selected = _mixed_crosswalk_selected_inputs(perimeter_module)
     original_payloads = perimeter_module.build_account_manifest_payloads(selected)
@@ -22916,7 +22973,7 @@ def test_gate1_count_preserving_disposition_swap_controls_exact_epoch_set(
         included["product_epoch_disposition"],
     )
     expected_counts = {
-        "INCLUDED_PRODUCT_EPOCH": 13,
+        "INCLUDED_PRODUCT_EPOCH": 15,
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
         "EXCLUDED_IMMATERIAL": 1,
     }
@@ -22942,7 +22999,7 @@ def test_gate1_count_preserving_disposition_swap_controls_exact_epoch_set(
         )
         for row in selected_rows
     }
-    assert len(selected_keys) == 13
+    assert len(selected_keys) == 15
     assert removed_key not in selected_keys
     assert added_key in selected_keys
 
@@ -23042,14 +23099,14 @@ def test_gate1_crosswalk_repeated_account_display_mismatch_rejects_in_both_paths
     repeated = perimeter_module.AccountManifestSelectedInputs(**values)
     crosswalk["selected_baseline"]["generation_id"] = repeated.baseline_generation_id
     valid_crosswalk = _with_gate1_crosswalk(perimeter_module, repeated, crosswalk)
-    assert len(perimeter_module._c3_mapped_assignments(valid_crosswalk)[0]) == 13
+    assert len(perimeter_module._c3_mapped_assignments(valid_crosswalk)[0]) == 15
     assert (
         len(
             verifier_module._independently_validate_current_epoch_crosswalk(
                 valid_crosswalk.baseline, valid_crosswalk.current_epoch_crosswalk
             )
         )
-        == 13
+        == 15
     )
     repeated_rows[1]["account_label"] = "Mismatched synthetic account"
     mutated = _with_gate1_crosswalk(perimeter_module, repeated, crosswalk)
@@ -23469,9 +23526,9 @@ def test_mixed_two_receipts_produce_two_literal_independent_numeric_rows(
         "complete_coverage_row_count": 2,
         "funded_admission_row_count": 2,
         "ok_output_row_count": 2,
-        "blocked_coverage_row_count": 11,
-        "blocked_admission_row_count": 11,
-        "blocked_output_row_count": 11,
+        "blocked_coverage_row_count": 13,
+        "blocked_admission_row_count": 13,
+        "blocked_output_row_count": 13,
     }
     assert [item["path"] for item in report["subjects"]] == [
         "authority/account-assignment-perimeter.json",
@@ -24543,10 +24600,10 @@ def test_mixed_composer_routes_one_receipt_to_one_literal_numeric_row(
     )
     coverage = json.loads(payloads["authority/account-flow-coverage.json"])
     assert [row["status"] for row in coverage["rows"]].count("COMPLETE") == 1
-    assert [row["status"] for row in coverage["rows"]].count("BLOCKED") == 12
+    assert [row["status"] for row in coverage["rows"]].count("BLOCKED") == 14
     admission = json.loads(payloads["authority/mapped-epoch-admission.json"])
     assert [row["status"] for row in admission["admissions"]].count("FUNDED") == 1
-    assert [row["status"] for row in admission["admissions"]].count("BLOCKED") == 12
+    assert [row["status"] for row in admission["admissions"]].count("BLOCKED") == 14
     output = json.loads(payloads["outputs/account-strategy-manifest.json"])
     ok_rows = [row for row in output["rows"] if row["status"] == "OK"]
     assert len(ok_rows) == 1
@@ -24573,7 +24630,7 @@ def test_mixed_composer_routes_one_receipt_to_one_literal_numeric_row(
         "gain": "10",
     }
     blocked = [row for row in output["rows"] if row["status"] == "BLOCKED_ADMISSION"]
-    assert len(blocked) == 12
+    assert len(blocked) == 14
     forbidden = {
         "start",
         "end",
@@ -25141,7 +25198,7 @@ def test_mixed_admitted_projection_excludes_unrelated_blocked_facts(
     assert report["counts"]["observed_raw_flow_count"] == 2
     assert report["counts"]["classified_event_blocked_count"] == 1
     assert report["counts"]["ok_output_row_count"] == 1
-    assert report["counts"]["blocked_output_row_count"] == 12
+    assert report["counts"]["blocked_output_row_count"] == 14
 
 
 def test_mixed_admitted_projection_ignores_foreign_currency_blocked_evidence(
@@ -25906,10 +25963,10 @@ def test_mixed_independent_verifier_recomputes_one_literal_numeric_row(
         "selected_baseline_account_count": 18,
         "account_count": 18,
         "assignment_count": 26,
-        "mapped_assignment_count": 15,
-        "historical_assignment_count": 7,
+        "mapped_assignment_count": 17,
+        "historical_assignment_count": 5,
         "reserve_assignment_count": 4,
-        "current_product_epoch_count": 13,
+        "current_product_epoch_count": 15,
         "observed_nav_fact_count": 3,
         "observed_raw_flow_count": 1,
         "classified_event_count": 1,
@@ -25919,16 +25976,16 @@ def test_mixed_independent_verifier_recomputes_one_literal_numeric_row(
         "unmatched_raw_flow_fact_count": 0,
         "unmatched_fact_count": 0,
         "unmatched_projection_count": 0,
-        "calculation_input_row_count": 13,
-        "coverage_row_count": 13,
-        "admission_row_count": 13,
-        "output_row_count": 13,
+        "calculation_input_row_count": 15,
+        "coverage_row_count": 15,
+        "admission_row_count": 15,
+        "output_row_count": 15,
         "complete_coverage_row_count": 1,
         "funded_admission_row_count": 1,
         "ok_output_row_count": 1,
-        "blocked_coverage_row_count": 12,
-        "blocked_admission_row_count": 12,
-        "blocked_output_row_count": 12,
+        "blocked_coverage_row_count": 14,
+        "blocked_admission_row_count": 14,
+        "blocked_output_row_count": 14,
     }
     assert report["numeric_verification"] == {
         "candidate_count": 1,
@@ -28219,7 +28276,7 @@ def test_generation_available_mwr_reaches_bound_report_and_panel(
     strategy_remap = {
         row["strategy_id"]: (
             required_strategy_ids[index % len(required_strategy_ids)]
-            if index < 13
+            if index not in (13, 14)
             else "echotrade-growth-pivots"
             if index == 13
             else "composer-holy-grail"
@@ -28233,6 +28290,8 @@ def test_generation_available_mwr_reaches_bound_report_and_panel(
     included_assignment_ids = {
         *(f"assignment-{index:02d}" for index in range(1, 13)),
         "assignment-14",
+        "assignment-20",
+        "assignment-21",
     }
     historical_successor_ids = {"assignment-13", "assignment-15"}
     baseline_payload["accounts"] = selected_baseline["accounts"]

@@ -436,7 +436,7 @@ if (!epochManifest || !Array.isArray(epochManifest.rows)) {
     && epochDom.headers.join("|") === epochHeaders.join("|")
     && rowMatches;
 }
-// Derived sleeves (#567) add retained history-only epochs beside the 13 product epochs; a
+// Derived sleeves (#567) add retained history-only epochs beside the 15 product epochs; a
 // retained epoch is one of a strategy the panel marks RETAINED_HISTORY_ONLY.
 const retainedStrategyIds = new Set((dashboardData.strategies || [])
   .filter((strategy) => strategy.record_kind === "RETAINED_HISTORY_ONLY")
@@ -445,7 +445,7 @@ const productManifestRows = (epochManifest?.rows || []).filter((row) => !retaine
 const manifestStrategyIds = new Set(productManifestRows.map((row) => row.strategy_id));
 const currentManifestShapeMatch = !epochManifest || !Array.isArray(epochManifest.rows)
   ? false
-  : productManifestRows.length === 13
+  : productManifestRows.length === 15
     && manifestStrategyIds.size === 7
     && epochManifest.rows.every((row) => !/echo|composer/i.test(`${row.strategy_id || ""} ${row.account_label || ""}`));
 const manifestCutoff = epochManifest?.calculation_cutoff_date;

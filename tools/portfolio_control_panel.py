@@ -3297,7 +3297,7 @@ def _validate_current_product_account_manifest(
 def _current_epoch_crosswalk_included_tuples(
     crosswalk: Mapping[str, Any],
 ) -> set[tuple[object, object, object, object]]:
-    """Validate the schema-9 crosswalk and return its 13 included epochs."""
+    """Validate the schema-9 crosswalk and return its 15 included epochs."""
     if not isinstance(crosswalk, dict) or not all(
         isinstance(key, str) for key in crosswalk
     ):
@@ -3488,7 +3488,7 @@ def _current_epoch_crosswalk_included_tuples(
     expected_counts = {
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
         "EXCLUDED_IMMATERIAL": 1,
-        "INCLUDED_PRODUCT_EPOCH": 13,
+        "INCLUDED_PRODUCT_EPOCH": 15,
     }
     if (
         crosswalk.get("disposition_counts") != expected_counts

@@ -242,9 +242,9 @@ def test_runner_stages_exact_explicit_inputs_without_current_pointer(
     manifest = json.loads(
         (generation / "outputs" / "account-strategy-manifest.json").read_bytes()
     )
-    assert len(manifest["rows"]) == 13
+    assert len(manifest["rows"]) == 15
     assert [row["status"] for row in manifest["rows"]].count("OK") == 1
-    assert [row["status"] for row in manifest["rows"]].count("BLOCKED_ADMISSION") == 12
+    assert [row["status"] for row in manifest["rows"]].count("BLOCKED_ADMISSION") == 14
 
 
 def test_runner_writes_exact_report_source_receipt_outside_bundle(

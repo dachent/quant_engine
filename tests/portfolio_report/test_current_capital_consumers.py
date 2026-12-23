@@ -1430,13 +1430,13 @@ def test_cr2_custody_native_missing_required_class_keeps_readiness_gate(tmp_path
 def test_cr2_custody_native_epoch_full_report_current_perimeter_gate(
     cr2_custody_native_world,
 ):
-    """The native full route requires genuinely bound fifteen mapped assignments."""
+    """The native full route requires genuinely bound seventeen mapped assignments."""
     _root, _admitted, _recipe, _template, _output, catalog, _clock = (
         cr2_custody_native_world
     )
     mapped = [a for a in catalog["assignments"] if a["mapping_status"] == "MAPPED"]
-    assert len(mapped) == 15, (
-        "native epoch crosswalk requires exactly fifteen mapped assignments"
+    assert len(mapped) == 17, (
+        "native epoch crosswalk requires exactly seventeen mapped assignments"
     )
 
     epoch = fx.cr2_custody_native_epoch(

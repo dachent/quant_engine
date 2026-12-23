@@ -51,11 +51,11 @@ def selected_hwm() -> Any:
 
 
 def _documents() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Thirteen selected product epochs over two strategies, all funded and OK."""
+    """Fifteen selected product epochs over two strategies, all funded and OK."""
     crosswalk_rows: list[dict[str, Any]] = []
     calculation_rows: list[dict[str, Any]] = []
     output_rows: list[dict[str, Any]] = []
-    for index in range(13):
+    for index in range(15):
         strategy_id = "alpha" if index < 2 else "beta"
         epoch = {
             "account_id": f"synthetic-account-{index:02d}",
@@ -160,7 +160,7 @@ def test_blocked_admission_row_is_excluded_with_its_exact_disclosure(
 
     _, _, selected, excluded = selected_hwm._source_rows(calculation, output, crosswalk)
 
-    assert len(selected) == 12
+    assert len(selected) == 14
     assert ("synthetic-account-00", "alpha", "2026-01-05", None) not in selected
     assert all(row["status"] == "OK" for row in selected.values())
     assert excluded == [
@@ -189,7 +189,7 @@ def test_blocked_missing_predecessor_continuity_row_is_excluded_not_raised(
 
     _, _, selected, excluded = selected_hwm._source_rows(calculation, output, crosswalk)
 
-    assert len(selected) == 12
+    assert len(selected) == 14
     assert excluded == [
         {
             "account_id": "synthetic-account-00",
@@ -284,7 +284,7 @@ def test_r3_zero_capital_row_stays_a_funded_member(selected_hwm: Any) -> None:
 
     _, _, selected, excluded = selected_hwm._source_rows(calculation, output, crosswalk)
 
-    assert len(selected) == 13
+    assert len(selected) == 15
     assert ("synthetic-account-00", "alpha", "2026-01-05", None) in selected
     assert excluded == []
 
@@ -391,11 +391,11 @@ def test_strategy_with_zero_funded_rows_still_raises(selected_hwm: Any) -> None:
 @pytest.mark.parametrize(
     ("blocked", "listed"),
     [
-        # alpha is empty; beta keeps ten funded rows, so beta's own excluded row
+        # alpha is empty; beta keeps twelve funded rows, so beta's own excluded row
         # (account 02) is not part of the error.
         (range(0, 3), {"alpha": range(0, 2)}),
         # Both strategies are empty: each lists only its own excluded rows.
-        (range(0, 13), {"alpha": range(0, 2), "beta": range(2, 13)}),
+        (range(0, 15), {"alpha": range(0, 2), "beta": range(2, 15)}),
     ],
     ids=["only-alpha-empty", "both-empty"],
 )
@@ -532,8 +532,8 @@ def test_builder_arithmetic_only_sees_funded_rows(selected_hwm: Any) -> None:
 # --- A tt-like strategy over the full selection path ----------------------------
 #
 # The tt-like strategy has one live member (observation-linked), one BLOCKED
-# assignment-only row, and one further funded member that varies by test.  Ten
-# single-account "other" epochs complete the thirteen selected product epochs
+# assignment-only row, and one further funded member that varies by test.  Twelve
+# single-account "other" epochs complete the fifteen selected product epochs
 # that _source_rows requires.
 
 D0, D1, D2, D3, D4 = (
@@ -670,7 +670,7 @@ def _tt_like_world(
             "observation_trace": {"links": []},
         }
     epoch(MEMBER_KEY, member_values, member_output, tuple(member_flows))
-    for index in range(10):
+    for index in range(12):
         other_values = [(D0, str(1000 + index)), (D1, str(1010 + index))]
         epoch(
             (f"account-other-{index:02d}", "other", D0, None),
@@ -1176,7 +1176,7 @@ def _derived_world() -> tuple[
 ]:
     """Account 00 (strategy alpha) is a residual parent: its epoch is replaced by
     a current sleeve epoch of alpha and a retained sleeve of a history-only
-    strategy; the other twelve epochs stay."""
+    strategy; the other fourteen epochs stay."""
 
     calculation, output, crosswalk = _documents()
     parent = output["rows"][0]
@@ -1220,7 +1220,7 @@ def test_a_sleeve_epoch_stands_for_its_residual_parent_in_the_hwm(
         calculation, output, crosswalk, coverage
     )
 
-    assert len(members) == 13
+    assert len(members) == 15
     assert ("synthetic-account-00-s2", "alpha", "2026-01-30", None) in members
     assert (
         members[("synthetic-account-00-s2", "alpha", "2026-01-30", None)]["provider"]
@@ -1255,7 +1255,7 @@ def test_a_product_perimeter_that_lost_a_current_strategy_epoch_fails_closed(
         ]
     coverage = coverage[1:]
 
-    with pytest.raises(selected_hwm.SelectedHwmInputError, match="exactly 13"):
+    with pytest.raises(selected_hwm.SelectedHwmInputError, match="exactly 15"):
         selected_hwm._source_rows(calculation, output, crosswalk, coverage)
 
 

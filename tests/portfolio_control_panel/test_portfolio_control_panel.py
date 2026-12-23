@@ -234,7 +234,7 @@ def test_financial_contract_parsers_reject_unsupported_schema(parser) -> None:
         parser(_financial_contract_at_schema(8))
 
 
-# These three independently declared tables deliberately repeat the 13
+# These three independently declared tables deliberately repeat the 15
 # current-epoch identities.  The composed lineage proof must not construct its
 # manifest/crosswalk expectation from the report surface it is validating.
 _LINEAGE_REPORT_IDENTITIES = (
@@ -251,6 +251,8 @@ _LINEAGE_REPORT_IDENTITIES = (
     ("account-10", "tt-portfolio", "2026-01-01", None),
     ("account-11", "volatis-strategy", "2026-01-01", None),
     ("account-12", "grizzlybears-vtma", "2026-01-01", None),
+    ("account-13", "qsi", "2026-01-01", None),
+    ("account-14", "qsi", "2026-01-01", None),
 )
 _LINEAGE_MANIFEST_CROSSWALK_IDENTITIES = (
     ("account-00", "p123-ai-factor", "2026-01-01", None),
@@ -266,6 +268,8 @@ _LINEAGE_MANIFEST_CROSSWALK_IDENTITIES = (
     ("account-10", "tt-portfolio", "2026-01-01", None),
     ("account-11", "volatis-strategy", "2026-01-01", None),
     ("account-12", "grizzlybears-vtma", "2026-01-01", None),
+    ("account-13", "qsi", "2026-01-01", None),
+    ("account-14", "qsi", "2026-01-01", None),
 )
 _LINEAGE_EXPECTED_IDENTITIES = frozenset(
     {
@@ -282,6 +286,8 @@ _LINEAGE_EXPECTED_IDENTITIES = frozenset(
         ("account-10", "tt-portfolio", "2026-01-01", None),
         ("account-11", "volatis-strategy", "2026-01-01", None),
         ("account-12", "grizzlybears-vtma", "2026-01-01", None),
+        ("account-13", "qsi", "2026-01-01", None),
+        ("account-14", "qsi", "2026-01-01", None),
     }
 )
 
@@ -7525,8 +7531,8 @@ def test_control_panel_schema_validates_rendered_surface_shapes() -> None:
     performance = schema["properties"]["performance"]
     strategies = schema["properties"]["strategies"]
 
-    assert validator.evolve(schema=performance).is_valid([{}] * 13)
-    assert not validator.evolve(schema=performance).is_valid([{}] * 12)
+    assert validator.evolve(schema=performance).is_valid([{}] * 15)
+    assert not validator.evolve(schema=performance).is_valid([{}] * 14)
     assert validator.evolve(schema=strategies).is_valid([{}] * 7)
     # Retained history-only records (#592) follow the seven current rows.
     assert validator.evolve(schema=strategies).is_valid([{}] * 15)

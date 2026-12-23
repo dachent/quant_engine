@@ -303,14 +303,14 @@ try {
       const captureDate = boundLedgerArtifact?.as_of_date;
       const calculationFactsAfterAcceptedCutoff = calculationDateFacts(manifest)
         .filter((fact) => !isCalendarDate(fact.value) || fact.value > expectedCalculationCutoff);
-      // Derived sleeves (#567) add retained history-only epochs beside the 13 product epochs;
+      // Derived sleeves (#567) add retained history-only epochs beside the 15 product epochs;
       // a retained epoch is one of a strategy the panel marks RETAINED_HISTORY_ONLY.
       const retainedStrategyIds = new Set((dashboardData.strategies || [])
         .filter((strategy) => strategy.record_kind === "RETAINED_HISTORY_ONLY")
         .map((strategy) => strategy.strategy_id));
       const productRows = rows.filter((row) => !retainedStrategyIds.has(row.strategy_id));
       const productStrategyIds = new Set(productRows.map((row) => row.strategy_id));
-      if (rows.length !== manifest.rows.length || productRows.length !== 13 || productStrategyIds.size !== 7 || rows.some((row, index) => (
+      if (rows.length !== manifest.rows.length || productRows.length !== 15 || productStrategyIds.size !== 7 || rows.some((row, index) => (
         row.account_id !== manifest.rows[index]?.account_id
         || row.account_label !== manifest.rows[index]?.account_label
         || row.strategy_id !== manifest.rows[index]?.strategy_id

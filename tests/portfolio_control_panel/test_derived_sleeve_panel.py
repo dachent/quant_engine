@@ -28,7 +28,7 @@ CONTRACT = ROOT / "contracts" / "portfolio-financial-mvp-source-v1.json"
 PARENT = "account-ibkr"
 EPOCH_COUNTS = {
     "p123-ai-factor": 1,
-    "qsi": 2,
+    "qsi": 4,
     "tt-portfolio": 6,
     "p123-eu": 1,
     "grizzlybears-vtma": 1,
@@ -114,7 +114,7 @@ def _crosswalk(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "disposition_counts": {
             "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
             "EXCLUDED_IMMATERIAL": 1,
-            "INCLUDED_PRODUCT_EPOCH": 13,
+            "INCLUDED_PRODUCT_EPOCH": 15,
         },
         "rows": crosswalk_rows,
         "schema_version": 1,
@@ -230,7 +230,7 @@ def test_a_nested_control_must_be_a_deprecated_exclusion(edit: Any) -> None:
         panel._financial_mvp_product_controls(json.dumps(contract).encode("utf-8"))
 
 
-def test_the_product_surface_is_thirteen_rows_with_the_sleeve_for_its_parent() -> None:
+def test_the_product_surface_is_fifteen_rows_with_the_sleeve_for_its_parent() -> None:
     controls = _controls()
     manifest, performance = _derived_rows()
     crosswalk = _crosswalk(_baseline_rows())
@@ -239,7 +239,7 @@ def test_the_product_surface_is_thirteen_rows_with_the_sleeve_for_its_parent() -
         manifest, panel._current_epoch_crosswalk_included_tuples(crosswalk), controls
     )
 
-    assert len(product) == 13
+    assert len(product) == 15
     assert [row["strategy_id"] for row in retained] == [NESTED[0], NESTED[1]]
     assert removed == {(PARENT, "p123-ai-factor", "2026-01-22", None)}
 

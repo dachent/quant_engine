@@ -442,8 +442,8 @@ def test_liquidate_and_reallocate_builds_verifies_and_pairs(
     assert rows[S2]["retired_on"] is None
     assert rows[S1]["lifecycle_state"] in {"RETIRED", "CLOSED"}
     assert rows[S1]["retired_on"] == DAYS[2]
-    # twelve other included epochs stay, two sleeves join, the parent leaves
-    assert len(rows) == 13 - 1 + 2
+    # fourteen other included epochs stay, two sleeves join, the parent leaves
+    assert len(rows) == 15 - 1 + 2
     assert report["numeric_verification"]["discrepancy_count"] == 0
     assert report["numeric_verification"]["candidate_count"] == 2
     # the manifest output (schema 10, with the period-return fields) is valid

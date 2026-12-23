@@ -35,7 +35,7 @@ def _synthetic_epoch_manifest() -> dict[str, object]:
         "tt-portfolio",
     )
     rows = []
-    for index in range(13):
+    for index in range(15):
         last_four = f"{index + 1:04d}"
         rows.append(
             {

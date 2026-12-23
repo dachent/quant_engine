@@ -591,7 +591,7 @@ def test_static_receipts_pass_the_public_producer_and_independent_verifier(
         crosswalk_path=crosswalk_path,
         issuer_code_path=MODULE_PATH,
     )
-    assert len(receipts) == 13
+    assert len(receipts) == 15
 
     values = fixture._selected_input_kwargs(selected)
     values.update(
@@ -619,7 +619,7 @@ def test_static_receipts_pass_the_public_producer_and_independent_verifier(
         )
     )
     coverage = json.loads(payloads["authority/account-flow-coverage.json"])
-    assert len(coverage["rows"]) == 13
+    assert len(coverage["rows"]) == 15
     assert {row["authority_kind"] for row in coverage["rows"]} == {
         "STATIC_SNAPSHOT_COVERAGE_V1"
     }
@@ -633,7 +633,7 @@ def test_static_receipts_pass_the_public_producer_and_independent_verifier(
         assert len(numeric_rows) == 1
         assert numeric_rows[0]["end"] == "2026-01-31"
         assert numeric_rows[0]["current_value"] == "70"
-        assert len(output["rows"]) == 13
+        assert len(output["rows"]) == 15
         assert any(
             receipt["requested_end"] == cutoff_date for receipt in receipts.values()
         )

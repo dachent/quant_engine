@@ -12,8 +12,8 @@
   },
   "required": ["schema_version", "artifact_id", "as_of_date", "calculation_cutoff_date", "disposition_counts", "selected_baseline", "rows"],
   "allOf": [
-    {"properties":{"rows":{"contains":{"properties":{"product_epoch_disposition":{"const":"INCLUDED_PRODUCT_EPOCH"},"effective_end":{"type":"null"}},"required":["product_epoch_disposition","effective_end"]},"minContains":11,"maxContains":11}}},
-    {"properties":{"rows":{"contains":{"properties":{"product_epoch_disposition":{"const":"INCLUDED_PRODUCT_EPOCH"},"effective_end":{"type":"string"}},"required":["product_epoch_disposition","effective_end"]},"minContains":2,"maxContains":2}}},
+    {"properties":{"rows":{"contains":{"properties":{"product_epoch_disposition":{"const":"INCLUDED_PRODUCT_EPOCH"},"effective_end":{"type":"null"}},"required":["product_epoch_disposition","effective_end"]},"minContains":8,"maxContains":8}}},
+    {"properties":{"rows":{"contains":{"properties":{"product_epoch_disposition":{"const":"INCLUDED_PRODUCT_EPOCH"},"effective_end":{"type":"string"}},"required":["product_epoch_disposition","effective_end"]},"minContains":7,"maxContains":7}}},
     {"properties":{"rows":{"contains":{"properties":{"product_epoch_disposition":{"const":"EXCLUDED_DEPRECATED_HISTORY_ONLY"}},"required":["product_epoch_disposition"]},"minContains":1,"maxContains":1}}},
     {"properties":{"rows":{"contains":{"properties":{"product_epoch_disposition":{"const":"EXCLUDED_IMMATERIAL"}},"required":["product_epoch_disposition"]},"minContains":1,"maxContains":1}}}
   ],

@@ -163,7 +163,7 @@ def _validate_template(payload: dict[str, Any]) -> list[dict[str, Any]]:
         actual_counts[str(disposition)] += 1
         validated.append(row)
     expected_counts = {
-        "INCLUDED_PRODUCT_EPOCH": 13,
+        "INCLUDED_PRODUCT_EPOCH": 15,
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
         "EXCLUDED_IMMATERIAL": 1,
     }

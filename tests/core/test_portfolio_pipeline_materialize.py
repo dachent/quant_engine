@@ -234,6 +234,30 @@ def test_assessment_two_available_requires_real_selected_source_replay(
                     or right <= assignment["effective_end"]
                 )
             }
+            # An account that left one strategy at `left` for one already
+            # running earns the new strategy's return on its first funded day.
+            memberships = [
+                (f"synthetic-account-{account_index:02d}", assignment)
+                for account_index, sleeve in enumerate(census["account_sleeves"])
+                for assignment in sleeve["assignments"]
+                if assignment["status"] in {"FUNDED_MEMBERSHIP", "ASSIGNMENT_ONLY"}
+                and assignment["authority"]
+                != "R2_DERIVED_SLEEVE_EPOCH_FUNDED_MEMBERSHIP"
+            ]
+            accounts |= {
+                account
+                for account, joined in memberships
+                if joined["effective_start"] == right
+                and any(
+                    other == account and old["effective_end"] == left
+                    for other, old in memberships
+                )
+                and any(
+                    row["strategy_id"] == joined["strategy_id"]
+                    and row["effective_start"] < right
+                    for _, row in memberships
+                )
+            }
             opening = sum(navs[(account, left)] for account in accounts)
             closing = sum(navs[(account, right)] for account in accounts)
             expected_return = closing / opening - 1

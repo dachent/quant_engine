@@ -1444,7 +1444,7 @@ def test_epoch_admission_blocks_twelve_rows_before_any_numeric_candidate(
 
     blocked = [row for row in rows if row["epoch_admission_status"] == "BLOCKED"]
     funded = [row for row in rows if row["epoch_admission_status"] == "FUNDED"]
-    assert len(blocked) == 12
+    assert len(blocked) == 14
     assert len(funded) == 1
     assert {row["strategy_id"] for row in funded} == {"volatis-strategy"}
     assert all(

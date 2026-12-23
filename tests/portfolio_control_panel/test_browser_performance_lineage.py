@@ -544,7 +544,7 @@ def test_browser_withholds_adversarial_report_performance_on_lineage_mismatch(
             "Retained financial browser fixture is unavailable; "
             "set PORTFOLIO_BROWSER_FIXTURE for financial integration QA"
         )
-    assert fixture.is_dir(), "selected 13-row browser fixture is required"
+    assert fixture.is_dir(), "selected 15-row browser fixture is required"
     candidate = tmp_path / "current-dashboard"
     shutil.copytree(fixture, candidate)
     shutil.copy2(PANEL_ROOT / "app.js", candidate / "app.js")
@@ -554,7 +554,7 @@ def test_browser_withholds_adversarial_report_performance_on_lineage_mismatch(
     _project_current_strategy_fixture(data)
     _write_dashboard(candidate, data)
     manifest_rows = data["account_manifest"]["rows"]
-    assert len(manifest_rows) == 13
+    assert len(manifest_rows) == 15
     assert len({row["strategy_id"] for row in manifest_rows}) == 7
     assert not any(
         "echo" in row["strategy_id"].lower() or "composer" in row["strategy_id"].lower()
@@ -760,7 +760,7 @@ def test_browser_withholds_adversarial_report_performance_on_lineage_mismatch(
         f"{mismatch['weekly']['text']} {mismatch['weekly']['detail']}",
         re.IGNORECASE,
     )
-    assert len(mismatch["epochRows"]) == 13
+    assert len(mismatch["epochRows"]) == 15
     assert len({row["strategy"] for row in mismatch["epochRows"]}) == 7
     assert not any(
         "echo" in row["strategy"].lower() or "composer" in row["strategy"].lower()

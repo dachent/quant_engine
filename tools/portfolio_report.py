@@ -16943,7 +16943,7 @@ def _validate_current_epoch_crosswalk(
     if not isinstance(counts, dict) or counts != {
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
         "EXCLUDED_IMMATERIAL": 1,
-        "INCLUDED_PRODUCT_EPOCH": 13,
+        "INCLUDED_PRODUCT_EPOCH": 15,
     }:
         raise ReportValidationError("current epoch crosswalk disposition counts differ")
     row_keys = {
