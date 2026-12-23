@@ -180,5 +180,5 @@ def test_synthetic_source_builds_native_history_and_capital_numerically(
                 if row["classification"] == "PREDECESSOR_TRANSITION"
             ]
         )
-        == 4
+        == 8
     )

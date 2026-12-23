@@ -798,9 +798,9 @@ def test_one_source_set_reaches_all_172_outcomes_and_both_consumers(
     # empty 0/0/0/0 policy the prepared contract used to overwrite it with.
     final_gap_policy = _matrixport_gap_policy(final_contract)
     declared_outage = {
-        "declared_missing_source_dates": ["2026-04-25"],
-        "omitted_return_dates": ["2026-04-26"],
-        "unavailable_return_dates": ["2026-04-25", "2026-04-26"],
+        "declared_missing_source_dates": ["2026-08-08"],
+        "omitted_return_dates": ["2026-08-09"],
+        "unavailable_return_dates": ["2026-08-08", "2026-08-09"],
     }
     assert {key: final_gap_policy[key] for key in GAP_POLICY_DATES} == declared_outage
     assert {key: selected_gap_policy[key] for key in GAP_POLICY_DATES} == (
@@ -808,9 +808,9 @@ def test_one_source_set_reaches_all_172_outcomes_and_both_consumers(
     )
     span_identity = [
         {
-            "missing_source_date": "2026-04-25",
-            "span_start_date": "2026-04-24",
-            "span_end_date": "2026-04-26",
+            "missing_source_date": "2026-08-08",
+            "span_start_date": "2026-08-07",
+            "span_end_date": "2026-08-09",
             "span_days": 2,
             "subscription_events_in_span": 0,
         }
@@ -834,8 +834,8 @@ def test_one_source_set_reaches_all_172_outcomes_and_both_consumers(
             io.StringIO(prepared["matrixport_nav_path"].read_text(encoding="utf-8"))
         )
     }
-    assert "2026-04-25" not in native_navs
-    span_return = native_navs["2026-04-26"] / native_navs["2026-04-24"] - 1
+    assert "2026-08-08" not in native_navs
+    span_return = native_navs["2026-08-09"] / native_navs["2026-08-07"] - 1
     assert abs(
         Decimal(final_gap_policy["span_return_receipts"][0]["return"]) - span_return
     ) < Decimal("1e-25")

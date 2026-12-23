@@ -1591,6 +1591,27 @@ def _derive_builder_rows(
         flow_evidence_by_epoch[key] = flow_evidence
         intervals_by_strategy[key[1]].update(link_index)
 
+    # An account that moves into a strategy which is already running enters as
+    # the provider ledger enters it: from its last value in the strategy it left,
+    # so it earns the new strategy's return on its first funded day.
+    entering: dict[EpochKey, str] = {}
+    for key in sorted(nav_by_epoch):
+        day_before = (date.fromisoformat(key[2]) - timedelta(days=1)).isoformat()
+        left = [
+            other
+            for other in nav_by_epoch
+            if other[0] == key[0] and other[1] != key[1] and other[3] == day_before
+        ]
+        running = any(
+            other[1] == key[1] and other[2] < key[2] for other in nav_by_epoch
+        )
+        if running and len(left) == 1 and day_before in nav_by_epoch[left[0]]:
+            nav_by_epoch[key] = {
+                **nav_by_epoch[key],
+                day_before: nav_by_epoch[left[0]][day_before],
+            }
+            entering[key] = day_before
+
     memberships: list[Row] = []
     capital_candidates: dict[
         tuple[str, str], dict[str, tuple[Decimal, tuple[EpochKey, ...]]]
@@ -1656,7 +1677,10 @@ def _derive_builder_rows(
             required_epochs = [
                 key
                 for key in strategy_epochs
-                if date.fromisoformat(key[2]) <= start
+                if (
+                    date.fromisoformat(key[2]) <= start
+                    or entering.get(key) == start_text
+                )
                 and (key[3] is None or end <= date.fromisoformat(key[3]))
             ]
             contributors: list[
@@ -1788,7 +1812,10 @@ def _derive_builder_rows(
             starting_keys = set(starting[1])
             added = starting_keys - ending_keys
             removed = ending_keys - starting_keys
-            if any(key[2] != observed_on for key in added) or any(
+            if any(
+                key[2] != observed_on and entering.get(key) != observed_on
+                for key in added
+            ) or any(
                 key[3] != observed_on for key in removed
             ):
                 raise SelectedHwmInputError(

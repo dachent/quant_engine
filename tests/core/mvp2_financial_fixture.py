@@ -2164,7 +2164,7 @@ def build_decomposition_vertical(
         # artifact on the provider-ledger manifest.  The real provider-ledger
         # tool emits that reference; the staged synthetic snapshot omits it.
         # Give the planner a manifest carrying the true matrixport generation
-        # reference so the declared 2026-04-25 outage disclosure binds the
+        # reference so the declared 2026-08-08 outage disclosure binds the
         # actual generation it names.
         matrixport_manifest_path = prepared_history_fixture["matrixport_manifest_path"]
         planner_manifest = json.loads(

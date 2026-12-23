@@ -912,7 +912,7 @@ def _report() -> dict[str, object]:
                 "twr": "0.01",
                 "twr_status": "AVAILABLE_WITH_INFERRED_FLOW_TIMING",
             }
-            for index in range(13)
+            for index in range(15)
         ],
     }
 
@@ -3258,7 +3258,7 @@ def test_composed_schema9_performance_lineage_paths(
         "disposition_counts": {
             "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
             "EXCLUDED_IMMATERIAL": 1,
-            "INCLUDED_PRODUCT_EPOCH": 13,
+            "INCLUDED_PRODUCT_EPOCH": 15,
         },
         "rows": [
             *epoch_rows,
@@ -3337,7 +3337,7 @@ def test_composed_schema9_performance_lineage_paths(
     )
     data = _candidate_data(built)
 
-    assert len(data["performance"]) == 13
+    assert len(data["performance"]) == 15
     assert len(data["strategies"]) == 7
     if matching:
         assert data["meta"]["performance_lineage"] == {
@@ -11785,7 +11785,7 @@ def test_schema9_epoch_manifest_browser_uses_authority_labels_and_cutoff(
     assert manifest["schema_version"] == 10
     rows = manifest["rows"]
     assert isinstance(rows, list)
-    assert len(rows) == 13
+    assert len(rows) == 15
     assert len({row["strategy_id"] for row in rows}) == 7
     assert all(
         not any(

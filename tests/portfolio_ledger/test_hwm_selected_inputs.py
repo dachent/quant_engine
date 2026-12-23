@@ -1891,7 +1891,7 @@ def test_mvp2_matrixport_coverage_declares_nav_gap_in_producer_shape() -> None:
         ]
     }
 
-    fixture_module._declare_matrixport_nav_gap_coverage(ledger, ["2026-04-25"])
+    fixture_module._declare_matrixport_nav_gap_coverage(ledger, ["2026-08-08"])
     contract = json.loads(
         (REPO / "contracts/portfolio-financial-mvp-source-v1.json").read_text(
             encoding="utf-8"
@@ -1910,17 +1910,17 @@ def test_mvp2_matrixport_coverage_declares_nav_gap_in_producer_shape() -> None:
                 "status": "AVAILABLE",
                 "declared_exclusions": [
                     {
-                        "item": "fx_missing_date:2026-04-25",
+                        "item": "fx_missing_date:2026-08-08",
                         "provenance": provenance,
                         "reason": "provider NAV endpoint returned no data for this date",
                     },
                     {
-                        "item": "nav_missing_date:2026-04-25",
+                        "item": "nav_missing_date:2026-08-08",
                         "provenance": provenance,
                         "reason": "provider NAV endpoint returned no data for this date",
                     },
                     {
-                        "item": "reconciliation_incomplete_date:2026-04-25",
+                        "item": "reconciliation_incomplete_date:2026-08-08",
                         "provenance": provenance,
                         "reason": "provider NAV endpoint returned no data for this date",
                     },
@@ -1954,7 +1954,7 @@ def test_mvp2_matrixport_declared_nav_gap_omits_observation_and_spans_hwm(
     assert not [
         row
         for row in ledger["nav_observations"]
-        if row["strategy_id"] == "robuxio-crypto" and row["as_of_date"] == "2026-04-25"
+        if row["strategy_id"] == "robuxio-crypto" and row["as_of_date"] == "2026-08-08"
     ]
 
     decomposition = fixture_module.build_decomposition_vertical(
@@ -1981,9 +1981,9 @@ def test_mvp2_matrixport_declared_nav_gap_omits_observation_and_spans_hwm(
         for row in generation["component_periods"]
         if row["strategy_id"] == "robuxio-crypto"
     ]
-    assert ("2026-04-24", "2026-04-26") in robuxio_intervals
-    assert ("2026-04-24", "2026-04-25") not in robuxio_intervals
-    assert ("2026-04-25", "2026-04-26") not in robuxio_intervals
+    assert ("2026-08-07", "2026-08-09") in robuxio_intervals
+    assert ("2026-08-07", "2026-08-08") not in robuxio_intervals
+    assert ("2026-08-08", "2026-08-09") not in robuxio_intervals
 
 
 def test_synthetic_authority_reaches_hwm_tool_after_contract_module_swap(
