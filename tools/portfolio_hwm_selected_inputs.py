@@ -778,9 +778,9 @@ def _source_rows(
         for row in _rows(crosswalk.get("rows"), "account crosswalk rows")
         if row.get("product_epoch_disposition") == "INCLUDED_PRODUCT_EPOCH"
     ]
-    if len(included_crosswalk) != 13:
+    if len(included_crosswalk) != 15:
         raise SelectedHwmInputError(
-            "account crosswalk must select exactly 13 product epochs"
+            "account crosswalk must select exactly 15 product epochs"
         )
     baseline_by_key: dict[EpochKey, Row] = {}
     for index, row in enumerate(included_crosswalk):
@@ -825,9 +825,9 @@ def _source_rows(
                 # positive evidence from the DERIVED_SLEEVE_COVERAGE_V1 authority
                 DERIVED_PARENT_FIELD: effective.parents[key],
             }
-    if len(crosswalk_by_key) != 13:
+    if len(crosswalk_by_key) != 15:
         raise SelectedHwmInputError(
-            "the selected product perimeter must hold exactly 13 epochs"
+            "the selected product perimeter must hold exactly 15 epochs"
         )
 
     calculation_by_key: dict[EpochKey, Row] = {}
@@ -1623,11 +1623,13 @@ def _derive_builder_rows(
             ],
             "strategy_id": strategy_id,
         }
+        ends = [key[3] for key in strategy_epochs]
         memberships.append(
             {
                 "strategy_id": strategy_id,
                 "effective_start": effective_start,
                 "evidence_ref": _canonical_sha(membership_source),
+                **({} if None in ends else {"effective_end": max(ends)}),
             }
         )
         # When one account is liquidated to zero, its account trace legitimately

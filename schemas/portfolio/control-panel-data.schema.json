@@ -821,8 +821,8 @@
     "performance": {
       "$comment": "JSON Schema uniqueItems cannot enforce semantic account-strategy identity for generic objects; the Python panel validator owns that invariant.",
       "type": "array",
-      "minItems": 13,
-      "maxItems": 13,
+      "minItems": 15,
+      "maxItems": 15,
       "items": { "type": "object" }
     },
     "positions": { "$ref": "#/$defs/position_rows_with_value_basis" },

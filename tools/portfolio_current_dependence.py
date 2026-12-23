@@ -1093,6 +1093,16 @@ def _provider_mappings(
             providers[str(strategy_id)].add(
                 _text(sleeve.get("provider_id"), "provider_id")
             )
+    # A shut-down strategy stays in the series at 0% weight; its lane is the
+    # provider of the account whose membership in it has ended.
+    for strategy_id, values in providers.items():
+        if not values:
+            values.update(
+                _text(sleeve.get("provider_id"), "provider_id")
+                for sleeve in sleeves
+                for row in sleeve.get("assignments") or ()
+                if row.get("strategy_id") == strategy_id and row.get("effective_end")
+            )
     if any(not values for values in providers.values()):
         raise CurrentDependenceError("required strategy lacks an active provider lane")
     return [

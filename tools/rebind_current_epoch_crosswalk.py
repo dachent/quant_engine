@@ -121,9 +121,9 @@ def _validate_template(payload: dict[str, Any]) -> list[dict[str, Any]]:
     )
     assert cutoff is not None
     rows = payload.get("rows")
-    if not isinstance(rows, list) or len(rows) != 15:
+    if not isinstance(rows, list) or len(rows) != 17:
         raise CurrentEpochCrosswalkRebindError(
-            "explicit crosswalk must contain 15 rows"
+            "explicit crosswalk must contain 17 rows"
         )
     validated: list[dict[str, Any]] = []
     keys: set[tuple[str, str, str, str, str | None]] = set()
@@ -335,7 +335,7 @@ def _baseline_mapped_rows(
                 "baseline mapped epochs are ambiguous"
             )
         mapped[key] = row
-    if len(mapped) != 15:
+    if len(mapped) != 17:
         raise CurrentEpochCrosswalkRebindError("baseline mapped epoch count differs")
     return mapped, account_displays
 

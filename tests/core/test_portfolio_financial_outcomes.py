@@ -1722,6 +1722,12 @@ def _assignment_only_contract():
 
     contract = _contract()
     for sleeve in contract["current_census"]["account_sleeves"]:
+        # the smoke9 rows predate the 2026-12-07 moves of two accounts into QSI
+        sleeve["assignments"] = [
+            row
+            for row in sleeve["assignments"]
+            if row["authority"] != "OWNER_302_RETIREMENT_2026_12_22"
+        ]
         for assignment in sleeve["assignments"]:
             if (
                 assignment["strategy_id"] == "tt-portfolio"

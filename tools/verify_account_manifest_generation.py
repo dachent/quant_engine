@@ -293,7 +293,7 @@ def _independently_validate_current_epoch_crosswalk(
         if not isinstance(assignment_id, str) or assignment_id in mapped:
             _fail()
         mapped[assignment_id] = assignment
-    if len(mapped) != 15 or len(rows) != 15:
+    if len(mapped) != 17 or len(rows) != 17:
         _fail()
     seen: set[str] = set()
     composite_keys: set[tuple[object, object, object, object]] = set()
@@ -391,7 +391,7 @@ def _independently_validate_current_epoch_crosswalk(
         for (_, previous_end), (current_start, _) in zip(intervals, intervals[1:]):
             if previous_end is None or current_start <= previous_end:
                 _fail()
-    if len(included) != 13:
+    if len(included) != 15:
         _fail()
     included.sort(key=lambda row: str(row["assignment_id"]))
     return included

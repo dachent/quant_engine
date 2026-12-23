@@ -40,7 +40,7 @@ from quant_engine.portfolio_ledger.hwm import AS_HELD_HWM_RETURN_BASIS
 
 
 REPO = Path(__file__).resolve().parents[2]
-DAY = date(2026, 9, 4)
+DAY = date(2026, 12, 18)
 _INCLUDED = {"FUNDED_MEMBERSHIP", "ASSIGNMENT_ONLY"}
 # Epochs derived from a nested-strategy tag map exist only in the account manifest.
 _DERIVED_EPOCH_AUTHORITY = "R2_DERIVED_SLEEVE_EPOCH_FUNDED_MEMBERSHIP"
@@ -82,7 +82,7 @@ def _epoch_specs(contract: dict[str, Any]) -> list[dict[str, Any]]:
                     "effective_end": assignment["effective_end"],
                 }
             )
-    assert len(rows) == 13
+    assert len(rows) == 15
     assert len({row["strategy_id"] for row in rows}) == 7
     return rows
 
@@ -194,7 +194,7 @@ def _docs(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "as_of_date": DAY.isoformat(),
         "calculation_cutoff_date": DAY.isoformat(),
         "selected_baseline": {},
-        "disposition_counts": {"INCLUDED_PRODUCT_EPOCH": 13},
+        "disposition_counts": {"INCLUDED_PRODUCT_EPOCH": 15},
         "rows": crosswalk_rows,
     }
     calculation = {
@@ -218,10 +218,10 @@ def _docs(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "as_of_date": DAY.isoformat(),
         "status": "VERIFIED",
         "counts": {
-            "current_product_epoch_count": 13,
-            "calculation_input_row_count": 13,
-            "output_row_count": 13,
-            "ok_output_row_count": 13,
+            "current_product_epoch_count": 15,
+            "calculation_input_row_count": 15,
+            "output_row_count": 15,
+            "ok_output_row_count": 15,
             "blocked_output_row_count": 0,
         },
         "invariants": {
@@ -231,8 +231,8 @@ def _docs(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "selected_source_binding": True,
         },
         "numeric_verification": {
-            "candidate_count": 13,
-            "comparison_count": 13,
+            "candidate_count": 15,
+            "comparison_count": 15,
             "discrepancy_count": 0,
             "disposition": "INDEPENDENT_RECALCULATION_NO_DISCREPANCIES",
         },
@@ -306,7 +306,7 @@ def _all_contract_specs(contract: dict[str, Any]) -> list[dict[str, Any]]:
                     "status": assignment["status"],
                 }
             )
-    assert len(rows) == 15
+    assert len(rows) == 17
     return rows
 
 
@@ -406,7 +406,7 @@ def _selected_inputs(
     base_selected = fixture._mixed_crosswalk_selected_inputs(builder)
     specs = _all_contract_specs(contract)
     included = [row for row in specs if row["status"] in _INCLUDED]
-    assert len(included) == 13
+    assert len(included) == 15
 
     account_rows = {
         row["account_id"]: {
@@ -818,7 +818,7 @@ def _selected_inputs(
                 "as_of_date": DAY.isoformat(),
                 "calculation_cutoff_date": DAY.isoformat(),
                 "disposition_counts": {
-                    "INCLUDED_PRODUCT_EPOCH": 13,
+                    "INCLUDED_PRODUCT_EPOCH": 15,
                     "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
                     "EXCLUDED_IMMATERIAL": 1,
                 },

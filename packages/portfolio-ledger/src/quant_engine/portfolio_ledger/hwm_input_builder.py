@@ -211,6 +211,11 @@ def build_governed_hwm_inputs(
                 ).encode()
             ).hexdigest(),
         }
+        # A membership that has ended carries its last day; open ones omit it.
+        if entry.get("effective_end") is not None:
+            member_rows[strategy_id]["effective_end"] = _date(
+                entry["effective_end"], "effective_end"
+            ).isoformat()
     if not member_rows:
         raise HwmInputBuilderError("builder requires at least one member")
 

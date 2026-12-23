@@ -4119,8 +4119,20 @@ def _build_current_capital(
             and not by_account
             and any(item.strategy_id == strategy_id for item in memberships)
         ):
-            # Every account it held is now another strategy's or unallocated, so it
-            # retains no capital and has no current row.
+            # Every account it held is now another strategy's or unallocated: it is
+            # still reported, as a current systematic zero with no account behind it.
+            rows.append(
+                {
+                    "as_of_date": vd,
+                    "current_value": _capital_amount(Decimal(0)),
+                    "current_weight": None,
+                    "members": [],
+                    "reason": None,
+                    "scope": _SCOPE_SYSTEMATIC,
+                    "status": _CAPITAL_AVAILABLE,
+                    "strategy_id": strategy_id,
+                }
+            )
             continue
         members: list[dict[str, Any]] = []
         values: list[Decimal] = []
@@ -4562,7 +4574,8 @@ def _recompute_strategy_capital(
         for member in mapped
         if owner.get(member.account_id, member.strategy_id) == member.strategy_id
     }
-    released = {member.strategy_id for member in mapped} - holding - set(scopes)
+    emptied = {member.strategy_id for member in mapped} - holding
+    released = emptied - set(scopes)
     accounts_of: dict[str, set[str]] = {strategy_id: set() for strategy_id in scopes}
     for member in mapped:
         if member.strategy_id in released:
@@ -4586,6 +4599,9 @@ def _recompute_strategy_capital(
     result: dict[str, tuple[Decimal | None, date | None, tuple[str, ...]]] = {}
     for strategy_id, members in accounts_of.items():
         ordered = tuple(sorted(members))
+        if strategy_id in emptied and scopes[strategy_id] == _SCOPE_SYSTEMATIC:
+            result[strategy_id] = (Decimal(0), valuation_date, ordered)
+            continue
         if not ordered or any(account not in best for account in ordered):
             result[strategy_id] = (None, None, ordered)
             continue
@@ -7579,7 +7595,11 @@ def build_catalog(
             securities,
             as_of,
             retained_excluded_accounts=_retained_excluded_accounts(assignments, as_of),
-            reserve_nav_accounts=set(_reserve_accounts(assignments, as_of)),
+            # reserve accounts, and shut-down strategies' cash not yet reallocated
+            reserve_nav_accounts={
+                *_reserve_accounts(assignments, as_of),
+                *_unallocated_systematic_accounts(assignments, as_of),
+            },
         )
         provider_admissions = _objects(
             provider_catalog.get("admissions"), "provider-ledger.admissions"

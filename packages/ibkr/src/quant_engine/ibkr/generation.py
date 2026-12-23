@@ -583,6 +583,8 @@ def _load_spec(path: Path) -> dict[str, Any]:
             expected_keys.add("declared_general_exclusions")
         if "declared_overlap_equivalences" in spec:
             expected_keys.add("declared_overlap_equivalences")
+        if "declared_non_trading_days" in spec:
+            expected_keys.add("declared_non_trading_days")
     _strict(spec, expected_keys, "spec")
     minimum = _integer(spec["minimum_crosswalk_overlap"], "minimum_crosswalk_overlap")
     if minimum < 2:
@@ -591,6 +593,7 @@ def _load_spec(path: Path) -> dict[str, Any]:
         _parse_zero_activity(spec.get("declared_zero_activity_accounts"))
         _parse_general_exclusions(spec.get("declared_general_exclusions"))
         _parse_overlap_equivalences(spec.get("declared_overlap_equivalences"))
+        _parse_non_trading_days(spec.get("declared_non_trading_days"))
     return spec
 
 
@@ -978,9 +981,28 @@ def derive_overlap_equivalence_entries_for_spec(
     return derive_overlap_equivalence_entries(sources)
 
 
-def _next_weekday(day: date) -> date:
+def _parse_non_trading_days(value: object) -> frozenset[date]:
+    """Weekdays on which the market was closed, so no statement exists, each with the
+    ruling it rests on."""
+
+    if value is None:
+        return frozenset()
+    days: set[date] = set()
+    for item in _objects(value, "declared_non_trading_days"):
+        _strict(item, {"date", "provenance"}, "declared_non_trading_day")
+        _text(item["provenance"], "non_trading_day.provenance")
+        day = date.fromisoformat(_text(item["date"], "non_trading_day.date"))
+        if day.weekday() >= 5 or day in days:
+            raise IbkrGenerationError(
+                "declared non-trading day must be a unique weekday"
+            )
+        days.add(day)
+    return frozenset(days)
+
+
+def _next_weekday(day: date, closed: frozenset[date] = frozenset()) -> date:
     candidate = day + timedelta(days=1)
-    while candidate.weekday() >= 5:
+    while candidate.weekday() >= 5 or candidate in closed:
         candidate += timedelta(days=1)
     return candidate
 
@@ -995,6 +1017,7 @@ def _flex_history_coverage(
     statements: Sequence[FlexDailyStatement],
     crosswalk: Mapping[str, str],
     declared_gaps: frozenset[str] = frozenset(),
+    non_trading_days: frozenset[date] = frozenset(),
 ) -> dict[str, Any]:
     """Project exact selected statement days under the account weekday calendar.
 
@@ -1009,6 +1032,11 @@ def _flex_history_coverage(
         account_id = crosswalk.get(statement.raw_account_id)
         if account_id is None:
             raise IbkrGenerationError("Flex coverage account is outside the crosswalk")
+        if statement.report_date in non_trading_days:
+            raise IbkrGenerationError(
+                "a statement exists on a declared non-trading day: "
+                + statement.report_date.isoformat()
+            )
         by_account.setdefault(account_id, {}).setdefault(
             statement.report_date, set()
         ).add(statement.artifact_id)
@@ -1025,7 +1053,7 @@ def _flex_history_coverage(
         for day in days[1:]:
             if day not in {
                 interval_end + timedelta(days=1),
-                _next_weekday(interval_end),
+                _next_weekday(interval_end, non_trading_days),
             }:
                 intervals.append(
                     {
@@ -2549,6 +2577,7 @@ def build_generation(
         statements,
         crosswalk,
         frozenset(_parse_general_exclusions(spec.get("declared_general_exclusions"))),
+        _parse_non_trading_days(spec.get("declared_non_trading_days")),
     )
     catalog = _normalize(
         statements,

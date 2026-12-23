@@ -443,7 +443,7 @@ def _p1_era_epoch_payloads(
 
 
 def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) -> None:
-    """Enrich a 13-epoch synthetic baseline from its projected provider ledger.
+    """Enrich a 15-epoch synthetic baseline from its projected provider ledger.
 
     Financial values come from the production broker-return projection already
     present in ``ledger_doc``.  This adapter adds only the catalog surfaces used
@@ -487,7 +487,13 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
         ):
             latest_by_account[account_id] = row
 
-    shared_days = _common_daily_suffix(returns, required_ids)
+    # A shut-down strategy has no return on the last day: like the product
+    # baseline, it keeps a zero-capital allocation row and is not in the interval.
+    last_day = max(str(row["date"]) for row in returns)
+    current_ids = sorted(
+        {str(row["strategy_id"]) for row in returns if str(row["date"]) == last_day}
+    )
+    shared_days = _common_daily_suffix(returns, current_ids)
     policy_exclusions = reporter.hwm_policy_exclusions(
         reporter._load_json(reporter.HWM_POLICY, "HWM policy")
     )
@@ -512,8 +518,8 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
         if row["strategy_id"] in required_ids and row["date"] in shared_days
     }
     endpoint_day = shared_days[-1]
-    endpoint_values = {}
-    for strategy_id in required_ids:
+    endpoint_values = dict.fromkeys(required_ids, Decimal(0))
+    for strategy_id in current_ids:
         endpoint_return = returns_by_key[(strategy_id, endpoint_day)]
         endpoint_values[strategy_id] = Decimal(
             str(endpoint_return["beginning_capital"])
@@ -521,10 +527,10 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
     total = sum(endpoint_values.values(), Decimal(0))
     if total <= 0:
         raise AssertionError("synthetic MVP-2 endpoint capital must be positive")
-    weights: dict[str, Decimal] = {}
+    weights: dict[str, Decimal] = dict.fromkeys(required_ids, Decimal(0))
     with localcontext() as context:
         context.prec = 34
-        for strategy_id in required_ids[:-1]:
+        for strategy_id in current_ids[:-1]:
             weights[strategy_id] = endpoint_values[strategy_id] / total
     decimal_places = max(
         max(0, -weight.as_tuple().exponent) for weight in weights.values()
@@ -532,7 +538,7 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
     with localcontext() as context:
         context.prec = decimal_places + len(str(len(weights))) + 1
         assigned = sum(weights.values(), Decimal(0))
-        weights[required_ids[-1]] = Decimal(1) - assigned
+        weights[current_ids[-1]] = Decimal(1) - assigned
         if sum(weights.values(), Decimal(0)) != Decimal(1):
             raise AssertionError("synthetic MVP-2 weights must close exactly")
 
@@ -625,7 +631,7 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
             "fx_source_record_ids": [],
         }
         for observed in shared_days
-        for strategy_id in required_ids
+        for strategy_id in current_ids
     ]
     periods.extend(
         {
@@ -917,7 +923,7 @@ def mutate_baseline(baseline_doc: dict[str, Any], ledger_doc: dict[str, Any]) ->
     ]
     if (
         len(performance) != len(baseline_doc["assignments"])
-        or len(required_performance) != 13
+        or len(required_performance) != 15
         or any(
             not str(row["twr_status"]).startswith("AVAILABLE")
             for row in required_performance

@@ -203,7 +203,7 @@ CURRENT_EXCLUDED_STRATEGY_IDS: Final = frozenset(
 CURRENT_PRODUCT_STRATEGY_IDS: Final = (
     CURRENT_REQUIRED_STRATEGY_IDS | CURRENT_EXCLUDED_STRATEGY_IDS
 )
-CURRENT_PRODUCT_EPOCH_COUNT: Final = 13
+CURRENT_PRODUCT_EPOCH_COUNT: Final = 15
 MANIFEST_AUTHORITY_FINANCIAL: Final = "INDEPENDENT_EXACT_REBUILD"
 MANIFEST_AUTHORITY_INTERNAL: Final = "INTERNAL_VALIDATION_ONLY_NON_RELEASEABLE"
 MANIFEST_AUTHORITY_ABSENT: Final = "NOT_SUPPLIED_NON_RELEASEABLE"
@@ -3404,8 +3404,8 @@ def _current_epoch_crosswalk_included_tuples(
         if parsed.isoformat() != value:
             raise ControlPanelValidationError("current crosswalk dates are invalid")
     rows = _objects(crosswalk.get("rows"), "current crosswalk.rows")
-    if len(rows) != 15:
-        raise ControlPanelValidationError("current crosswalk must contain 15 rows")
+    if len(rows) != 17:
+        raise ControlPanelValidationError("current crosswalk must contain 17 rows")
     required_row_keys = {
         "account_id",
         "account_label",
@@ -3682,7 +3682,7 @@ def _validate_current_product_epoch_surface(
 
     # Synthetic panel fixtures intentionally use a private strategy namespace;
     # production/verified controls are the only authority to which the exact
-    # thirteen-row current epoch rule applies.
+    # fifteen-row current epoch rule applies.
     if not set(strategy_product_controls) & CURRENT_REQUIRED_STRATEGY_IDS:
         return set()
 
@@ -3739,10 +3739,10 @@ def _validate_current_product_epoch_surface(
     )
     if len(manifest_rows) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ControlPanelValidationError(
-            "current account manifest must contain exactly 13 rows"
+            "current account manifest must contain exactly 15 rows"
         )
     # The pair alone is not a sufficient identity: it allows a forged
-    # thirteen-row surface to move an account/strategy mapping across epochs.
+    # fifteen-row surface to move an account/strategy mapping across epochs.
     # Only effective dates are part of that shared identity. Manifest
     # calculation intervals (start/end) and report observation intervals
     # (observed_start/observed_end) are intentionally different concepts and
@@ -3795,7 +3795,7 @@ def _validate_current_product_epoch_surface(
 
     if len(performance_rows) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ControlPanelValidationError(
-            "current performance must contain exactly 13 rows"
+            "current performance must contain exactly 15 rows"
         )
     actual: set[tuple[str, str]] = set()
     actual_full: set[tuple[object, ...]] = set()
@@ -4765,7 +4765,16 @@ def _effective_hwm_policy_for_current_strategies(
         for row in strategies
     }
     policy_excluded_strategy_ids = set(policy["excluded_strategy_ids"])
-    required_policy_exclusions = policy_excluded_strategy_ids & current_strategy_ids
+    # a shut-down strategy holds no capital, so the policy may exclude it
+    zero_capital_ids = {
+        str(row.get("strategy_id"))
+        for row in strategies
+        if row.get("current_value_usd") is not None
+        and Decimal(str(row["current_value_usd"])) == 0
+    }
+    required_policy_exclusions = (
+        policy_excluded_strategy_ids & current_strategy_ids - zero_capital_ids
+    )
     if required_policy_exclusions:
         raise ControlPanelValidationError(
             "HWM policy excludes a required current-product strategy"

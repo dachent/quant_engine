@@ -167,7 +167,7 @@ CURRENT_EXCLUDED_STRATEGY_IDS: Final = frozenset(
 CURRENT_STRATEGY_CONTROL_IDS: Final = (
     CURRENT_REQUIRED_STRATEGY_IDS | CURRENT_EXCLUDED_STRATEGY_IDS
 )
-CURRENT_PRODUCT_EPOCH_COUNT: Final = 13
+CURRENT_PRODUCT_EPOCH_COUNT: Final = 15
 CURRENT_EPOCH_CROSSWALK_AS_OF_DATE: Final = "2026-08-16"
 CURRENT_EPOCH_CROSSWALK_CUTOFF_DATE: Final = "2026-08-13"
 SLEEVE_FACTS_SCHEMA: Final = (
@@ -4391,6 +4391,8 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
         if row["status"] != CAPITAL_AVAILABLE:
             continue
         members = row["members"]
+        if not members and not row["cash"] and row["value"] == 0:
+            continue  # shut down: a current zero with no account behind it
         # A strategy value is the sum of its members' admitted NAVs.  A row that lists
         # no member would skip both checks below and publish whatever value the block
         # carries with no account behind it, so an AVAILABLE row (in any scope) must
@@ -4898,7 +4900,7 @@ def _validate_report_account_manifest(
     Derived sleeves (#567) change the manifest by exactly one rule, shared with
     every other consumer (``derived_epoch_perimeter``): a residual parent's epoch
     is replaced by its sleeves' epochs, which the flow-coverage authority names.
-    The thirteen product epochs stay thirteen; the sleeves of strategies outside
+    The fifteen product epochs stay fifteen; the sleeves of strategies outside
     the product are retained history-only epochs beside them.
     """
 
@@ -4923,7 +4925,7 @@ def _validate_report_account_manifest(
     ]
     if len(admitted) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ReportValidationError(
-            "account crosswalk must contain exactly 13 admitted rows"
+            "account crosswalk must contain exactly 15 admitted rows"
         )
 
     def epoch_tuple(
@@ -5019,7 +5021,7 @@ def _validate_report_account_manifest(
         ) from exc
     if len(effective.product) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ReportValidationError(
-            "report account manifest must contain exactly 13 product epochs"
+            "report account manifest must contain exactly 15 product epochs"
         )
     return actual
 
@@ -6011,7 +6013,6 @@ def _report_product_controls(
             )
         if strategy_id in CURRENT_REQUIRED_STRATEGY_IDS and (
             funded_start is None
-            or funded_end is not None
             or product_start is None
             or product_start.isoformat() != "2026-08-17"
             or product_end is not None
@@ -11299,7 +11300,7 @@ def build_report_data_live(
         epoch_crosswalk_rows = list(crosswalk_payload["rows"])
         epoch_verified_details = verified_epoch_details
         # The effective perimeter (#567): a residual parent's epoch is replaced by
-        # its derived sleeve epochs.  The product epochs (13) feed every current
+        # its derived sleeve epochs.  The product epochs (15) feed every current
         # surface; retained sleeve epochs of other strategies are history only.
         epoch_perimeter = _report_epoch_perimeter(
             epoch_crosswalk_rows, verified_epoch_details
@@ -11836,7 +11837,16 @@ def build_report_data_live(
             for row in current_strategy_summary
         }
         policy_excluded_strategy_ids = set(hwm_policy["excluded_strategy_ids"])
-        required_policy_exclusions = policy_excluded_strategy_ids & current_strategy_ids
+        # a shut-down strategy holds no capital, so the policy may exclude it
+        zero_capital_ids = {
+            str(row.get("strategy_id"))
+            for row in current_strategy_summary
+            if row.get("current_value_usd") is not None
+            and Decimal(str(row["current_value_usd"])) == 0
+        }
+        required_policy_exclusions = (
+            policy_excluded_strategy_ids & current_strategy_ids - zero_capital_ids
+        )
         if required_policy_exclusions:
             raise ReportValidationError(
                 "HWM policy excludes a required current-product strategy"
@@ -16347,7 +16357,7 @@ def _verified_epoch_authority_details(
         or set(counts) != required_counts
         or any(type(value) is not int or value < 0 for value in counts.values())
         or counts["mapped_assignment_count"]
-        != 15 - len(perimeter.removed) + len(perimeter.derived)
+        != 17 - len(perimeter.removed) + len(perimeter.derived)
         or counts["current_product_epoch_count"] != len(perimeter.included)
         or any(
             counts[field] != len(perimeter.included)
@@ -16927,8 +16937,8 @@ def _validate_current_epoch_crosswalk(
             "current epoch crosswalk calculation cutoff differs"
         )
     rows = _objects(crosswalk.get("rows"), "current epoch crosswalk.rows")
-    if len(rows) != 15:
-        raise ReportValidationError("current epoch crosswalk must contain 15 rows")
+    if len(rows) != 17:
+        raise ReportValidationError("current epoch crosswalk must contain 17 rows")
     counts = crosswalk.get("disposition_counts")
     if not isinstance(counts, dict) or counts != {
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
@@ -18114,7 +18124,7 @@ def _epoch_history_snapshot_evidence(
         != "account-strategy-current-epoch-crosswalk"
         or crosswalk_subject.get("schema_version") != 1
         or not isinstance(crosswalk_rows, list)
-        or len(crosswalk_rows) != 15
+        or len(crosswalk_rows) != 17
         or not isinstance(manifest_rows, list)
     ):
         raise ReportValidationError("epoch history subject cardinality differs")
@@ -18160,7 +18170,7 @@ def _epoch_history_snapshot_evidence(
         )
     except derived_epoch_perimeter.PerimeterError as exc:
         raise ReportValidationError("epoch history subject tuples differ") from exc
-    if len(included) != 13 or len(effective.product) != 13:
+    if len(included) != 15 or len(effective.product) != 15:
         raise ReportValidationError("epoch history subject tuples differ")
     artifact = next(
         (

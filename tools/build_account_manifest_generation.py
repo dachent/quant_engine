@@ -226,7 +226,7 @@ def _validate_current_epoch_crosswalk(
         if isinstance(item, Mapping)
         and item.get("strategy_mapping_disposition") == "STRATEGY_MAPPED"
     }
-    if len(mapped) != 15 or len(rows) != 15 or len(set(mapped)) != 15:
+    if len(mapped) != 17 or len(rows) != 17 or len(set(mapped)) != 17:
         raise AccountAssignmentPerimeterError(
             "current epoch crosswalk rows are invalid"
         )
@@ -348,7 +348,7 @@ def _validate_current_epoch_crosswalk(
     for row in by_assignment.values():
         if row["product_epoch_disposition"] == "INCLUDED_PRODUCT_EPOCH":
             included.append(dict(mapped[str(row["assignment_id"])]))
-    if len(included) != 13:
+    if len(included) != 15:
         raise AccountAssignmentPerimeterError(
             "current epoch crosswalk product counts are invalid"
         )

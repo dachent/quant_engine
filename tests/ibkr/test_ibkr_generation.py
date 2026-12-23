@@ -3758,3 +3758,28 @@ def test_lot_rows_must_be_covered_by_their_own_summary_instrument(
         assert _exposure_status(tmp_path, broken) != "AVAILABLE"
         exposure = _exposure(_coverage_catalog(tmp_path, broken))
         assert exposure["unavailable_reason"] == "OPEN_POSITIONS_UNVERIFIED"
+
+
+def test_a_declared_non_trading_day_does_not_split_the_history(tmp_path: Path) -> None:
+    days = [date(2026, 1, 5), date(2026, 1, 7)]
+    statements = [_statement_for(tmp_path, "RAW-A", day) for day in days]
+    crosswalk = {"RAW-A": "account-aaaa"}
+    split = ibkr_generation._flex_history_coverage(statements, crosswalk)
+    assert len(split["accounts"][0]["intervals"]) == 2
+
+    coverage = ibkr_generation._flex_history_coverage(
+        statements, crosswalk, non_trading_days=frozenset({date(2026, 1, 6)})
+    )
+
+    assert coverage["known_gaps"] == []
+    assert len(coverage["accounts"][0]["intervals"]) == 1
+    assert coverage["accounts"][0]["statement_count"] == 2
+
+
+def test_a_declared_non_trading_day_with_a_statement_is_refused(tmp_path: Path) -> None:
+    day = date(2026, 1, 6)
+    statements = [_statement_for(tmp_path, "RAW-A", day)]
+    with pytest.raises(IbkrGenerationError, match="declared non-trading day"):
+        ibkr_generation._flex_history_coverage(
+            statements, {"RAW-A": "account-aaaa"}, non_trading_days=frozenset({day})
+        )

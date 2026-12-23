@@ -5,8 +5,8 @@
     "artifact_id": {"const": "account-strategy-current-epoch-crosswalk"},
     "as_of_date": {"format": "date", "type": "string"},
     "calculation_cutoff_date": {"format": "date", "type": "string"},
-    "disposition_counts": {"additionalProperties": false, "properties": {"EXCLUDED_DEPRECATED_HISTORY_ONLY":{"const":1},"EXCLUDED_IMMATERIAL":{"const":1},"INCLUDED_PRODUCT_EPOCH":{"const":13}},"required":["INCLUDED_PRODUCT_EPOCH","EXCLUDED_DEPRECATED_HISTORY_ONLY","EXCLUDED_IMMATERIAL"],"type":"object"},
-    "rows": {"items": {"$ref": "#/$defs/row"}, "maxItems": 15, "minItems": 15, "type": "array"},
+    "disposition_counts": {"additionalProperties": false, "properties": {"EXCLUDED_DEPRECATED_HISTORY_ONLY":{"const":1},"EXCLUDED_IMMATERIAL":{"const":1},"INCLUDED_PRODUCT_EPOCH":{"const":15}},"required":["INCLUDED_PRODUCT_EPOCH","EXCLUDED_DEPRECATED_HISTORY_ONLY","EXCLUDED_IMMATERIAL"],"type":"object"},
+    "rows": {"items": {"$ref": "#/$defs/row"}, "maxItems": 17, "minItems": 17, "type": "array"},
     "schema_version": {"const": 1},
     "selected_baseline": {"$ref": "#/$defs/baseline"}
   },

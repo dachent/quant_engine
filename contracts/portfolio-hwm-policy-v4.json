@@ -3,8 +3,8 @@
  "policy_id": "PORT-HWM-4",
  "product_authority": {
   "path": "contracts/portfolio-financial-mvp-source-v1.json",
-  "raw_sha256": "775bd7845d90791178485867de01252bfff249bd002666563bf26f59a98641b0",
-  "semantic_digest": "7eb7446a1e9866bd0db6e46531b4aff41af3bc594fc92137754971e5cf5ae60b"
+  "raw_sha256": "0d48d028664ebf7e1581545cf348e0b4a9896b7b3455acdcb58dc314863413cf",
+  "semantic_digest": "a8cf7de82453578afe2515742ed41f4ae7b67e770120d06d9ea75dee1c1931f9"
  },
  "performance_authority": {
   "path": "contracts/portfolio-performance-policy-v1.json",

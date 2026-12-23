@@ -7096,7 +7096,14 @@ def test_unallocated_systematic_cash_is_systematic_not_reserve_or_retained() -> 
     assert cash["current_value"]["value"] == "5"
     assert [member["account_id"] for member in cash["members"]] == ["acct-e1"]
     rows = _cc_rows(block)
-    assert "echo-x" not in rows  # released: it retains no account
+    # released: still reported, at a current zero with no account behind it
+    retired = rows["echo-x"]
+    assert retired["scope"] == "SYSTEMATIC"
+    assert retired["status"] == "AVAILABLE"
+    assert retired["current_value"]["value"] == "0"
+    assert Decimal(retired["current_weight"]) == 0
+    assert retired["members"] == []
+    assert retired["as_of_date"] == "2026-09-17"
     assert _cc_rows(before)["echo-x"]["members"]
 
     def amount(source: dict[str, Any], name: str) -> Decimal:

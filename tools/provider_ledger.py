@@ -7053,7 +7053,11 @@ def _schwab_position_observation(
                     accepted_accounts=account_ids,
                     transactions=_objects(catalog.get("transactions"), label),
                     valuation_cutoff=valuation_cutoff,
-                    snapshot_day=day,
+                    # The export page is dated in New York time, so compare it to the
+                    # snapshot's New York day, not the UTC day of the clock.
+                    snapshot_day=observed_at.astimezone(
+                        ZoneInfo("America/New_York")
+                    ).date(),
                     artifact_schemas={a.artifact_id: a.schema_name for a in artifacts},
                     transaction_history=_object(
                         _object(catalog.get("coverage"), label).get(
@@ -11808,6 +11812,7 @@ def _admissions(
     matrixport_flow_coverage: Mapping[str, Mapping[str, Any]] | None = None,
     matrixport_anchor_coverage: Mapping[str, Mapping[str, Any]] | None = None,
     reserve_nav_windows: Mapping[str, Sequence[tuple[date, date, str]]] | None = None,
+    unallocated_since: Mapping[str, date] | None = None,
 ) -> tuple[ProviderFactAdmission, ...]:
     provider_authority = (
         set(_PROVIDER_CATALOGS)
@@ -11976,6 +11981,23 @@ def _admissions(
                     )
         else:
             admissions.append(base_admission)
+            # A shut-down strategy's account holds systematic cash that is not yet
+            # reallocated: its NAV stays current capital from the day it was released.
+            since = (
+                (unallocated_since or {}).get(account_id)
+                if fact_type == "nav_observations"
+                and mapping_status != "MAPPED"
+                and provider_id in provider_authority
+                else None
+            )
+            if since is not None and since <= end:
+                admissions.append(
+                    dataclasses.replace(
+                        base_admission,
+                        disposition=AdmissionDisposition.AUTHORITATIVE,
+                        effective_start=max(start, since),
+                    )
+                )
     for provider_id, coverage in provider_flow_coverage.items():
         for account_id in sorted(
             set(coverage)
@@ -13589,6 +13611,14 @@ def build_catalog(
             {_CSV_FACT_ACCOUNT[_QUANTBASE]},
         ),
         reserve_nav_windows=reserve_nav_windows,
+        unallocated_since={
+            account_id: _day(item.get("effective_start"), "unallocated effective_start")
+            for account_id, items in assignments.items()
+            for item in items
+            if item.get("strategy_mapping_disposition") == "CURRENT_POOL_ONLY"
+            and item.get("pool_id") == "systematic-capital"
+            and item.get("effective_start") not in {None, ""}
+        },
     )
     receipt_facts: dict[str, dict[str, list[dict[str, Any]]]] = provider_facts
     if receipt_extra:

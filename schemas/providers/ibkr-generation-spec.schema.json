@@ -41,6 +41,7 @@
       "type": "array",
       "items": {"$ref": "#/$defs/zeroActivityAccount"}
     },
+    "declared_non_trading_days": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["date", "provenance"], "properties": {"date": {"type": "string", "format": "date"}, "provenance": {"type": "string", "minLength": 1}}}},
     "declared_general_exclusions": {
       "type": "array",
       "items": {"$ref": "#/$defs/generalExclusion"}

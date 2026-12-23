@@ -3756,9 +3756,26 @@ def _current_capital_identity(
             members[strategy].add(account)
 
     cash = _derived_cash_parts(block, rows, valuation, problems)
+    released = {
+        str(member.get("account_id"))
+        for member in (block.get("unallocated_systematic") or {}).get("members", [])
+        if isinstance(member, dict)
+    }
     expected: dict[str, tuple[Decimal | None, date | None]] = {}
     for strategy, accounts in members.items():
-        if not accounts or any(account not in latest for account in accounts):
+        held = {item[1] for item in windows if item[0] == strategy}
+        if (
+            not accounts
+            and held
+            and scopes[strategy] == _CAPITAL_SYSTEMATIC
+            and all(
+                owner.get(account, strategy) != strategy or account in released
+                for account in held
+            )
+        ):
+            # shut down: every account it held moved on, so it is a current zero
+            expected[strategy] = (Decimal(0), valuation)
+        elif not accounts or any(account not in latest for account in accounts):
             expected[strategy] = (None, None)
         else:
             # NAV + derived custody cash, as the producer publishes it (OWNER_318).
