@@ -67,7 +67,8 @@ EW_DEFINITION: Final = (
     "(1/N each, rebalanced to equal weights at the start of every week), "
     + _COMPOUNDED
     + ".  The strategy returns enter this line as weekly returns, "
-    "so the rebalance is weekly.  A week missing for any strategy makes "
+    "so the rebalance is weekly.  An ended strategy leaves the average after its "
+    "last week; any other missing last week makes "
     "the mode UNAVAILABLE; it is never filled with zero.  In LIVE_PLUS_BACKTEST a "
     "strategy with no admitted backtest history contributes its live weeks and the "
     "line is labelled by origin (MIXED where components differ)."
@@ -470,6 +471,19 @@ def _partial_boundary_in_week(meta_maps: Sequence[Mapping[str, Any]], key: str) 
     return False
 
 
+def _ended(row: Mapping[str, Any], last_week: str) -> bool:
+    """The strategy ended, and this is the week of its last weekday."""
+
+    import portfolio_ended_series
+
+    key = str(row["series_id"]).removeprefix("strategy:")
+    end = portfolio_ended_series.last_weekday(key)
+    if end is None:
+        return False
+    day = _day(end, "strategy end")
+    return (day - timedelta(days=day.weekday())).isoformat() == last_week
+
+
 def _build_mode(weekly: Mapping[str, Any], mode: str) -> dict[str, Any]:
     rows = _strategy_rows(weekly)
     if not rows:
@@ -484,7 +498,7 @@ def _build_mode(weekly: Mapping[str, Any], mode: str) -> dict[str, Any]:
     firsts = {str(row["series_id"]): min(values) for row, values, _m, _s in per}
     last = max(_day(max(values), "last week") for _r, values, _m, _s in per)
     for row, values, _m, _s in per:
-        if last.isoformat() not in values:
+        if last.isoformat() not in values and not _ended(row, max(values)):
             return _unavailable(f"LAST_WEEK_MISSING:{row['series_id']}")
     benchmark_rows: list[tuple[str, Mapping[str, Any]]] = []
     for series_id, _ticker, _since, _note in _BENCHMARKS:
@@ -568,10 +582,13 @@ def _build_mode(weekly: Mapping[str, Any], mode: str) -> dict[str, Any]:
         ew_returns: list[Decimal | None] = [None] * len(week_keys)
         ew_flags: list[str | None] = [None] * len(week_keys)
         for i in range(anchor_index, len(week_keys)):
-            ew_returns[i] = (
-                sum((cast(Decimal, r[i]) for r in strategy_returns), Decimal(0)) / count
+            members = [r[i] for r in strategy_returns if r[i] is not None]
+            ew_returns[i] = sum((cast(Decimal, v) for v in members), Decimal(0)) / len(
+                members
             )
-            ew_flags[i] = _combined_flag([cast(str, f[i]) for f in strategy_flags])
+            ew_flags[i] = _combined_flag(
+                [cast(str, f[i]) for f in strategy_flags if f[i] is not None]
+            )
         lines.append(
             {
                 "series_id": EW_SERIES_ID,

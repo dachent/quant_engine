@@ -579,6 +579,11 @@
       1
     ],
     [
+      "portfolio_performance_tab",
+      "portfolio_ended_series",
+      1
+    ],
+    [
       "portfolio_pipeline_materialize",
       "check_retained_authority_pins",
       1
