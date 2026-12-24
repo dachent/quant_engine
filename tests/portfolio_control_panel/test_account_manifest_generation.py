@@ -24442,31 +24442,31 @@ def test_mixed_finalized_report_path_is_reserved_across_public_boundaries(
         verifier_module.decode_verification_request(canonical_json_bytes(parsed))
 
 
-def test_mixed_receipt_cardinality_is_closed_at_fifteen(
+def test_mixed_receipt_cardinality_is_closed_at_seventeen(
     perimeter_module: Any,
     verifier_module: Any,
 ) -> None:
-    """The static mixed boundary admits 15 portable IDs and rejects the 16th."""
+    """The static mixed boundary admits 17 portable IDs and rejects the 18th."""
 
     snapshot = InputSnapshot.from_bytes("receipt boundary", b"{}")
-    fifteen = {f"receipt/boundary-{index:02d}.json": snapshot for index in range(15)}
-    perimeter_module._validate_mixed_receipt_cardinality(fifteen)
+    seventeen = {f"receipt/boundary-{index:02d}.json": snapshot for index in range(17)}
+    perimeter_module._validate_mixed_receipt_cardinality(seventeen)
     with pytest.raises(perimeter_module.AccountAssignmentPerimeterError):
         perimeter_module._validate_mixed_receipt_cardinality(
-            {**fifteen, "receipt/boundary-15.json": snapshot}
+            {**seventeen, "receipt/boundary-17.json": snapshot}
         )
 
     selected = _mixed_composer_selected_inputs(perimeter_module)
     authority = selected.receipt_authority.json_object()
     authority["receipts"] = [
-        {"artifact_id": receipt_id} for receipt_id in sorted(fifteen, key=str.casefold)
+        {"artifact_id": receipt_id} for receipt_id in sorted(seventeen, key=str.casefold)
     ]
     values = _selected_input_kwargs(selected)
     values.update(
         {
-            "retrieval_receipts": fifteen,
+            "retrieval_receipts": seventeen,
             "receipt_authority": InputSnapshot.from_bytes(
-                "15 receipt authority", canonical_json_bytes(authority)
+                "17 receipt authority", canonical_json_bytes(authority)
             ),
             "admission_policy": selected.admission_policy,
             "manifest_schema": selected.manifest_schema,
@@ -24474,14 +24474,14 @@ def test_mixed_receipt_cardinality_is_closed_at_fifteen(
         }
     )
     verifier_selected = verifier_module.IndependentVerifierInputs(**values)
-    assert len(verifier_module._mixed_subject_paths(verifier_selected)) == 26
+    assert len(verifier_module._mixed_subject_paths(verifier_selected)) == 28
     with pytest.raises(verifier_module.IndependentVerificationError):
         verifier_module.IndependentVerifierInputs(
             **{
                 **values,
                 "retrieval_receipts": {
-                    **fifteen,
-                    "receipt/boundary-15.json": snapshot,
+                    **seventeen,
+                    "receipt/boundary-17.json": snapshot,
                 },
             }
         )
@@ -24506,7 +24506,7 @@ def test_mixed_receipt_cardinality_is_closed_at_fifteen(
             "outputs/account-strategy-manifest.json",
             "authority/account-interval-retrieval-receipt-authority.json",
             "authority/account-assignment-crosswalk.json",
-            *fifteen,
+            *seventeen,
         )
     ]
     assert not list(validator.iter_errors(subjects))
@@ -24515,7 +24515,7 @@ def test_mixed_receipt_cardinality_is_closed_at_fifteen(
             [
                 *subjects,
                 {
-                    "path": "receipt/boundary-15.json",
+                    "path": "receipt/boundary-17.json",
                     "sha256": "1" * 64,
                     "size_bytes": 1,
                 },

@@ -627,7 +627,7 @@ class IndependentVerifierInputs:
         if optional[0] is not None:
             if self.current_epoch_crosswalk is None:
                 _fail()
-            if not 1 <= len(normalized) <= 15 or any(
+            if not 1 <= len(normalized) <= 17 or any(
                 receipt_id.casefold() == _REPORT_PATH.casefold()
                 for receipt_id in normalized
             ):
@@ -740,7 +740,7 @@ def _normalize_subject_payloads(
 def _mixed_subject_paths(selected: IndependentVerifierInputs) -> tuple[str, ...]:
     if type(selected) is not IndependentVerifierInputs or not selected._is_mixed:
         _fail()
-    if not 1 <= len(selected.retrieval_receipts) <= 15:
+    if not 1 <= len(selected.retrieval_receipts) <= 17:
         _fail()
     if selected.current_epoch_crosswalk is None:
         _fail()

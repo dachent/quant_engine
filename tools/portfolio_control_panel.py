@@ -12941,7 +12941,7 @@ def _epoch_manifest_report_attestation(
         receipt_paths = tuple(
             sorted(actual_subject_paths - set(fixed_paths), key=str.casefold)
         )
-        if not 1 <= len(receipt_paths) <= 15:
+        if not 1 <= len(receipt_paths) <= 17:
             raise ControlPanelValidationError(
                 "independent verification report receipt subject count differs"
             )

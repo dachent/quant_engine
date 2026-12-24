@@ -293,7 +293,7 @@
         "retrieval_receipts": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 15,
+          "maxItems": 17,
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/receipt_identity"}
         },
@@ -374,7 +374,7 @@
     "subjects_v3": {
       "type": "array",
       "minItems": 12,
-      "maxItems": 26,
+      "maxItems": 28,
       "uniqueItems": true,
       "prefixItems": [
         {"allOf": [{"$ref": "#/$defs/mixed_subject"}, {"properties": {"path": {"const": "authority/account-assignment-perimeter.json"}}}]},

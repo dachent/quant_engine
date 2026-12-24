@@ -3064,9 +3064,9 @@ def _validate_mixed_receipt_cardinality(
 ) -> None:
     """Enforce the closed mixed route-table population boundary."""
 
-    if not isinstance(receipts, Mapping) or not 1 <= len(receipts) <= 15:
+    if not isinstance(receipts, Mapping) or not 1 <= len(receipts) <= 17:
         raise AccountAssignmentPerimeterError(
-            "mixed composition requires between 1 and 15 receipts"
+            "mixed composition requires between 1 and 17 receipts"
         )
 
 

@@ -15890,7 +15890,7 @@ def _verified_epoch_authority_details(
             or authority_as_of.isoformat() != authority.get("as_of_date")
             or authority_as_of > provider_as_of
             or not isinstance(entries, list)
-            or not 1 <= len(entries) <= 15
+            or not 1 <= len(entries) <= 17
             or len(selected_by_id) != len(selected_receipts)
             or len({receipt_id.casefold() for receipt_id in selected_by_id})
             != len(selected_by_id)
