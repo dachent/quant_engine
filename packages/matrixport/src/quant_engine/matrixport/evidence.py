@@ -63,7 +63,7 @@ class EvidenceRequest:
     credentials_config: Path | None = None
 
 
-def _clean_label(label: str | None) -> str | None:
+def clean_label(label: str | None) -> str | None:
     """An explicit, human-readable reason a capture may follow the cutoff day."""
     if label is None:
         return None
@@ -243,9 +243,7 @@ def build_evidence(
         "schema_version": 1,
         "kind": "matrixport-governance-evidence-provenance",
         "cutoff": request.cutoff,
-        "captured_after_cutoff_label": _clean_label(
-            request.captured_after_cutoff_label
-        ),
+        "captured_after_cutoff_label": clean_label(request.captured_after_cutoff_label),
         "operation": request.operation,
         "mode": mode,
         "generated_at": _utc_text(current),
@@ -442,4 +440,4 @@ def capture_label(evidence_path: str | Path) -> str | None:
         raise EvidenceGenerationError(
             "evidence provenance sidecar is missing or unreadable"
         ) from None
-    return _clean_label(record.get("captured_after_cutoff_label"))
+    return clean_label(record.get("captured_after_cutoff_label"))

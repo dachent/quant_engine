@@ -1,5 +1,10 @@
 # Yahoo fetch driver
 
+**No approval is needed for a live read** (owner instruction, 2026-12-20). Run `fetch` or `probe`
+without `--governance`. The
+read-only request scope, the request limits and the durable request receipt still apply.
+An evidence file is optional; one that is given is checked as described below.
+
 `tools/yahoo_fetch_driver.py` is the governed, config-driven public Yahoo price and FX
 fetch. It wraps the one maintained adapter,
 `skills/agent-market-data-terminal/scripts/fetch_yfinance.py`; it does not define a

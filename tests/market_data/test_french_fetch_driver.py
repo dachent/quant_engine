@@ -707,3 +707,15 @@ def test_verify_refuses_a_non_utf8_or_duplicated_sha256sums(tmp_path: Path) -> N
         ffd.verify(run)
     sums.write_text(original)
     assert ffd.verify(run)["status"] == "VERIFIED"
+
+
+def test_fetch_needs_no_approval(tmp_path: Path) -> None:
+    run = ffd.fetch(
+        ffd.parse_config(_bytes(_config())),
+        stage_root=tmp_path / "stage",
+        run_id="R4-FRENCH",
+        runner=_runner(),
+        clock=lambda: NOW,
+    )
+    assert json.loads((run / "governance-evidence.json").read_bytes())["review"] is None
+    ffd.verify(run)

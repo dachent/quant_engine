@@ -23,6 +23,7 @@ from .evidence import (
     EvidenceGenerationError,
     bound_cutoff,
     capture_label,
+    clean_label,
     cutoff_end_ms,
 )
 from .governance import authorize_live_read
@@ -567,18 +568,22 @@ class MatrixportExtractor:
         self.capture_label = captured_after_cutoff_label
         self._clock_ms = clock_ms
         if transport is None:
-            if governance_evidence is None:
-                raise ExtractionError("live-read governance evidence is required")
-            # checked before the evidence is consumed, so a refusal costs no approval
+            # checked before any request is reserved
             try:
-                bound_cutoff(
-                    governance_evidence,
-                    cutoff,
-                    operation=live_operation,
-                    mode=mode,
-                    now_ms=clock_ms(),
-                )
-                self.capture_label = capture_label(governance_evidence)
+                if governance_evidence is None:
+                    if not cutoff:
+                        raise EvidenceGenerationError("a live run requires --cutoff")
+                    cutoff_end_ms(cutoff, clock_ms())
+                    self.capture_label = clean_label(captured_after_cutoff_label)
+                else:
+                    bound_cutoff(
+                        governance_evidence,
+                        cutoff,
+                        operation=live_operation,
+                        mode=mode,
+                        now_ms=clock_ms(),
+                    )
+                    self.capture_label = capture_label(governance_evidence)
             except EvidenceGenerationError as error:
                 raise ExtractionError(str(error)) from None
             if resume:
@@ -587,6 +592,7 @@ class MatrixportExtractor:
                 governance_evidence,
                 operation=live_operation,
                 mode=mode,
+                run_label=self.run_id,
             )
         self.run_dir.mkdir(parents=True, exist_ok=resume)
         for child in ("raw", "state", "csv", "xlsx", "reports"):
@@ -2374,7 +2380,7 @@ def export_catalog(workspace: str | Path) -> tuple[Path, Path]:
 
 def live_auth_test(
     workspace: str | Path,
-    governance_evidence: str | Path,
+    governance_evidence: str | Path | None = None,
     credentials: ApiCredentials | None = None,
     credentials_config: Path | None = None,
 ) -> dict[str, Any]:

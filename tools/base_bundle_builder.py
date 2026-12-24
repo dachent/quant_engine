@@ -296,15 +296,18 @@ def capture_record(inputs: BundleInputs) -> dict[str, Any]:
 
     stage_bytes = (inputs.capture_dir / "MANIFEST.json").read_bytes()
     stage = _object(_json(stage_bytes, "stage manifest"), "stage manifest")
-    governance = _object(
-        _json(
-            (inputs.capture_dir / inputs.governance_name).read_bytes(),
+    # a capture needs no approval, so its evidence file is optional
+    evidence_path = inputs.capture_dir / inputs.governance_name
+    governance = (
+        _object(
+            _json(evidence_path.read_bytes(), "governance evidence"),
             "governance evidence",
-        ),
-        "governance evidence",
+        )
+        if evidence_path.exists()
+        else None
     )
     run_id = str(stage["run_id"])
-    if governance.get("run_id") != run_id:
+    if governance is not None and governance.get("run_id") != run_id:
         raise BaseBundleError("governance evidence names another run")
     if stage.get("not_fetched"):
         raise BaseBundleError("stage manifest lists tickers not fetched")
@@ -322,8 +325,7 @@ def capture_record(inputs: BundleInputs) -> dict[str, Any]:
         str(stage["cutoff"]),
         "--run-id",
         run_id,
-        "--governance",
-        inputs.governance_name,
+        *([] if governance is None else ["--governance", inputs.governance_name]),
     ]
     record: dict[str, Any] = {
         "argv": [inputs.driver_path_text, *argv_logical],
@@ -332,7 +334,7 @@ def capture_record(inputs: BundleInputs) -> dict[str, Any]:
         "fetcher_sha256": stage["adapter_sha256"],
         "returncode": 0,
         "finished_at_utc": stage["fetch_completed_utc"],
-        "approval": governance["review"],
+        "approval": None if governance is None else governance["review"],
         "run_id": run_id,
         "stage_manifest_sha256": sha256(stage_bytes),
     }

@@ -235,6 +235,23 @@ def make_evidence(
     }
 
 
+def unreviewed_evidence(config: Config, run_id: str, now: datetime) -> dict[str, Any]:
+    """The limits a run records when no reviewed evidence is given (owner, 2026-12-20)."""
+
+    return {
+        "config_sha256": config.sha256,
+        "cutoff": config.cutoff.isoformat(),
+        "max_requests": config.max_requests,
+        "review": None,
+        "run_id": run_id,
+        "schema_version": SCHEMA_VERSION,
+        "valid_from_utc": now.astimezone(timezone.utc).strftime(_TIME),
+        "valid_until_utc": (now + timedelta(hours=24))
+        .astimezone(timezone.utc)
+        .strftime(_TIME),
+    }
+
+
 def check_evidence(
     evidence: Mapping[str, Any], config: Config, run_id: str, now: datetime
 ) -> None:
@@ -246,7 +263,10 @@ def check_evidence(
         raise FrenchDriverError("evidence is bound to another run id")
     if evidence["cutoff"] != config.cutoff.isoformat():
         raise FrenchDriverError("evidence is bound to another cutoff")
-    if _REVIEW.fullmatch(str(evidence["review"])) is None:
+    if (
+        evidence["review"] is not None
+        and _REVIEW.fullmatch(str(evidence["review"])) is None
+    ):
         raise FrenchDriverError("evidence review is not an issue-comment URL")
     start = datetime.strptime(str(evidence["valid_from_utc"]), _TIME).replace(
         tzinfo=timezone.utc
@@ -482,11 +502,13 @@ def fetch(
     *,
     stage_root: Path,
     run_id: str,
-    evidence: Mapping[str, Any],
+    evidence: Mapping[str, Any] | None = None,
     runner: Runner | None = None,
     clock: Callable[[], datetime] | None = None,
 ) -> Path:
     now = clock or (lambda: datetime.now(timezone.utc))
+    if evidence is None:
+        evidence = unreviewed_evidence(config, run_id, now())
     check_evidence(evidence, config, run_id, now())
     window_end = datetime.strptime(str(evidence["valid_until_utc"]), _TIME).replace(
         tzinfo=timezone.utc
@@ -664,7 +686,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--config", required=True, type=Path)
     run.add_argument("--stage-root", required=True, type=Path)
     run.add_argument("--run-id", required=True)
-    run.add_argument("--governance", required=True, type=Path)
+    run.add_argument("--governance", type=Path, help="optional evidence file")
     run.add_argument("--cutoff")
     run.add_argument("--require-compliant", action="store_true")
     verify_parser = sub.add_parser("verify")
@@ -724,7 +746,11 @@ def main(
                 )
             )
         else:
-            evidence_doc = json.loads(args.governance.read_bytes())
+            evidence_doc = (
+                None
+                if args.governance is None
+                else json.loads(args.governance.read_bytes())
+            )
             run = fetch(
                 config,
                 stage_root=args.stage_root,

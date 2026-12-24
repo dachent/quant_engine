@@ -1,5 +1,9 @@
 # IBKR Flex capture driver
 
+**No approval is needed for a live read** (owner instruction, 2026-12-20). Run `live` without `--governance`. The
+read-only request scope, the request limits and the durable request receipt still apply.
+An evidence file is optional; one that is given is checked as described below.
+
 Status: offline-tested driver. No governed capture has been run. Nothing in
 this repository makes a network call, reads a credential, or holds a
 provider response that was not invented for a test. One read-only probe (2026-11-05,

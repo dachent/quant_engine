@@ -38,6 +38,16 @@ from .util import atomic_write, canonical_json
 from .verification import verify_run
 
 
+def _add_late_label(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--captured-after-cutoff-label",
+        help=(
+            "explicit reason the current-state requests may be captured after the "
+            "cutoff day; without it verify refuses such a run"
+        ),
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="quant-engine-matrixport",
@@ -58,7 +68,7 @@ def _parser() -> argparse.ArgumentParser:
     auth_test = subcommands.add_parser(
         "auth-test", help="Test BIT.com-API using one Wallet read"
     )
-    auth_test.add_argument("--governance-evidence", required=True)
+    auth_test.add_argument("--governance-evidence", help="optional")
     subcommands.add_parser("catalog", help="Write the durable endpoint catalog")
 
     extract = subcommands.add_parser("extract", help="Extract raw and canonical data")
@@ -72,11 +82,12 @@ def _parser() -> argparse.ArgumentParser:
     extract.add_argument(
         "--resume", metavar="RUN_ID", help="Resume an interrupted RUNNING run"
     )
-    extract.add_argument("--governance-evidence", required=True)
+    extract.add_argument("--governance-evidence", help="optional")
+    _add_late_label(extract)
     extract.add_argument(
         "--cutoff",
         required=True,
-        help="YYYY-MM-DD; must equal the cutoff in the evidence provenance sidecar",
+        help="YYYY-MM-DD; must equal the evidence's cutoff when evidence is given",
     )
 
     export = subcommands.add_parser("export", help="Generate CSV and XLSX outputs")
@@ -130,11 +141,12 @@ def _parser() -> argparse.ArgumentParser:
 
     run = subcommands.add_parser("run", help="Extract, export, and verify")
     run.add_argument("--full", action="store_true", required=True)
-    run.add_argument("--governance-evidence", required=True)
+    run.add_argument("--governance-evidence", help="optional")
+    _add_late_label(run)
     run.add_argument(
         "--cutoff",
         required=True,
-        help="YYYY-MM-DD; must equal the cutoff in the evidence provenance sidecar",
+        help="YYYY-MM-DD; must equal the evidence's cutoff when evidence is given",
     )
     return parser
 
@@ -184,6 +196,7 @@ def _extract(args: argparse.Namespace) -> int:
         credentials_config=args.credentials_config,
         governance_evidence=args.governance_evidence,
         cutoff=args.cutoff,
+        captured_after_cutoff_label=args.captured_after_cutoff_label,
         reporter=_report,
     )
     try:
@@ -409,6 +422,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 governance_evidence=args.governance_evidence,
                 live_operation="run",
                 cutoff=args.cutoff,
+                captured_after_cutoff_label=args.captured_after_cutoff_label,
                 reporter=_report,
             )
             try:

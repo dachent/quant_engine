@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ibkr_capture_fixtures import NOW, make_plan, write_evidence
+from ibkr_capture_fixtures import NOW, Harness, make_plan, write_evidence
 from quant_engine.core import CredentialError
 from quant_engine.ibkr.capture import (
     CaptureRequest,
@@ -253,3 +254,25 @@ def test_plan_refuses_a_query_role_used_twice() -> None:
     plan = RequestPlan(date(2026, 11, 3), (first, second), ("0123456789abcdef",))
     with pytest.raises(PlanError, match="more than once"):
         plan_from_document(plan.to_document())
+
+
+def test_a_plan_runs_without_approval_under_its_own_limits(tmp_path: Path) -> None:
+    plan = make_plan()
+    governance = authorize_live_read(None, plan=plan, receipt_root=tmp_path)
+    assert governance.max_send_requests == len(plan.requests)
+    governance.reserve_send(0)
+    with pytest.raises(GovernanceError, match="never repeated"):
+        governance.reserve_send(0)
+    again = authorize_live_read(None, plan=plan, receipt_root=tmp_path)
+    assert again.receipt_path != governance.receipt_path
+
+
+def test_a_capture_without_approval_is_staged(tmp_path: Path) -> None:
+    harness = Harness(tmp_path, [service_error("1012")])
+    harness.governance = authorize_live_read(
+        None, plan=harness.plan, receipt_root=harness.receipts
+    )
+    harness.run()
+    (run_dir,) = harness.run_dirs()
+    manifest = json.loads((run_dir / "capture-manifest.json").read_text("utf-8"))
+    assert manifest["governance"]["review_reference"] is None

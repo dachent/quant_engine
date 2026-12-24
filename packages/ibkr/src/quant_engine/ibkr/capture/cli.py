@@ -2,8 +2,8 @@
 
 ``python -m quant_engine.ibkr.capture <command>``.  Offline commands
 (``plan-hash``, ``normalize``, ``verify``, ``symbols``) never touch the network
-or credentials.  ``live`` refuses unless reviewed governance evidence for the
-exact plan is supplied, and it is never run by the repository's tests against
+or credentials.  ``live`` needs no approval (``--governance`` evidence is
+optional, and checked when given); it is never run by the repository's tests against
 a provider.  Output is aggregate-only: counts, hashes and stable reason codes.
 """
 
@@ -41,7 +41,7 @@ EXIT_REFUSED = 2
 def run_live(
     *,
     plan_path: Path,
-    governance_path: Path,
+    governance_path: Path | None,
     config_path: Path,
     receipt_root: Path,
     staging_root: Path,
@@ -162,7 +162,7 @@ def _parser() -> argparse.ArgumentParser:
     bind.add_argument("--out", type=Path, required=True)
     live = commands.add_parser("live", help="governed live capture (never in CI)")
     live.add_argument("--plan", type=Path, required=True)
-    live.add_argument("--governance", type=Path, required=True)
+    live.add_argument("--governance", type=Path, help="optional evidence file")
     live.add_argument("--config", type=Path, required=True)
     live.add_argument("--receipt-root", type=Path, required=True)
     live.add_argument("--staging-root", type=Path, required=True)
