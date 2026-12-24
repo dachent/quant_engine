@@ -3987,6 +3987,12 @@ def _target_row_identity(rows: Sequence[Mapping[str, str]]) -> dict[str, object]
     }
 
 
+# Weekdays the US market is closed and a broker issues no statement, so a
+# weekday-complete account series has no row for them (IBKR, Thanksgiving 2026).
+# Listed one by one; an unlisted missing weekday is still a gap.
+NO_STATEMENT_WEEKDAYS: Final = frozenset({date(2026, 11, 26)})
+
+
 def _gap_disposition(
     rows: Sequence[Mapping[str, str]],
     declared_unavailable_dates: frozenset[date] = frozenset(),
@@ -4014,9 +4020,11 @@ def _gap_disposition(
         (current - previous).days == 1 for previous, current in zip(dates, dates[1:])
     ):
         return "COMPLETE_CONSECUTIVE_CALENDAR_DAYS"
-    if all(day.weekday() < 5 for day in dates) and dates == _weekday_dates(
-        dates[0], dates[-1]
-    ):
+    if all(day.weekday() < 5 for day in dates) and dates == [
+        day
+        for day in _weekday_dates(dates[0], dates[-1])
+        if day in dates or day not in NO_STATEMENT_WEEKDAYS
+    ]:
         return "COMPLETE_CONSECUTIVE_WEEKDAYS"
     return "REQUIRED_NOT_READY_UNEXPLAINED_INTERIOR_GAP"
 

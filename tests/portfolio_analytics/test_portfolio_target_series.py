@@ -2530,3 +2530,13 @@ def test_matrixport_target_ignores_a_declared_gap_whose_endpoint_is_after_the_cu
     # the 2026-01-07 endpoint is after the cutoff: the later gap does not bind
     assert receipts(date(2026, 1, 6)) == ["2026-01-03"]
     assert receipts(date(2026, 1, 5)) == ["2026-01-03"]
+
+
+def test_thanksgiving_without_a_statement_is_not_an_account_gap() -> None:
+    days = ["2026-11-24", "2026-11-25", "2026-11-27", "2026-11-30"]
+    rows = [{"date": day} for day in days]
+
+    assert target_series._gap_disposition(rows) == "COMPLETE_CONSECUTIVE_WEEKDAYS"
+    assert target_series._gap_disposition(rows[:1] + rows[2:]).startswith(
+        "REQUIRED_NOT_READY"
+    )
