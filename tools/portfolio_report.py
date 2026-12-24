@@ -984,8 +984,11 @@ def _dependence_report(
                 )
                 if set(series_payload) != set(current_series) or any(
                     not isinstance(series_payload.get(series_id), Mapping)
-                    or series_payload[series_id].get("observed_end")
-                    != portfolio_ended_series.expected_end(series_id, expected_end)
+                    or not portfolio_ended_series.ends_properly(
+                        series_id,
+                        str(series_payload[series_id].get("observed_end")),
+                        expected_end,
+                    )
                     for series_id in current_series
                 ):
                     raise ReportValidationError("dependence mode/series cutoff differs")

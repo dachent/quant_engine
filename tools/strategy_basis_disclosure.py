@@ -850,7 +850,10 @@ def weight_restatement(
                 raise DisclosureError(
                     f"the weight after is not reproduced from the restated block: {name}"
                 )
-            if name != restated_strategy_id:
+            # An ended strategy holds nothing on either basis: it has no factor.
+            if name != restated_strategy_id and (published_before or published_after):
+                if not published_before:
+                    raise DisclosureError(f"a strategy gains weight from zero: {name}")
                 factors[name] = published_after / published_before
             rows.append(
                 {

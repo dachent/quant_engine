@@ -17,8 +17,8 @@ _CROSSWALK = _CONTRACTS / "account-strategy-current-epoch-crosswalk-v1.json"
 _PRODUCT = _CONTRACTS / "portfolio-financial-mvp-source-v1.json"
 
 
-def _ended_reach() -> dict[str, str]:
-    """Strategy id and history series id to the last weekday of the ended strategy."""
+def _ended_windows() -> dict[str, tuple[str, str]]:
+    """Ended strategy id or series id to its last weekday and its effective end."""
 
     ends: dict[str, list[str | None]] = {}
     for row in json.loads(_CROSSWALK.read_bytes())["rows"]:
@@ -28,32 +28,36 @@ def _ended_reach() -> dict[str, str]:
         row["strategy_id"]: row.get("history_series_id")
         for row in json.loads(_PRODUCT.read_bytes())["strategies"]
     }
-    reach: dict[str, str] = {}
+    windows: dict[str, tuple[str, str]] = {}
     for strategy_id, values in ends.items():
         if any(value is None for value in values):
             continue
-        day = date.fromisoformat(max(str(value) for value in values))
+        end = date.fromisoformat(max(str(value) for value in values))
+        day = end
         while day.weekday() >= 5:
             day -= timedelta(days=1)
         for key in (strategy_id, series.get(strategy_id)):
             if key:
-                reach[key] = day.isoformat()
-    return reach
+                windows[key] = (day.isoformat(), end.isoformat())
+    return windows
 
 
-def expected_end(key: str, common_end: str) -> str:
-    """The date a series must end: the common end, or its own earlier ended reach."""
+def ends_properly(key: str, observed_end: str, common_end: str) -> bool:
+    """A series ends at the common end, or inside its own earlier ended window."""
 
-    return min(_ended_reach().get(key, common_end), common_end)
+    window = _ended_windows().get(key)
+    if window is None or window[0] >= common_end:
+        return observed_end == common_end
+    return window[0] <= observed_end <= min(window[1], common_end)
 
 
 def bounding_keys(dates_by_key: Mapping[str, Iterable[date | str]]) -> list[str]:
     """The keys (strategy or series ids) whose dates bound the common complete date."""
 
-    reach = _ended_reach()
+    windows = _ended_windows()
     keys = [
         key
         for key, days in dates_by_key.items()
-        if key not in reach or max(map(str, days), default="") < reach[key]
+        if key not in windows or max(map(str, days), default="") < windows[key][0]
     ]
     return keys or list(dates_by_key)

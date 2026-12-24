@@ -51,7 +51,15 @@ def test_short_series_still_bounds_unless_ended_and_complete(tmp_path, monkeypat
 
 def test_only_an_ended_series_may_end_before_the_common_end(tmp_path, monkeypatch):
     module = _module(tmp_path, monkeypatch)
-    assert module.expected_end("Ended series", "2026-12-18") == "2026-12-04"
-    assert module.expected_end("Ended series", "2026-12-01") == "2026-12-01"
+    end = "2026-12-18"
+    for day, ok in (
+        ("2026-12-04", True),
+        ("2026-12-06", True),
+        ("2026-12-03", False),
+        ("2026-12-07", False),
+    ):
+        assert module.ends_properly("Ended series", day, end) is ok
+    assert module.ends_properly("Ended series", "2026-12-01", "2026-12-01")
     for key in ("active", "moved", "unknown"):
-        assert module.expected_end(key, "2026-12-18") == "2026-12-18"
+        assert module.ends_properly(key, end, end)
+        assert not module.ends_properly(key, "2026-12-04", end)
