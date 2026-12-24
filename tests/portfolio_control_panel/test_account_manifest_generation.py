@@ -20432,9 +20432,7 @@ def test_mvp_audit_001_report_schema_branches_and_semantic_finalization(
     """Closed v1/v2 branches reject cross-version and invalid count variants."""
     from jsonschema import Draft202012Validator
 
-    selected, payloads = _c4b1_perimeter_bundle(
-        perimeter_module, verifier_module
-    )
+    selected, payloads = _c4b1_perimeter_bundle(perimeter_module, verifier_module)
     verifier = verifier_module.IndependentAccountManifestVerifier()
     generated = verifier.verify(selected, payloads)
     report = json.loads(generated)
@@ -21499,9 +21497,7 @@ def test_mvp_audit_001_schema_rejects_cross_version_count_branches(
     """Version selection cannot admit legacy/v2 fields or a mixed count branch."""
     from jsonschema import Draft202012Validator
 
-    selected, payloads = _c4b1_perimeter_bundle(
-        perimeter_module, verifier_module
-    )
+    selected, payloads = _c4b1_perimeter_bundle(perimeter_module, verifier_module)
     report = json.loads(
         verifier_module.IndependentAccountManifestVerifier().verify(selected, payloads)
     )
@@ -24459,7 +24455,8 @@ def test_mixed_receipt_cardinality_is_closed_at_seventeen(
     selected = _mixed_composer_selected_inputs(perimeter_module)
     authority = selected.receipt_authority.json_object()
     authority["receipts"] = [
-        {"artifact_id": receipt_id} for receipt_id in sorted(seventeen, key=str.casefold)
+        {"artifact_id": receipt_id}
+        for receipt_id in sorted(seventeen, key=str.casefold)
     ]
     values = _selected_input_kwargs(selected)
     values.update(

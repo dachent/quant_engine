@@ -2069,8 +2069,7 @@ def test_verified_epoch_details_feed_the_summed_value_reconcile_with_the_r3_memb
     (r3_row,) = [
         row
         for row in calculation_rows
-        if row["epoch"]["account_id"] == r3
-        and row["epoch"]["strategy_id"] == "qsi"
+        if row["epoch"]["account_id"] == r3 and row["epoch"]["strategy_id"] == "qsi"
     ]
 
     zero_run = details[(r3, "qsi", "2026-01-05", None)]
@@ -2088,9 +2087,7 @@ def test_verified_epoch_details_feed_the_summed_value_reconcile_with_the_r3_memb
     assert zero_run["performance_payload"]["twr"] is None
     assert zero_run["performance_payload"]["twr_status"] == "UNAVAILABLE"
     traced = [
-        detail
-        for key, detail in details.items()
-        if key[1] == "qsi" and key[0] != r3
+        detail for key, detail in details.items() if key[1] == "qsi" and key[0] != r3
     ]
     assert len(traced) == 3
     for detail in traced:

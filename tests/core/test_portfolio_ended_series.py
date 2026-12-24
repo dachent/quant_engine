@@ -76,9 +76,9 @@ def test_admitted_accounts_include_ended_epochs(tmp_path, monkeypatch):
 
 
 def test_model_vs_actual_measures_an_ended_strategy_to_its_own_end(monkeypatch):
+    import portfolio_ended_series
     import pytest
 
-    from tools import portfolio_ended_series
     from tools import portfolio_model_vs_actual as mva
 
     monkeypatch.setattr(

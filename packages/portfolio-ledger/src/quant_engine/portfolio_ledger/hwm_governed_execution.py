@@ -395,7 +395,9 @@ def compute_governed_as_held_composite_hwm(
         if ended:
             effective_end = _canonical_date(entry["effective_end"], "effective_end")
             if effective_end <= effective_start:
-                raise HwmCoverageError("membership interval must have positive duration")
+                raise HwmCoverageError(
+                    "membership interval must have positive duration"
+                )
             normalized["effective_end"] = effective_end.isoformat()
         normalized_memberships.append(normalized)
         membership_by_strategy[strategy_id] = {

@@ -2147,6 +2147,10 @@
             ]
           },
           "then": {
+            "anyOf": [
+              {"properties": {"members": {"minItems": 1}}},
+              {"properties": {"current_value": {"properties": {"value": {"const": "0"}}}}}
+            ],
             "properties": {
               "as_of_date": {
                 "type": "string"
@@ -2157,9 +2161,6 @@
                     "const": "AVAILABLE"
                   }
                 }
-              },
-              "members": {
-                "minItems": 1
               },
               "reason": {
                 "type": "null"

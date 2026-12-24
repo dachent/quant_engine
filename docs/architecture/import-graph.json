@@ -345,6 +345,11 @@
     ],
     [
       "portfolio_control_panel",
+      "portfolio_ended_series",
+      1
+    ],
+    [
+      "portfolio_control_panel",
       "portfolio_invested_capital",
       1
     ],
@@ -399,6 +404,16 @@
       1
     ],
     [
+      "portfolio_correlation",
+      "portfolio_ended_series",
+      1
+    ],
+    [
+      "portfolio_current_decomposition_plan",
+      "portfolio_ended_series",
+      1
+    ],
+    [
       "portfolio_current_decomposition_plan",
       "strategy_basis_disclosure",
       1
@@ -406,6 +421,11 @@
     [
       "portfolio_current_dependence",
       "portfolio_adverse_loss",
+      1
+    ],
+    [
+      "portfolio_current_dependence",
+      "portfolio_ended_series",
       1
     ],
     [
@@ -544,6 +564,11 @@
       1
     ],
     [
+      "portfolio_model_vs_actual",
+      "portfolio_ended_series",
+      1
+    ],
+    [
       "portfolio_model_vs_actual_derive",
       "portfolio_model_vs_actual",
       1
@@ -671,6 +696,11 @@
     [
       "portfolio_report",
       "portfolio_control_panel",
+      1
+    ],
+    [
+      "portfolio_report",
+      "portfolio_ended_series",
       1
     ],
     [

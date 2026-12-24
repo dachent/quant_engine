@@ -835,10 +835,7 @@ def _refuse_stale(
     crosswalk, never against a date the audit input states about itself.
     """
 
-    try:
-        from tools import portfolio_ended_series
-    except ImportError:
-        import portfolio_ended_series
+    import portfolio_ended_series
 
     cutoff = min(cutoff, portfolio_ended_series.last_weekday(strategy_id) or cutoff)
     cutoff_day = date.fromisoformat(cutoff)

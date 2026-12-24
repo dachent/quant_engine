@@ -1650,7 +1650,9 @@ def _derive_builder_rows(
                 "strategy_id": strategy_id,
                 "effective_start": effective_start,
                 "evidence_ref": _canonical_sha(membership_source),
-                **({} if None in ends else {"effective_end": max(ends)}),
+                **(
+                    {} if None in ends else {"effective_end": max(e for e in ends if e)}
+                ),
             }
         )
         # When one account is liquidated to zero, its account trace legitimately
@@ -1815,9 +1817,7 @@ def _derive_builder_rows(
             if any(
                 key[2] != observed_on and entering.get(key) != observed_on
                 for key in added
-            ) or any(
-                key[3] != observed_on for key in removed
-            ):
+            ) or any(key[3] != observed_on for key in removed):
                 raise SelectedHwmInputError(
                     "aggregated strategy NAV conflicts without an exact membership transition"
                 )

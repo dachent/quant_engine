@@ -238,9 +238,7 @@ def test_panel_requires_exact_fifteen_current_manifest_performance_rows(
         )
 
 
-def test_panel_accepts_the_authoritative_fifteen_row_manifest_performance_set() -> (
-    None
-):
+def test_panel_accepts_the_authoritative_fifteen_row_manifest_performance_set() -> None:
     controls = panel._financial_mvp_product_controls()
     manifest_rows = _current_manifest_rows()
 
