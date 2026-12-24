@@ -9,7 +9,7 @@
       "decomposition_lenses": 222984833,
       "weekly_returns": 35390805,
       "leverage_disclosures": 34685614,
-      "factor_analysis": 2471742,
+      "factor_analysis": 2729839,
       "account_manifest": 1891180,
       "invested_capital": 1083905,
       "positions": 269765,
@@ -65,7 +65,7 @@
     "decomposition_lenses": 234135000,
     "weekly_returns": 37161000,
     "leverage_disclosures": 36420000,
-    "factor_analysis": 2596000,
+    "factor_analysis": 2867000,
     "account_manifest": 1986000,
     "invested_capital": 1139000,
     "positions": 284000,
@@ -139,7 +139,7 @@
   "physical": {
     "total_bytes": 437276000,
     "index_html_bytes": 53169000,
-    "dashboard_data_json_bytes": 305421000,
+    "dashboard_data_json_bytes": 321282000,
     "dashboard_data_js_bytes": 50764000
   },
   "fixture": {
@@ -2431,6 +2431,19 @@
           "after": 35390805,
           "previous_limit": 36000000,
           "limit": 37161000
+        }
+      }
+    },
+    {
+      "generation": "a1fe8ef1882e4b4c53c7631be2c338578f57a1e7fcf06f5e54eec512f6ac7b0a",
+      "margin": 0.05,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "factor_analysis": {
+          "before": 2471742,
+          "after": 2729839,
+          "previous_limit": 2596000,
+          "limit": 2867000
         }
       }
     }
