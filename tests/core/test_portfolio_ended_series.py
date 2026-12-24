@@ -63,3 +63,13 @@ def test_only_an_ended_series_may_end_before_the_common_end(tmp_path, monkeypatc
     for key in ("active", "moved", "unknown"):
         assert module.ends_properly(key, end, end)
         assert not module.ends_properly(key, "2026-12-04", end)
+
+
+def test_admitted_accounts_include_ended_epochs(tmp_path, monkeypatch):
+    module = _module(tmp_path, monkeypatch)
+    rows = [
+        {"account_id": a, "product_epoch_disposition": kind}
+        for a, kind in (("kept", "INCLUDED_PRODUCT_EPOCH"), ("out", "EXCLUDED"))
+    ]
+    module._CROSSWALK.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    assert module.admitted_account_ids() == {"kept"}

@@ -4237,8 +4237,14 @@ def _current_product_account_summary_rows(
 ) -> list[dict[str, Any]]:
     """Build the browser-facing account selector from baseline membership."""
 
-    current_account_ids = _current_product_account_ids_from_baseline(
-        baseline_catalog, strategy_product_controls
+    import portfolio_ended_series
+
+    # An ended strategy's account stays selectable for the period it was active.
+    current_account_ids = (
+        _current_product_account_ids_from_baseline(
+            baseline_catalog, strategy_product_controls
+        )
+        | portfolio_ended_series.admitted_account_ids()
     )
     return [
         dict(row)

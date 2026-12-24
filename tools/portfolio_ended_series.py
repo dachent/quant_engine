@@ -42,6 +42,16 @@ def _ended_windows() -> dict[str, tuple[str, str]]:
     return windows
 
 
+def admitted_account_ids() -> set[str]:
+    """Accounts of every admitted epoch, ended ones included."""
+
+    return {
+        row["account_id"]
+        for row in json.loads(_CROSSWALK.read_bytes())["rows"]
+        if row["product_epoch_disposition"] == "INCLUDED_PRODUCT_EPOCH"
+    }
+
+
 def ends_properly(key: str, observed_end: str, common_end: str) -> bool:
     """A series ends at the common end, or inside its own earlier ended window."""
 
