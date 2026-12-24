@@ -117,6 +117,7 @@ jobs:
           tools/schwab_generation.py
           tools/statement_nav_generation.py
           tools/quantbase_generation.py
+          tools/portfolio_ended_series.py
           tools/portfolio_provenance.py
           tools/provider_ledger.py
           tools/portfolio_baseline.py

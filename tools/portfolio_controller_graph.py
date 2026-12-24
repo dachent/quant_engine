@@ -382,6 +382,15 @@ _PATH_STAGES = {
     # portfolio fit) and binds its sha256 into the candidate.
     "contracts/portfolio-strategy-underwriting-v1.json": ["panel"],
     "schemas/portfolio/strategy-return-sources.schema.json": [],
+    # The admitted epochs and their ends, and the rule that measures an ended strategy to
+    # its own end: read by freshness (ledger), the plans and correlation, report and panel.
+    "contracts/account-strategy-current-epoch-crosswalk-v1.json": [
+        "ledger",
+        "analytics",
+        "report",
+        "panel",
+    ],
+    "tools/portfolio_ended_series.py": ["ledger", "analytics", "report", "panel"],
     # #567 stage 5: the effective epoch perimeter (a residual parent replaced by its
     # derived sleeves); the report, the panel and the HWM selection bind to it.
     "tools/derived_epoch_perimeter.py": ["report", "panel"],
