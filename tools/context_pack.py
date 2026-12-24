@@ -67,6 +67,7 @@ GLOSSARY: dict[str, str] = {
     "STALE": "Source data date is older than its allowed age: treat dependent numbers as out of date.",
     "INACTIVE": "Closed or retired source; no current data is expected.",
     "NO_ALLOWED_AGE": "No allowed age is set for this source in the policy.",
+    "WEEKDAY_SESSION": "Freshness calendar: a source's allowed age counts weekday sessions, not calendar days.",
     "ABOVE_CAP": "Cluster weight above the policy cap.",
     "WITHIN_CAP": "Cluster weight within the policy cap.",
     "ABOVE_LIMIT": "Cluster stress loss above the owner's 15% limit on its own.",
