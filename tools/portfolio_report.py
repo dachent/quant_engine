@@ -4363,7 +4363,8 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
     required strategies, the retained excluded balance the exact sum of the excluded
     ones, total liquid the exact sum of its three components; a component that is
     not ready makes every figure that needs it not ready, never a stand-in; the
-    weights are the strategies' shares of the systematic total and close to one.
+    weights are the strategies' shares of the systematic total and, with the cash
+    share, close to one.
     Every AVAILABLE strategy stands on at least one member whose values add up to
     the strategy's and whose oldest date is the strategy's; each strategy aggregate
     is dated at the oldest strategy under it.
@@ -4484,14 +4485,23 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
         raise ReportValidationError("total liquid is current while a component is not")
     if parts["systematic"]["status"] == CAPITAL_AVAILABLE:
         weights = [row["weight"] for row in required]
-        if any(weight is None for weight in weights) or _exact_total(weights) != 1:
+        if any(weight is None for weight in weights):
             raise ReportValidationError("current weights do not close to one")
-        # weights are shares of the capital allocated to strategies
-        systematic_total = parts["systematic"]["value"] - (
-            0 if cash is None else cash["value"]
-        )
+        # weights are shares of all systematic capital, unallocated cash included,
+        # so the strategy weights and the cash share close to one
+        systematic_total = parts["systematic"]["value"]
+        cash_value = Decimal(0) if cash is None else cash["value"]
         with localcontext() as context:
             context.prec = 34
+            if cash_value:
+                residual = _exact_total(
+                    [*weights, cash_value / systematic_total, Decimal(-1)]
+                )
+                closed = abs(residual) <= Decimal("1e-30")
+            else:
+                closed = _exact_total(weights) == 1
+            if not closed:
+                raise ReportValidationError("current weights do not close to one")
             for row in required:
                 if abs(row["weight"] - row["value"] / systematic_total) > Decimal(
                     "1e-30"

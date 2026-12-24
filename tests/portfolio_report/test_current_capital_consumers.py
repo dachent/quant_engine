@@ -2451,6 +2451,19 @@ def _with_unallocated_cash(catalog: dict[str, Any], value: str) -> dict[str, Any
     }
     total = block["systematic"]["current_value"]
     total["value"] = str(Decimal(total["value"]) + Decimal(value))
+    # weights are shares of all systematic capital, the cash included
+    with localcontext() as context:
+        context.prec = 34
+        for row in block["strategies"]:
+            if row["scope"] == "SYSTEMATIC":
+                row["current_weight"] = str(
+                    Decimal(row["current_value"]["value"]) / Decimal(total["value"])
+                )
+    parts = ("systematic", "retained_excluded", "reserve")
+    if block["total_liquid"]["current_value"]["value"] is not None:
+        block["total_liquid"]["current_value"]["value"] = str(
+            sum(Decimal(block[name]["current_value"]["value"]) for name in parts)
+        )
     return block
 
 
@@ -2480,5 +2493,17 @@ def test_report_rejects_systematic_capital_that_drops_unallocated_cash() -> None
     with pytest.raises(
         reporter.ReportValidationError,
         match="current systematic capital differs from its strategies",
+    ):
+        reporter._current_capital(catalog)
+
+
+def test_unallocated_cash_takes_its_share_of_the_weights() -> None:
+    catalog = _world()
+    block = _with_unallocated_cash(catalog, "100")
+    reporter._current_capital(catalog)
+    row = next(r for r in block["strategies"] if r["scope"] == "SYSTEMATIC")
+    row["current_weight"] = str(Decimal(row["current_weight"]) + Decimal("0.01"))
+    with pytest.raises(
+        reporter.ReportValidationError, match="current weights do not close to one"
     ):
         reporter._current_capital(catalog)
