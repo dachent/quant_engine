@@ -16354,7 +16354,7 @@ def _verified_epoch_authority_details(
     }
     if (
         not isinstance(counts, dict)
-        or set(counts) != required_counts
+        or set(counts) - {"current_pool_assignment_count"} != required_counts
         or any(type(value) is not int or value < 0 for value in counts.values())
         or counts["mapped_assignment_count"]
         != 17 - len(perimeter.removed) + len(perimeter.derived)
@@ -16378,6 +16378,7 @@ def _verified_epoch_authority_details(
         != counts["mapped_assignment_count"]
         + counts["historical_assignment_count"]
         + counts["reserve_assignment_count"]
+        + counts.get("current_pool_assignment_count", 0)
         or counts["classified_event_count"]
         != counts["classified_event_classified_count"]
         + counts["classified_event_blocked_count"]

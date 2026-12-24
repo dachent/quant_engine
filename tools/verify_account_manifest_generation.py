@@ -209,6 +209,13 @@ def _fail() -> NoReturn:
     ) from None
 
 
+def _pool_count(disposition_counts: Mapping[str, int]) -> dict[str, int]:
+    """Idle-cash pool rows, reported only when there are any."""
+
+    count = disposition_counts["CURRENT_POOL_ONLY"]
+    return {"current_pool_assignment_count": count} if count else {}
+
+
 def _require_snapshot(value: object) -> InputSnapshot:
     if type(value) is not InputSnapshot:
         _fail()
@@ -4871,6 +4878,7 @@ def _derive_c4b3_2b2_fragments(
         "mapped_assignment_count": disposition_counts["STRATEGY_MAPPED"],
         "historical_assignment_count": disposition_counts["HISTORICAL_POOL_ONLY"],
         "reserve_assignment_count": disposition_counts["RESERVE_NOT_APPLICABLE"],
+        **_pool_count(disposition_counts),
         **_derive_independent_population_counts(selected, subject_payloads),
         "calculation_input_row_count": len(calc_rows),
         "coverage_row_count": len(coverage_rows),
@@ -8218,6 +8226,7 @@ def _verify_mixed_output_and_state(
         "mapped_assignment_count": disposition_counts["STRATEGY_MAPPED"],
         "historical_assignment_count": disposition_counts["HISTORICAL_POOL_ONLY"],
         "reserve_assignment_count": disposition_counts["RESERVE_NOT_APPLICABLE"],
+        **_pool_count(disposition_counts),
         "current_product_epoch_count": len(mapped),
         **_derive_independent_population_counts(selected, normalized),
         "calculation_input_row_count": len(bridge["payload"]["rows"]),
@@ -8391,7 +8400,8 @@ def _validate_retained_candidate_state(
     invariants = state.get("invariants")
     if (
         type(counts_object) is not dict
-        or set(counts_object) != _RETAINED_D2A_COUNT_KEYS
+        or set(counts_object) - {"current_pool_assignment_count"}
+        != _RETAINED_D2A_COUNT_KEYS
         or any(type(value) is not int or value < 0 for value in counts_object.values())
         or type(invariants) is not dict
         or invariants != _RETAINED_D2A_INVARIANTS
@@ -8405,6 +8415,7 @@ def _validate_retained_candidate_state(
         != counts_object["mapped_assignment_count"]
         + counts_object["historical_assignment_count"]
         + counts_object["reserve_assignment_count"]
+        + counts_object.get("current_pool_assignment_count", 0)
         or counts_object["classified_event_count"]
         != counts_object["classified_event_classified_count"]
         + counts_object["classified_event_blocked_count"]
@@ -8671,7 +8682,7 @@ def _validate_mixed_candidate_state(state: Mapping[str, object]) -> None:
     numeric = state.get("numeric_verification")
     if (
         type(counts) is not dict
-        or set(counts) != _MIXED_COUNT_KEYS
+        or set(counts) - {"current_pool_assignment_count"} != _MIXED_COUNT_KEYS
         or any(type(value) is not int or value < 0 for value in counts.values())
         or state.get("invariants") != _RETAINED_D2A_INVARIANTS
         or type(chains) is not list
@@ -8705,6 +8716,7 @@ def _validate_mixed_candidate_state(state: Mapping[str, object]) -> None:
         != counts["mapped_assignment_count"]
         + counts["historical_assignment_count"]
         + counts["reserve_assignment_count"]
+        + counts.get("current_pool_assignment_count", 0)
         or counts["classified_event_count"]
         != counts["classified_event_classified_count"]
         + counts["classified_event_blocked_count"]
