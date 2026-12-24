@@ -47,3 +47,11 @@ def test_short_series_still_bounds_unless_ended_and_complete(tmp_path, monkeypat
     full = {date(2026, 12, 18)}
     for key in ("ended", "moved", "active", "unknown"):
         assert module.bounding_keys({key: short, "other": full}) == [key, "other"]
+
+
+def test_only_an_ended_series_may_end_before_the_common_end(tmp_path, monkeypatch):
+    module = _module(tmp_path, monkeypatch)
+    assert module.expected_end("Ended series", "2026-12-18") == "2026-12-04"
+    assert module.expected_end("Ended series", "2026-12-01") == "2026-12-01"
+    for key in ("active", "moved", "unknown"):
+        assert module.expected_end(key, "2026-12-18") == "2026-12-18"

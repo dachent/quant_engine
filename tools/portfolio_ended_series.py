@@ -41,6 +41,12 @@ def _ended_reach() -> dict[str, str]:
     return reach
 
 
+def expected_end(key: str, common_end: str) -> str:
+    """The date a series must end: the common end, or its own earlier ended reach."""
+
+    return min(_ended_reach().get(key, common_end), common_end)
+
+
 def bounding_keys(dates_by_key: Mapping[str, Iterable[date | str]]) -> list[str]:
     """The keys (strategy or series ids) whose dates bound the common complete date."""
 

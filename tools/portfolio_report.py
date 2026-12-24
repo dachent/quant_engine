@@ -976,13 +976,16 @@ def _dependence_report(
         elif current_series != series_ids:
             raise ReportValidationError("dependence mode series order differs")
         if expected_end is not None:
+            import portfolio_ended_series
+
             for field_name in ("series_composition", "performance"):
                 series_payload = _object(
                     payload.get(field_name), f"dependence mode {mode} {field_name}"
                 )
                 if set(series_payload) != set(current_series) or any(
                     not isinstance(series_payload.get(series_id), Mapping)
-                    or series_payload[series_id].get("observed_end") != expected_end
+                    or series_payload[series_id].get("observed_end")
+                    != portfolio_ended_series.expected_end(series_id, expected_end)
                     for series_id in current_series
                 ):
                     raise ReportValidationError("dependence mode/series cutoff differs")
