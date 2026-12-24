@@ -2107,7 +2107,13 @@ def _tt_attribution(
         if start <= item <= end
     )
     exact_model = _compound(model_returns[item] for item in common)
-    exact_account = _compound(account_returns[item] for item in common)
+    # Every account return inside the window, including one booked on a day the
+    # model has no value (a weekend credit).
+    exact_account = _compound(
+        account_returns[item]
+        for item in sorted(account_returns)
+        if common[0] <= item <= common[-1]
+    )
     broker_common = sorted(set(common) & set(broker_account_returns))
     broker_account = (
         _compound(broker_account_returns[item] for item in broker_common)

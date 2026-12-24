@@ -2419,6 +2419,25 @@ def _tt_current_weights(
     }
 
 
+def _on_model_dates(
+    account: Mapping[date, float], model: Mapping[date, float]
+) -> dict[date, float]:
+    """Carry an account return booked on a day the model has none into the next
+    date both series hold, so exact-common-date figures still compound it."""
+
+    aligned: dict[date, float] = {}
+    carried: list[float] = []
+    for observed in sorted(account):
+        # Nothing before the first shared date belongs to the window.
+        if observed not in model and not aligned:
+            continue
+        carried.append(account[observed])
+        if observed in model:
+            aligned[observed] = _compound(carried) if len(carried) > 1 else carried[0]
+            carried = []
+    return aligned
+
+
 def _tt_reconciliation(
     workbook: Path | None,
     source_manifest_path: Path,
@@ -2452,6 +2471,7 @@ def _tt_reconciliation(
         evidence_layer="ACCOUNT_LIVE",
         accepted_as_of=accepted_as_of,
     )
+    account_returns = _on_model_dates(account_returns, model_returns)
     model_events, _ = _tt_allocation_events(
         source_manifest, components, accepted_as_of=accepted_as_of
     )

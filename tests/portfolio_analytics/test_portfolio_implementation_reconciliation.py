@@ -2369,3 +2369,14 @@ def test_sparse_calendar_dates_are_not_scaled_as_calendar_daily() -> None:
     assert reconciliation._periods_per_year(days) == round(39 * 365 / (5 * 39))
     weekly = [date(2026, 1, 2) + timedelta(days=7 * n) for n in range(30)]
     assert reconciliation._periods_per_year(weekly) == 52
+
+
+def test_account_return_on_a_day_without_a_model_date_stays_in_the_figure() -> None:
+    friday, sunday, monday = date(2025, 11, 28), date(2025, 11, 30), date(2025, 12, 1)
+    aligned = reconciliation._on_model_dates(
+        {friday: 0.01, sunday: 0.02, monday: 0.03}, {friday: 0.0, monday: 0.0}
+    )
+
+    assert sorted(aligned) == [friday, monday]
+    assert aligned[friday] == 0.01
+    assert aligned[monday] == pytest.approx(1.02 * 1.03 - 1)
