@@ -1808,7 +1808,7 @@ def build_correlation(
     default_dependence: dict[str, object]
     if spec.schema_version == 2:
         mode_returns, compositions = _evidence_mode_returns(spec, returns)
-        live_end_dates: list[date] = []
+        live_end_dates: dict[str, date] = {}
         for definition in spec.evidence_mode_series:
             live_rows = mode_returns["LIVE_ONLY"].get(definition.series_id, [])
             if not live_rows:
@@ -1816,8 +1816,15 @@ def build_correlation(
                     "schema v2 complete_through requires live observations for every "
                     "declared evidence-mode series"
                 )
-            live_end_dates.append(live_rows[-1].day)
-        complete_through = min(live_end_dates)
+            live_end_dates[definition.series_id] = live_rows[-1].day
+        import portfolio_ended_series
+
+        complete_through = min(
+            live_end_dates[series_id]
+            for series_id in portfolio_ended_series.bounding_keys(
+                {key: (day,) for key, day in live_end_dates.items()}
+            )
+        )
         dependence_modes = {
             mode: _dependence_payload(
                 spec,

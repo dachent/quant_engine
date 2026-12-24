@@ -163,6 +163,12 @@ def _adverse_loss_module() -> Any:
     return portfolio_adverse_loss
 
 
+def _bounding(dates_by_key: Mapping[str, set[str]]) -> list[str]:
+    import portfolio_ended_series
+
+    return portfolio_ended_series.bounding_keys(dates_by_key)
+
+
 def _restated_policy(
     policy: Mapping[str, Any],
     projection: Sequence[Mapping[str, str]],
@@ -743,11 +749,11 @@ def _verified_history(
         dict(expected_by_id[str(identity["segment_id"])])
         for identity in (*prehistory_identities, *model_live_identities)
     )
+    live_dates = {
+        item: {row["date"] for row in live_by_strategy[item]} for item in required_ids
+    }
     common_dates = set.intersection(
-        *(
-            {row["date"] for row in live_by_strategy[strategy_id]}
-            for strategy_id in required_ids
-        )
+        *(live_dates[item] for item in _bounding(live_dates))
     )
     if not common_dates:
         raise CurrentDependenceError("required histories have no common complete date")
@@ -1368,8 +1374,11 @@ def _packaged_projection(
             )
         model_live_by_strategy[strategy_id] = model_live_rows
 
+    live_dates = {
+        item: {row["date"] for row in live_by_strategy[item]} for item in required_ids
+    }
     common_dates = set.intersection(
-        *({row["date"] for row in live_by_strategy[item]} for item in required_ids)
+        *(live_dates[item] for item in _bounding(live_dates))
     )
     if not common_dates:
         raise CurrentDependenceError("required histories have no common complete date")

@@ -1,0 +1,49 @@
+"""An ended strategy does not hold back the common date; an active short one does."""
+
+from __future__ import annotations
+
+from datetime import date
+import importlib.util
+import json
+from pathlib import Path
+
+MODULE = Path(__file__).resolve().parents[2] / "tools" / "portfolio_ended_series.py"
+
+
+def _module(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("ended_series_under_test", MODULE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rows = [
+        {"strategy_id": name, "effective_end": end, "product_epoch_disposition": kind}
+        for name, end, kind in (
+            ("ended", "2026-12-06", "INCLUDED_PRODUCT_EPOCH"),
+            ("moved", "2026-12-06", "INCLUDED_PRODUCT_EPOCH"),
+            ("moved", None, "INCLUDED_PRODUCT_EPOCH"),
+            ("active", None, "INCLUDED_PRODUCT_EPOCH"),
+        )
+    ]
+    strategies = [{"strategy_id": "ended", "history_series_id": "Ended series"}]
+    for name, payload in (
+        ("_CROSSWALK", {"rows": rows}),
+        ("_PRODUCT", {"strategies": strategies}),
+    ):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        monkeypatch.setattr(module, name, path)
+    return module
+
+
+def test_ended_series_that_reached_its_end_does_not_bound(tmp_path, monkeypatch):
+    module = _module(tmp_path, monkeypatch)
+    for key in ("ended", "Ended series"):
+        dates = {key: {date(2026, 12, 4)}, "active": {date(2026, 12, 18)}}
+        assert module.bounding_keys(dates) == ["active"]
+
+
+def test_short_series_still_bounds_unless_ended_and_complete(tmp_path, monkeypatch):
+    module = _module(tmp_path, monkeypatch)
+    short = {date(2026, 12, 3)}
+    full = {date(2026, 12, 18)}
+    for key in ("ended", "moved", "active", "unknown"):
+        assert module.bounding_keys({key: short, "other": full}) == [key, "other"]

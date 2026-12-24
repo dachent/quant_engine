@@ -777,8 +777,15 @@ def _layered_history_targets(
         }
         for series_id in planned_series
     }
+    import portfolio_ended_series
+
     common_complete_through = _latest_common_complete_date(
-        list(projection_dates_by_series.values()),
+        [
+            projection_dates_by_series[series_id]
+            for series_id in portfolio_ended_series.bounding_keys(
+                projection_dates_by_series
+            )
+        ],
         evaluated_on=evaluated_on,
         name="layered history",
     )
