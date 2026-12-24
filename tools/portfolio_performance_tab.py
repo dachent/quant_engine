@@ -536,11 +536,9 @@ def _build_mode(weekly: Mapping[str, Any], mode: str) -> dict[str, Any]:
                 else:
                     returns.append(None)
                     flags.append(None)
-            first_i = next(i for i, v in enumerate(returns) if v is not None)
+            held = [i for i, v in enumerate(returns) if v is not None]
             missing = [
-                week_keys[i]
-                for i in range(first_i, len(week_keys))
-                if returns[i] is None
+                week_keys[i] for i in range(held[0], held[-1]) if returns[i] is None
             ]
             if missing:
                 gaps.append(
@@ -566,7 +564,7 @@ def _build_mode(weekly: Mapping[str, Any], mode: str) -> dict[str, Any]:
                 }
             )
         # The group anchor is the first week from which every strategy line is
-        # present without a break through the last week.
+        # present without a break through its last week.
         run_starts = [
             _segments([v is not None for v in r])[-1][0] for r in strategy_returns
         ]
@@ -1872,7 +1870,11 @@ def _verify_mode(
             raise _fail(f"{mode} is available but {row.get('series_id')} has no values")
         inputs[str(row["series_id"])] = picked
     last_week = max(max(item[0]) for item in inputs.values())
-    if any(last_week not in item[0] for item in inputs.values()):
+    if any(
+        last_week not in inputs[str(row["series_id"])][0]
+        and not _ended(row, max(inputs[str(row["series_id"])][0]))
+        for row in rows
+    ):
         raise _fail(f"{mode} is available but a strategy lacks the last week")
     bench_values: dict[str, Mapping[str, Any]] = {}
     for bench_id in ("market:SPY", "market:SPXL"):
@@ -1902,6 +1904,7 @@ def _verify_mode(
     if len(by_id) != len(block["lines"]):
         raise _fail(f"{mode} lines are duplicated")
     expected_gaps = []
+    stops: dict[str, int] = {}
     for row in rows:
         series_id = str(row["series_id"])
         values, meta, source = inputs[series_id]
@@ -1923,7 +1926,10 @@ def _verify_mode(
         strategy_returns[series_id] = returns
         strategy_flags[series_id] = flags
         first = next(i for i, v in enumerate(returns) if v is not None)
-        absent = [dates[i] for i in range(first, length) if returns[i] is None]
+        stops[series_id] = dates.index(max(values))
+        absent = [
+            dates[i] for i in range(first, stops[series_id]) if returns[i] is None
+        ]
         if absent:
             expected_gaps.append((series_id, len(absent), absent[0], absent[-1]))
     published_gaps = sorted(
@@ -1937,17 +1943,18 @@ def _verify_mode(
     )
     if published_gaps != sorted(expected_gaps):
         raise _fail(f"{mode} gaps_before_common_start differ")
-    # The anchor: the earliest week from which no strategy is ever absent again.
+    # The anchor: the earliest week from which no strategy is absent before its end.
     anchor = 0
     for series_id, returns in strategy_returns.items():
-        back = length - 1
+        back = stops[series_id]
         while back >= 0 and returns[back] is not None:
             back -= 1
         anchor = max(anchor, back + 1)
     setters = [
         sid
         for sid, returns in strategy_returns.items()
-        if all(r is not None for r in returns[anchor:])
+        if anchor <= stops[sid]
+        and all(r is not None for r in returns[anchor : stops[sid] + 1])
         and (anchor == 0 or returns[anchor - 1] is None)
     ]
     first_common = max(starts.values())
@@ -1975,20 +1982,25 @@ def _verify_mode(
         or sorted(ew["member_series_ids"]) != sorted(ids)
     ):
         raise _fail(f"{mode} equal-weight line differs")
-    ew_returns: list[Fraction | None] = [
-        sum((cast(Fraction, strategy_returns[sid][i]) for sid in ids), Fraction(0))
-        / count
-        if i >= anchor
-        else None
-        for i in range(length)
-    ]
+    ew_returns: list[Fraction | None] = []
+    for i in range(length):
+        active = [sid for sid in ids if i <= stops[sid]]
+        ew_returns.append(
+            sum(
+                (cast(Fraction, strategy_returns[sid][i]) for sid in active),
+                Fraction(0),
+            )
+            / len(active)
+            if i >= anchor
+            else None
+        )
     _check_line(ew, ew_returns, dates, f"{mode} equal-weight")
     ew_flags: list[str | None] = []
     for i in range(length):
         if i < anchor:
             ew_flags.append(None)
             continue
-        members = {strategy_flags[sid][i] for sid in ids}
+        members = {strategy_flags[sid][i] for sid in ids if i <= stops[sid]}
         ew_flags.append(next(iter(members)) if len(members) == 1 else "MIXED")
     _check_origin(ew, ew_flags, f"{mode} equal-weight")
     avail = by_id.get(EW_AVAILABLE_SERIES_ID)

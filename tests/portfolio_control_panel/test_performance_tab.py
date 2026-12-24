@@ -352,6 +352,10 @@ def test_an_ended_strategy_stops_at_its_end_and_leaves_the_average(
     ended = _line(block, "LIVE_ONLY", "strategy:A one")
     assert ended["last_index"] == len(mode["dates"]) - 2
     assert ended["tri"][-1] is None
+    assert "strategy:A one" not in {
+        gap["series_id"] for gap in mode["gaps_before_common_start"]
+    }
+    tab.verify_performance_tab(block, panel)
     average = _line(block, "LIVE_ONLY", tab.EW_SERIES_ID)
     others = [
         Decimal(row["values_by_mode"]["LIVE_ONLY"][WEEKS[7]])
@@ -367,6 +371,8 @@ def test_an_ended_strategy_stops_at_its_end_and_leaves_the_average(
         "_ended_windows",
         lambda: {"A one": (WEEKS[7], WEEKS[7])},
     )
+    with pytest.raises(tab.PerformanceTabError, match="lacks the last week"):
+        tab.verify_performance_tab(block, panel)
     short = tab.build_performance_tab(panel)["modes"]["LIVE_ONLY"]
     assert short["reason"].startswith("LAST_WEEK_MISSING:strategy:A one")
 
