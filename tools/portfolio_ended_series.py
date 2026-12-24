@@ -52,6 +52,13 @@ def admitted_account_ids() -> set[str]:
     }
 
 
+def last_weekday(key: str) -> str | None:
+    """The last weekday of an ended strategy or series; None while it is active."""
+
+    window = _ended_windows().get(key)
+    return window[0] if window else None
+
+
 def ends_properly(key: str, observed_end: str, common_end: str) -> bool:
     """A series ends at the common end, or inside its own earlier ended window."""
 

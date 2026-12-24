@@ -829,8 +829,18 @@ def _refuse_stale(
     declared_unavailable: Sequence[Any],
     max_lag_days: int,
 ) -> None:
-    """Refuse a strategy whose windows stop short of the cutoff it is stamped with."""
+    """Refuse a strategy whose windows stop short of the cutoff it is stamped with.
 
+    An ended strategy is measured against its own last weekday in the current-epoch
+    crosswalk, never against a date the audit input states about itself.
+    """
+
+    try:
+        from tools import portfolio_ended_series
+    except ImportError:
+        import portfolio_ended_series
+
+    cutoff = min(cutoff, portfolio_ended_series.last_weekday(strategy_id) or cutoff)
     cutoff_day = date.fromisoformat(cutoff)
     limit = cutoff_day - timedelta(days=max_lag_days)
     newest = max((date.fromisoformat(str(w["end"])) for w in windows), default=None)

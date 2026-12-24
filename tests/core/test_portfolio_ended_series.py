@@ -73,3 +73,20 @@ def test_admitted_accounts_include_ended_epochs(tmp_path, monkeypatch):
     ]
     module._CROSSWALK.write_text(json.dumps({"rows": rows}), encoding="utf-8")
     assert module.admitted_account_ids() == {"kept"}
+
+
+def test_model_vs_actual_measures_an_ended_strategy_to_its_own_end(monkeypatch):
+    import pytest
+
+    from tools import portfolio_ended_series
+    from tools import portfolio_model_vs_actual as mva
+
+    monkeypatch.setattr(
+        portfolio_ended_series, "_ended_windows", lambda: {"ended": ("2026-12-04", "")}
+    )
+    cutoff = "2026-12-18"
+    mva._refuse_stale("ended", cutoff, [{"end": "2026-12-04"}], [], 7)
+    mva._refuse_stale("active", cutoff, [{"end": cutoff}], [], 7)
+    for strategy_id, end in (("ended", "2026-11-20"), ("active", "2026-12-04")):
+        with pytest.raises(mva.ModelVsActualError, match="stale"):
+            mva._refuse_stale(strategy_id, cutoff, [{"end": end}], [], 7)
