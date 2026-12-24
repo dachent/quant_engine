@@ -4990,6 +4990,9 @@ def _validate_report_account_manifest(
             f"derived sleeve coverage is invalid: {exc}"
         ) from exc
     actual: set[tuple[str, str, str, str | None]] = set()
+    # An ended strategy leaves its account without a current assignment; its
+    # admitted epoch is still reported for the period it was active.
+    admitted_account_ids = {key[0] for key in expected}
     for row in rows:
         try:
             raw_key = derived_epoch_perimeter.epoch_key(row, "report account manifest")
@@ -5003,7 +5006,9 @@ def _validate_report_account_manifest(
             )
         else:
             key = epoch_tuple(row, "report account manifest")
-            if current_account_ids is not None and key[0] not in current_account_ids:
+            if current_account_ids is not None and key[0] not in (
+                current_account_ids | admitted_account_ids
+            ):
                 raise ReportValidationError(
                     "report account manifest account is unknown"
                 )
