@@ -138,6 +138,21 @@ def _provider_policy(
     return policies["daily-weekday-session"]
 
 
+def _reached_its_end(strategy_id: str, observed_end: date, as_of: date) -> bool:
+    """An ended strategy owes no returns after its end, but owes them up to it."""
+
+    import portfolio_ended_series
+
+    last = portfolio_ended_series.last_weekday(strategy_id)
+    return (
+        last is not None
+        and last < as_of.isoformat()
+        and portfolio_ended_series.ends_properly(
+            strategy_id, observed_end.isoformat(), as_of.isoformat()
+        )
+    )
+
+
 def _supports_fact(declared: Sequence[str], canonical_fact: str) -> bool:
     tokens = _FACT_TOKENS[canonical_fact]
     normalized = [item.casefold().replace("-", "_") for item in declared]
@@ -295,6 +310,8 @@ def build_health(
                 )
             )
             policy = _provider_policy(provider_id, policies)
+            if observed_end and _reached_its_end(strategy_id, observed_end, as_of):
+                policy = policies["finite-history"]
             assessments.append(
                 _assessment(
                     policy=policy,

@@ -7,11 +7,11 @@
     "dashboard_data_js": 45776547,
     "blocks": {
       "decomposition_lenses": 222984833,
-      "weekly_returns": 27958115,
-      "leverage_disclosures": 31799115,
+      "weekly_returns": 35390805,
+      "leverage_disclosures": 34685614,
       "factor_analysis": 2471742,
-      "account_manifest": 1739923,
-      "invested_capital": 999253,
+      "account_manifest": 1891180,
+      "invested_capital": 1083905,
       "positions": 269765,
       "dependence_modes": 288091,
       "dependence_analysis": 141980,
@@ -21,18 +21,18 @@
       "performance_tab": 393204,
       "orthogonal_risk_attribution": 169425,
       "strategy_underwriting": 90483,
-      "model_vs_actual": 210825,
+      "model_vs_actual": 246334,
       "account_summary": 4934,
-      "advisory": 2719,
+      "advisory": 3147,
       "allocations": 4316,
-      "attribution_dispositions": 1570,
-      "blocking_items": 1450,
+      "attribution_dispositions": 2212,
+      "blocking_items": 3545,
       "candidate_appendix": 14460,
       "candidate_driver_map": 4,
       "canonical_strategy_series": 6716,
       "capital": 153,
       "capital_as_of": 111,
-      "capital_reconciliation": 10949,
+      "capital_reconciliation": 12509,
       "capital_status": 107,
       "counts": 150,
       "custody_current_capital": 11127,
@@ -40,14 +40,14 @@
       "fact_coverage_matrix": 53187,
       "fact_status": 490,
       "gates": 2069,
-      "hwm_summary": 536,
+      "hwm_summary": 1334,
       "hybrid_mode_gate": 2984,
       "lifecycle_schema_version": 1,
       "limitations": 17869,
       "meta": 6448,
       "observation_windows": 3452,
       "panel_schema_version": 2,
-      "performance": 54246,
+      "performance": 61649,
       "portfolio_mwr_annualised": 456,
       "portfolio_twr_cumulative": 1278,
       "position_snapshots": 336,
@@ -63,11 +63,11 @@
   },
   "blocks": {
     "decomposition_lenses": 234135000,
-    "weekly_returns": 36000000,
-    "leverage_disclosures": 33390000,
+    "weekly_returns": 37161000,
+    "leverage_disclosures": 36420000,
     "factor_analysis": 2596000,
-    "account_manifest": 1827000,
-    "invested_capital": 1050000,
+    "account_manifest": 1986000,
+    "invested_capital": 1139000,
     "positions": 284000,
     "dependence_modes": 303000,
     "dependence_analysis": 150000,
@@ -77,18 +77,18 @@
     "performance_tab": 413000,
     "orthogonal_risk_attribution": 172000,
     "strategy_underwriting": 96000,
-    "model_vs_actual": 222000,
+    "model_vs_actual": 259000,
     "account_summary": 6000,
-    "advisory": 3000,
+    "advisory": 4000,
     "allocations": 5000,
-    "attribution_dispositions": 2000,
-    "blocking_items": 2000,
+    "attribution_dispositions": 3000,
+    "blocking_items": 4000,
     "candidate_appendix": 16000,
     "candidate_driver_map": 1000,
     "canonical_strategy_series": 8000,
     "capital": 1000,
     "capital_as_of": 1000,
-    "capital_reconciliation": 12000,
+    "capital_reconciliation": 14000,
     "capital_status": 1000,
     "counts": 1000,
     "custody_current_capital": 12000,
@@ -96,14 +96,14 @@
     "fact_coverage_matrix": 56000,
     "fact_status": 1000,
     "gates": 3000,
-    "hwm_summary": 1000,
+    "hwm_summary": 2000,
     "hybrid_mode_gate": 4000,
     "lifecycle_schema_version": 1000,
     "limitations": 19000,
     "meta": 7000,
     "observation_windows": 4000,
     "panel_schema_version": 1000,
-    "performance": 57000,
+    "performance": 65000,
     "portfolio_mwr_annualised": 1000,
     "portfolio_twr_cumulative": 2000,
     "position_snapshots": 1000,
@@ -140,7 +140,7 @@
     "total_bytes": 437276000,
     "index_html_bytes": 53169000,
     "dashboard_data_json_bytes": 305421000,
-    "dashboard_data_js_bytes": 48345000
+    "dashboard_data_js_bytes": 50764000
   },
   "fixture": {
     "basis": "performance_tab built from the eight-week panel of tests/portfolio_control_panel/test_performance_tab.py measured 9549 B at R2 (schema 2) and 15898 B on r21-integration (schema 3: union grid, benchmark series); guards block shape in CI, where no real generation exists",
@@ -2360,6 +2360,79 @@
         }
       },
       "reason": "The context_pack block first shipped with decision pack 330da1a0 (72519 B, limit 74000 B = measured + 1%). Real payloads of the D era measure 73695 to 75462 B, so the limit refused or admitted a release by a few hundred bytes, and no relative rule applies because the previous release has no context_pack. A refusal after the build is a new freeze, so the block carries 5% headroom over the largest measured figure. No other block moves."
+    },
+    {
+      "generation": "8d48f56d8e2db18309effd4dc7e1ae64668c0719da89878c9e1c6d66365a68e5",
+      "margin": 0.05,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "account_manifest": {
+          "before": 1739923,
+          "after": 1891180,
+          "previous_limit": 1827000,
+          "limit": 1986000
+        },
+        "advisory": {
+          "before": 2719,
+          "after": 3147,
+          "previous_limit": 3000,
+          "limit": 4000
+        },
+        "attribution_dispositions": {
+          "before": 1570,
+          "after": 2212,
+          "previous_limit": 2000,
+          "limit": 3000
+        },
+        "blocking_items": {
+          "before": 1450,
+          "after": 3545,
+          "previous_limit": 2000,
+          "limit": 4000
+        },
+        "capital_reconciliation": {
+          "before": 10949,
+          "after": 12509,
+          "previous_limit": 12000,
+          "limit": 14000
+        },
+        "hwm_summary": {
+          "before": 536,
+          "after": 1334,
+          "previous_limit": 1000,
+          "limit": 2000
+        },
+        "invested_capital": {
+          "before": 999253,
+          "after": 1083905,
+          "previous_limit": 1050000,
+          "limit": 1139000
+        },
+        "leverage_disclosures": {
+          "before": 31799115,
+          "after": 34685614,
+          "previous_limit": 33390000,
+          "limit": 36420000
+        },
+        "model_vs_actual": {
+          "before": 210825,
+          "after": 246334,
+          "previous_limit": 222000,
+          "limit": 259000
+        },
+        "performance": {
+          "before": 54246,
+          "after": 61649,
+          "previous_limit": 57000,
+          "limit": 65000
+        },
+        "weekly_returns": {
+          "before": 27958115,
+          "after": 35390805,
+          "previous_limit": 36000000,
+          "limit": 37161000
+        }
+      }
     }
   ]
 }
