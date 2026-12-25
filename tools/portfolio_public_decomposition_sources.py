@@ -128,7 +128,7 @@ def _month_end(value: date) -> date:
     return next_month - timedelta(days=1)
 
 
-def _required_observation_month_end(evaluated_on: date) -> date:
+def required_observation_month_end(evaluated_on: date) -> date:
     candidate = _month_end(evaluated_on)
     while candidate + timedelta(days=PUBLICATION_LAG_CALENDAR_DAYS) > evaluated_on:
         candidate = _month_end(candidate.replace(day=1) - timedelta(days=1))
@@ -653,7 +653,7 @@ def build_bundle(
         OUTPUT_NAMES[1]: europe_coverage,
         OUTPUT_NAMES[2]: industry_coverage,
     }
-    required_month_end = _required_observation_month_end(evaluated_on)
+    required_month_end = required_observation_month_end(evaluated_on)
     # Factor-model audit D1: the 45-day rule is the MINIMUM month a run must carry and
     # the recorded publication lag; the admitted month is the latest complete month
     # the provider has published at capture (research lens: not cutoff-current).

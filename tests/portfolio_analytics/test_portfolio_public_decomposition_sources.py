@@ -466,22 +466,22 @@ def test_monthly_publication_lag_accepts_june_on_august_17(tmp_path: Path) -> No
 
 
 def test_publication_deadline_changes_required_month_on_day_45() -> None:
-    assert sources._required_observation_month_end(date(2026, 8, 13)).isoformat() == (
+    assert sources.required_observation_month_end(date(2026, 8, 13)).isoformat() == (
         "2026-05-31"
     )
-    assert sources._required_observation_month_end(date(2026, 8, 14)).isoformat() == (
+    assert sources.required_observation_month_end(date(2026, 8, 14)).isoformat() == (
         "2026-06-30"
     )
-    assert sources._required_observation_month_end(date(2026, 9, 13)).isoformat() == (
+    assert sources.required_observation_month_end(date(2026, 9, 13)).isoformat() == (
         "2026-06-30"
     )
-    assert sources._required_observation_month_end(date(2026, 9, 14)).isoformat() == (
+    assert sources.required_observation_month_end(date(2026, 9, 14)).isoformat() == (
         "2026-07-31"
     )
-    assert sources._required_observation_month_end(date(2024, 3, 15)).isoformat() == (
+    assert sources.required_observation_month_end(date(2024, 3, 15)).isoformat() == (
         "2023-12-31"
     )
-    assert sources._required_observation_month_end(date(2024, 3, 16)).isoformat() == (
+    assert sources.required_observation_month_end(date(2024, 3, 16)).isoformat() == (
         "2024-01-31"
     )
 

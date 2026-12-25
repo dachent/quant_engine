@@ -470,7 +470,7 @@ def test_required_month_agrees_with_the_builders_own_rule_on_every_day_of_two_ye
 ):
     day = date(2025, 1, 1)
     while day < date(2027, 1, 1):
-        builder = factors._required_observation_month_end(day)
+        builder = factors.required_observation_month_end(day)
         assert ffd.required_month(day) == (builder.year, builder.month), day
         day += timedelta(days=1)
 
