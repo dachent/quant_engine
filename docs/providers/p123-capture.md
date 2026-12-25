@@ -49,9 +49,7 @@ route templates and counts.
 
 ## Transport rule
 
-HAR first. The p123api wrapper is used only for a declared HAR gap or an explicit
-owner selection, with a credit budget (see the last section). A browser, login,
-network, or schema failure never switches transport.
+Browser capture (HAR) only. This repository has no Portfolio123 API client.
 
 ## Before any export
 
@@ -148,58 +146,6 @@ and records `REVIEWED_SHAPES` or `UNVERIFIED_SYNTHETIC_SHAPES` (recomputed by `v
 | `STAGING_ROOT_IN_REPOSITORY` | Staging root is inside a repository. |
 | `STAGING_ROOT_NOT_PRIVATE` | POSIX staging root is accessible to group or others (files are written 0600, directories 0700). |
 | `REDERIVATION_MISMATCH` / `FILE_HASH_MISMATCH` / `UNDECLARED_FILES` / `CATALOG_DRIFT` | `verify` found a changed, forged, extra, or stale artifact. |
-
-## API exception (declared HAR gap or explicit owner selection only)
-
-`quant_engine.portfolio123.capture_api` is a read-only stub that has never run
-live. To use it later the owner supplies, outside the repository:
-
-- Governance evidence (schema version 1, operation `api-read`): a review
-  reference to a `dachent/quant_engine` issue comment, an authority window, the
-  terms hash and allow-list hash printed by the module, the credit budget and
-  call bound with `retry_count` 0, the signed-in credit-table capture time (take
-  the table from the `billing.credit-table` capture; never hard-code prices), and
-  per operation a basis of `UNSUPPORTED_BY_HAR` or `USER_SELECTED`. A capability
-  that has a reviewed HAR route needs `USER_SELECTED`.
-- Credentials through the core resolver only, in the owner's configuration file:
-
-```toml
-[credentials.sources.azure-keyvault]
-command = ["<read-only helper command>"]
-
-[credentials.p123]
-key_id = [{ source = "azure-keyvault", name = "<owner-supplied name>" }]
-key = [{ source = "azure-keyvault", name = "<owner-supplied name>" }]
-```
-
-Exactly the fields `key_id` and `key` are accepted, and they must name two
-different secrets (a plan that points both at one secret is refused with
-`CREDENTIAL_PLAN_SHARED_SECRET`). The Key Vault source returns one whole secret
-and has no sub-field support, so the existing single secret `portfolio123-api`
-(internal shape unknown, never read here) cannot serve both fields through the
-resolver. The minimal mapping that works with the resolver as it is uses two
-secrets, `portfolio123-api-key-id` and `portfolio123-api-key`:
-
-```toml
-[credentials.sources.azure-keyvault]
-command = ["pwsh", "-NoProfile", "-NonInteractive", "-File", "C:/Dev/bin/kvget.ps1"]
-
-[credentials.p123]
-key_id = [{ source = "azure-keyvault", name = "portfolio123-api-key-id" }]
-key = [{ source = "azure-keyvault", name = "portfolio123-api-key" }]
-```
-
-Both names are valid Key Vault secret names for the resolver and are proven offline
-with a fake runner in `tests/portfolio123/test_capture_credential_plan.py`. The
-owner creates the two secrets (or splits `portfolio123-api` into them); no value is
-read or written by the code. Secret names appear in this runbook and in tests only,
-never in the package code.
-
-The allow-list is the reviewed metered read operations only. Rebalance commit and
-transaction import or delete are not representable. `ai_factor_predict` is a
-candidate for a declared HAR gap and is deliberately absent from the allow-list
-until the owner declares the gap and the routing registry is extended in a
-reviewed change.
 
 ## AI Factor design admission (issue 628, SRC-AIFACTOR-DESIGN-001)
 

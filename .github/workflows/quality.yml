@@ -225,7 +225,6 @@ jobs:
           acceptance/derive_a
           acceptance/validate
           tools/release_measurements.py
-          tools/capture_fidelity_intake.py
           tools/capture_quantbase_har.py
           tools/schwab_capture_driver.py
           tools/quantbase_har_to_csv.py
