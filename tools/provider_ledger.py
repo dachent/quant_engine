@@ -10777,7 +10777,7 @@ def _quantbase_flow_coverage(
                 continue
             _verify_hash(
                 _exact_file(run_root, relative, "Quantbase account activity capture"),
-                _find_manifest_artifact(manifest, artifact_id, "Quantbase").sha256,
+                _find_manifest_artifact(manifest, artifact_id, "Quantbase HAR").sha256,
                 "Quantbase account activity capture",
             )
         return {account_id: dict(retired["claim"])}
