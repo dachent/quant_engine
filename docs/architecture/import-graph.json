@@ -74,6 +74,16 @@
   ],
   "tools_edges": [
     [
+      "attribution_reference_inputs",
+      "portfolio_provider_track_record",
+      1
+    ],
+    [
+      "attribution_reference_inputs",
+      "portfolio_provider_track_record_union",
+      1
+    ],
+    [
       "base_bundle_builder",
       "base_proxy_factors",
       1
