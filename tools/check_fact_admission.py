@@ -101,7 +101,7 @@ def _catalog_filenames() -> dict[str, str]:
     return names
 
 
-def _provider_layout(workspace: Path) -> dict[str, tuple[Path, str]]:
+def provider_layout(workspace: Path) -> dict[str, tuple[Path, str]]:
     """Provider id -> (data root, catalog filename); the root is ``data<id>``."""
 
     roots = {
@@ -134,11 +134,12 @@ def check_ledger_generation(ledger_path: Path, workspace: Path) -> dict[str, Any
     excluded_ids = {
         row.get("record_id") for row in ledger.get("quality_findings", [])
     } - {None}
-    result: dict[str, Any] = {"providers": {}, "findings": []}
-    layouts = _provider_layout(workspace)
+    result: dict[str, Any] = {"providers": {}, "generations": {}, "findings": []}
+    layouts = provider_layout(workspace)
     checked = 0
     for binding in ledger.get("provider_generations", []):
         provider = binding.get("provider_id")
+        result["generations"][provider] = binding.get("generation_id")
         layout = layouts.get(provider)
         if layout is None:
             result["providers"][provider] = "SKIPPED_CATALOG_NOT_ON_DISK"

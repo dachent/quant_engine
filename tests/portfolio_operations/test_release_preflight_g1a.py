@@ -29,6 +29,28 @@ from test_release_driver import _graph, world  # noqa: E402,F401
 from test_release_ledger_spec_e2e import real_cycle  # noqa: E402
 from test_release_preflight import captures, gworld  # noqa: E402,F401
 
+GENERATION = "a1" * 32
+
+
+def _placed(tmp_path: Path) -> Path:
+    """SYNTHETIC ledger generation binding one provider generation that is in the real workspace."""
+
+    trade = {"record_id": "t1", "event_date": "2026-01-05", "commission": "-1"}
+    source = tmp_path / "real/dataIBKR/generations" / GENERATION
+    source.mkdir(parents=True)
+    (source / "ibkr-catalog.json").write_text(json.dumps({"transactions": [trade]}))
+    ledger = {
+        "as_of_date": "2026-08-02",
+        "provider_generations": [{"provider_id": "ibkr", "generation_id": GENERATION}],
+        "transactions": [
+            {"provider_id": "ibkr", "source_record_id": "t1", "commission": "-1"}
+        ],
+    }
+    generation = tmp_path / "ledger-generation"
+    generation.mkdir()
+    (generation / "provider-ledger.json").write_text(json.dumps(ledger))
+    return generation
+
 
 def _g1_world(gworld: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
     cycle_world = real_cycle(tmp_path / "ledger-world")
@@ -44,6 +66,7 @@ def _g1_world(gworld: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
     result = ledger_tool.write_and_check(built)
     workspace = tmp_path / "attended-workspace"
     workspace.mkdir()
+    generation = _placed(tmp_path)
     preparation = tmp_path / "preparation-spec.json"
     preparation.write_text("{}", encoding="utf-8")
     config = json.loads(gworld["config"].read_text(encoding="utf-8"))
@@ -54,7 +77,8 @@ def _g1_world(gworld: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
             "preparation_spec": str(preparation),
             "workspace_root": str(workspace),
             "repo_root": str(REPO_ROOT),
-            "ledger_generation": str(tmp_path / "no-generation"),
+            "ledger_generation": str(generation),
+            "coordination_root": str(tmp_path / "real/dataPortfolio/releases"),
         }
     )
     gworld["config"].write_text(json.dumps(config), encoding="utf-8")
@@ -235,6 +259,34 @@ def test_refusal_13_a_finality_evidence_derived_patch_missing_a_field_fails_only
     failed = _failed(gworld)
     assert list(failed) == ["g1:finality-evidence"]
     assert "finality evidence derived patch differs" in failed["g1:finality-evidence"]
+
+
+def test_kill_a_provider_generation_that_exists_only_in_the_scratch_world(
+    gworld: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    _g1_world(gworld, tmp_path)
+    (tmp_path / "real/dataIBKR/generations" / GENERATION).rename(tmp_path / "scratch")
+    failed = _failed(gworld)
+    assert list(failed) == ["g1:fact-admission"]
+    assert f"ibkr {GENERATION[:12]}" in failed["g1:fact-admission"]
+    # a replica-only run writes nothing real, so it does not need the placement
+    _rewrite(gworld, ceremony="replica-only")
+    assert _failed(gworld) == {}
+
+
+def test_kill_a_fact_the_ledger_dropped_fails_only_the_admission_row(
+    gworld: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    _g1_world(gworld, tmp_path)
+    path = tmp_path / "ledger-generation/provider-ledger.json"
+    ledger = json.loads(path.read_text())
+    del ledger["transactions"][0]["commission"]
+    path.write_text(json.dumps(ledger))
+    failed = _failed(gworld)
+    assert list(failed) == ["g1:fact-admission"]
+    assert "t1: commission dropped" in failed["g1:fact-admission"]
 
 
 def test_every_g1a_cause_has_a_named_kill_test_in_this_file() -> None:

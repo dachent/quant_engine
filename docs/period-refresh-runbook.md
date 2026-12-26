@@ -115,7 +115,10 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    read. G0 repeats the item check and the declaration check for the run's cutoff, and refuses an
    empty `retained_cache_base` unless the run config says `"cold_run": true`. Seed the base first
    (`docs/attended-run-storage.md`, "Warm start for the next release").
-6. **Build** (sections 2 and 3), only through `tools/release_driver.py`.
+6. **Build** (sections 2 and 3), only through `tools/release_driver.py`. In a full ceremony, once the
+   cycle is resolved and before G1, place the new provider generations in the real workspace:
+   `python tools/release_world.py place-generations --resolved <cycle>\resolved-cycle.json --workspace <real workspace>`
+   (dry run; add `--apply`). It never overwrites and never moves a `CURRENT.json`.
 
 What a capture must carry is in `docs/providers/`, `docs/data-policy.md` and
 `docs/data-authority.md`:

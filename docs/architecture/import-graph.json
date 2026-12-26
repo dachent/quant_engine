@@ -1035,6 +1035,11 @@
     ],
     [
       "release_preflight_g1a",
+      "check_fact_admission",
+      1
+    ],
+    [
+      "release_preflight_g1a",
       "portfolio_attended_preparation",
       1
     ],
@@ -1116,6 +1121,11 @@
     [
       "release_spec_remap",
       "release_cycle_manifest",
+      1
+    ],
+    [
+      "release_world",
+      "check_fact_admission",
       1
     ],
     [
