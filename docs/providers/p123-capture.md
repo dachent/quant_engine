@@ -521,12 +521,14 @@ read above; `--skip-designer-models` skips them (listed under `designer_models_n
   record with fields `designer`, `startingCapital`, `initializeAmount`, `cost`, `yield`,
   `lastRebalDt`, `nextRebalDt`, `rebalanceMethod`, `maxDrift`, `stats`, `tickers`,
   `hasTrans`, `posCnt` (no transaction rows).
-- Its trade-history route is unknown. The only 1765750 capture of the classic pages (a
+- Its trade history was never observed. The designer trade ledger route
+  (`designer_transactions` below) is proven for model 1764562 only (2026-12-16: 61 pages,
+  1,218 rows, equal to the stated total). The only 1765750 capture of the classic pages (a
   2026-07-27 session) called `port_summary.jsp`, `port_wiz.jsp`, `holdings.jsp`,
   `performance.jsp`, `performance_stats.jsp`, `transact_list.jsp?portid=` (107 calls) and the
   five `DownloadPort*` routes, and every one of them was `401` or aborted because that
   session was signed out, so no trade history was observed. `hasTrans` true says the book
-  has transactions; where they are served is not established. No other book's data is
+  has transactions; whether the same route serves them is not established. No other book's data is
   substituted: a designer model with no CSV is captured as the JSON page it serves and
   nothing else.
 
@@ -564,6 +566,7 @@ bytes and pin.
 | `designer_model` | `/app/r2g/summary?id=<id>` | `/spr/strategy/model/<id>?dm=true` | `raw/r2g_<id>_dm_true.json` |
 | `designer_perf_full` | same | `/spr/strategy/model/<id>/perf?dm=true&init=true&years=25` (the FULL curve; its first date must equal the model's `inceptionDt`, else `STOP_SHAPE_UNEXPECTED` and nothing is saved; needs `designer_model` for the same id in the allowlist, read first) | `raw/r2g_<id>_perf-full.json` |
 | `designer_holdings` | same | `/spr/strategy/model/<id>/holdings?dm=true` | `raw/r2g_<id>_holdings.json` |
+| `designer_transactions` | same | `/spr/strategy/model/<id>/trans?page=<n>&ipp=1000&dm=true&rebal=false`, page 1 to the last (the server serves 20 rows a page whatever `ipp` asks; needs `designer_holdings` for the same id in the allowlist) | `raw/r2g_<id>_transactions_page_<nnnn>.json`, one per page |
 | `investment_perfdata` | `/app/investment/details?id=<id>` | `/app/investment/perf-data/<id>?init=1` | `raw/strategy_<id>_app_investment_perfdata_init.json` |
 | `investment_resource` | same | `/app/investment/resource/<id>` | `raw/strategy_<id>_app_investment_resource.json` |
 | `investment_perfdata_blank` | same | `/app/investment/perf-data/<id>?init=` (catalog spelling; the operator-recorded request is `init=1`) | `raw/strategy_<id>_app_investment_perfdata_init_blank.json` |
@@ -592,6 +595,9 @@ Rules, pinned by `tests/portfolio123/test_p123_cdp_routes.py`:
   container type, missing marker field, designer model id differs, wrong CSV header, empty
   body). Nothing is saved for a refused body; files already saved are kept and the rest are
   listed in `routes_not_fetched`.
+- The trade ledger is saved only as a complete set. Every page states the same `total`, every
+  page but the last is as long as the first, no `transId` repeats, and the rows add up to
+  `total`; otherwise `STOP_SHAPE_UNEXPECTED` and no page is saved. At most 200 pages.
 - `page_gets` is accepted as the earlier name of the allowlist's `routes` list (and `--page-get` of `--route`). `run --dry-run` screens any allowlist and prints the plan with no browser and nothing written; `run` with a route-only allowlist reads the routes (no identity check, no `--as-of`), and refuses routes mixed with books.
 - Page visits may navigate within the signed-in tab only to allowlisted pages; nothing is
   clicked, typed or submitted.

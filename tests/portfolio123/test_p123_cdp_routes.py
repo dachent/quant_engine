@@ -35,6 +35,17 @@ CSV_ROW = {
 }
 
 
+def _ledger_page(ids: list[int], total: int) -> bytes:
+    """One page of the designer trade ledger: the real key structure, invented values."""
+
+    row = {"dt": "01/02/2008", "ticker": "AAA", "name": "Name", "type": "BUY"}
+    row |= dict.fromkeys(("shares", "price", "fees", "amount", "rank"), 0.0)
+    row |= {"transTypeUid": 0, "mktUid": 0}
+    return json.dumps(
+        {"total": total, "list": [{**row, "transId": i} for i in ids]}
+    ).encode()
+
+
 def _bodies() -> dict[str, tuple[str, bytes]]:
     """route kind -> (content type, body) a healthy page would return."""
 
@@ -51,6 +62,7 @@ def _bodies() -> dict[str, tuple[str, bytes]]:
             "application/json",
             json.dumps(SHAPES["designer_holdings"]).encode(),
         ),
+        "designer_transactions": ("application/json", _ledger_page([2, 1], 2)),
         "investment_perfdata": (
             "application/json",
             json.dumps(SHAPES["investment_perfdata"]).encode(),
@@ -181,6 +193,7 @@ ALL_ROUTES = [
     ("designer_model", MODEL),
     ("designer_perf_full", MODEL),
     ("designer_holdings", MODEL),
+    ("designer_transactions", MODEL),
     ("investment_perfdata", INVEST),
     ("investment_resource", INVEST),
     ("investment_performance_page", INVEST),
@@ -572,7 +585,8 @@ def test_every_route_url_is_read_only_on_origin_and_unique() -> None:
         fetcher.screen_route_url(url, pages | fetches)
         assert url.startswith(BASE + "/")
         assert not fetcher._MUTATION_RE.search(url.lower())
-    assert len(fetches) == len(ALL_ROUTES) - 1
+    # account_pages fetches nothing; the ledger pins every page it may ask for
+    assert len(fetches) == len(ALL_ROUTES) - 2 + fetcher.LEDGER_MAX_PAGES
 
 
 @pytest.mark.parametrize(
@@ -791,3 +805,73 @@ def test_book_port_summary_route_is_a_named_html_route() -> None:
     assert route.shape == "html"
     assert route.host_page == route.target
     assert "{id}" in route.saved
+
+
+LEDGER = [("designer_holdings", MODEL), ("designer_transactions", MODEL)]
+FULL = [[7, 6, 5], [4, 3, 2], [1]]  # 7 rows, 3 a page, newest first
+
+
+def _ledger_run(
+    tmp_path: Path, pages: list[list[int]], totals: list[int]
+) -> tuple[dict[str, Any], list[str]]:
+    route = fetcher.ROUTE_BY_NAME["designer_transactions"]
+
+    def mutate(browser: RoutesBrowser) -> None:
+        for page in range(1, 6):  # a page past the end is served empty
+            ids = pages[page - 1] if page <= len(pages) else []
+            total = totals[min(page, len(totals)) - 1]
+            browser.replies[fetcher.route_target_url(route, MODEL, page)] = (
+                200,
+                "application/json",
+                _ledger_page(ids, total),
+            )
+
+    manifest, _, root = _run(tmp_path, LEDGER, mutate=mutate)
+    saved = sorted(p.name for p in (root / "capture" / "raw").glob("*_transactions_*"))
+    return manifest, saved
+
+
+def test_the_ledger_is_read_to_its_last_page_with_the_holdings(tmp_path: Path) -> None:
+    manifest, saved = _ledger_run(tmp_path, FULL, [7])
+    assert manifest["status"] == "COMPLETE"
+    assert saved == [f"r2g_{MODEL}_transactions_page_000{n}.json" for n in (1, 2, 3)]
+    assert [(r["kind"], r["rows"]) for r in manifest["routes"]] == [
+        ("designer_holdings", None),
+        ("designer_transactions", 3),
+        ("designer_transactions", 3),
+        ("designer_transactions", 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pages", "totals", "detail"),
+    [
+        (FULL[:2], [7], "ledger page empty or unreadable"),  # the last page is missing
+        ([[7, 6, 5], [4, 3], [1]], [7], "ledger page is short"),
+        ([[7, 6, 5], [7, 6, 5], [1]], [7], "ledger row repeated"),  # page ignored
+        (FULL, [7, 8], "ledger total changed"),  # a trade landed while paging
+        ([[3, 2, 1]], [2], "ledger page is short"),  # more rows than stated
+    ],
+)
+def test_a_short_or_inconsistent_page_set_saves_no_page(
+    tmp_path: Path, pages: list[list[int]], totals: list[int], detail: str
+) -> None:
+    manifest, saved = _ledger_run(tmp_path, pages, totals)
+    assert manifest["stop"] == {"code": "STOP_SHAPE_UNEXPECTED", "detail": detail}
+    assert saved == []
+    assert manifest["routes_not_fetched"] == [f"designer_transactions:{MODEL}"]
+
+
+def test_a_ledger_past_the_page_limit_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fetcher, "LEDGER_MAX_PAGES", 2)
+    manifest, saved = _ledger_run(tmp_path, FULL, [7])
+    assert manifest["stop"]["detail"] == "ledger exceeds the page limit"
+    assert saved == []
+
+
+def test_a_ledger_route_needs_its_holdings_route_in_the_allowlist() -> None:
+    with pytest.raises(FetchRefused) as info:
+        _allowlist([("designer_transactions", MODEL)])
+    assert info.value.code == "ALLOWLIST_INVALID"

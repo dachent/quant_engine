@@ -1,4 +1,4 @@
-"""G1 consumer-contract rows, part a (#884): the ledger, the attended launch, the sleeve facts, the finality evidence.
+"""G1 consumer-contract rows, part a (#884): ledger, attended launch, sleeve facts, finality evidence, fact admission.
 
 Each row calls the CONSUMER's own function on the run's real inputs; none restates a rule (Fable RULING-D 3.5, rule 1).
 A row that cannot read its input fails. The rows run after the prep chain (the ledger spec, the run observation and
@@ -9,6 +9,8 @@ the preparation spec exist) and before ``attended``; they write nothing outside 
 * ``g1:attended-launch``  ``portfolio_pipeline_materialize.check_attended_launch``: refusal 7.
 * ``g1:sleeve-facts``     ``portfolio_attended_preparation.build_sleeve_facts`` into a scratch directory: refusal 8.
 * ``g1:finality-evidence`` ``portfolio_report.derived_value_index`` over the run observation: refusal 13.
+* ``g1:fact-admission``   ``check_fact_admission.check_ledger_generation`` over the real workspace: the check the
+                          ``preflight`` stage repeats hours later (a generation only in the scratch world, 2026-12-18).
 """
 
 from __future__ import annotations
@@ -87,9 +89,44 @@ def row_finality_evidence(run: driver.Run, env: Any) -> None:
         raise driver.Refusal(str(exc)) from exc
 
 
+def row_fact_admission(run: driver.Run, env: Any) -> None:
+    """Every provider generation the ledger binds is in the real workspace and no fact it states was dropped."""
+
+    import check_fact_admission
+
+    if run.values["ceremony"] != driver.FULL_CEREMONY:
+        return  # only the full ceremony's preflight stage reads the real workspace
+    result = check_fact_admission.check_ledger_generation(
+        _path(run, "ledger_generation") / "provider-ledger.json",
+        # the workspace portfolio_qc derives: <workspace>/dataPortfolio/<coordination>
+        _path(run, "coordination_root").parents[1],
+    )
+    states = result["providers"]
+    absent, failed = (
+        [
+            f"{provider} {str(result['generations'][provider])[:12]}"
+            for provider, state in sorted(states.items())
+            if state.startswith(prefix)
+        ]
+        for prefix in ("SKIPPED", "FAIL")
+    )
+    problems = []
+    if absent:
+        problems.append(
+            f"not in the real workspace: {', '.join(absent)} (release_world.py place-generations)"
+        )
+    if failed:
+        problems.append(f"facts dropped: {', '.join(failed)}: {result['findings'][:2]}")
+    if problems or not states:
+        raise driver.Refusal(
+            "; ".join(problems) or "the ledger binds no provider generation"
+        )
+
+
 G1A_ROWS: tuple[tuple[str, Row], ...] = (
     ("g1:ledger-spec", row_ledger_spec),
     ("g1:attended-launch", row_attended_launch),
     ("g1:sleeve-facts", row_sleeve_facts),
     ("g1:finality-evidence", row_finality_evidence),
+    ("g1:fact-admission", row_fact_admission),
 )

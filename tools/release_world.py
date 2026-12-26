@@ -14,6 +14,12 @@ manifest commands read.
 
     python tools/release_world.py copy --from C:/Dev/scratch/qe-r3/world-B2 --to C:/Dev/scratch/qe-r3/world-X \\
         [--dirs a,b,c (default: every subdirectory)] [--swap in/sector-d=SRC ...] [--roots-file roots.json --data-root D] [--apply]
+
+``place-generations`` copies the provider generations a resolved cycle selected into ``<workspace>/data<Provider>/generations``,
+where the full ceremony's fact-admission check reads them. Create-only: an identical generation is left alone, a different one
+refuses, every generation is checked before the first copy, and no ``CURRENT.json`` is written.
+
+    python tools/release_world.py place-generations --resolved <cycle>/resolved-cycle.json --workspace <real workspace> [--apply]
 """
 
 from __future__ import annotations
@@ -26,6 +32,9 @@ from pathlib import Path
 import re
 import shutil
 import sys
+
+import check_fact_admission
+from quant_engine.core import place_generation
 
 
 class WorldError(ValueError):
@@ -219,6 +228,43 @@ def derive_cycle_manifest(
     return manifest
 
 
+def place_generations(
+    providers: Mapping[str, Mapping[str, str]], workspace: Path, *, apply: bool
+) -> dict[str, str]:
+    """Provider -> PRESENT, PLACED or (dry run) ABSENT, for the ``providers`` of a resolved cycle."""
+
+    roots = {
+        name: root
+        for name, (root, _) in check_fact_admission.provider_layout(workspace).items()
+    }
+    missing = sorted(set(providers) - set(roots))
+    if missing or not providers:
+        raise WorldError(f"no data root in {workspace} for providers {missing}")
+
+    def pointers() -> dict[str, bytes | None]:
+        files = {name: roots[name] / "CURRENT.json" for name in providers}
+        return {n: f.read_bytes() if f.is_file() else None for n, f in files.items()}
+
+    def place(name: str, *, apply: bool) -> str:
+        row = providers[name]
+        return place_generation(
+            Path(row["generation_dir"]),
+            roots[name],
+            row["generation_id"],
+            row["manifest_sha256"],
+            apply=apply,
+        )
+
+    before = pointers()
+    states = {name: place(name, apply=False) for name in sorted(providers)}
+    if apply:
+        for name in [n for n, state in states.items() if state == "ABSENT"]:
+            states[name] = place(name, apply=True)
+    if pointers() != before:
+        raise WorldError("a CURRENT.json changed while the generations were placed")
+    return states
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -250,6 +296,10 @@ def _parser() -> argparse.ArgumentParser:
     cm.add_argument(
         "--root", action="append", default=[], metavar="PROVIDER=ROOT_KEY:RELATIVE"
     )
+    put = commands.add_parser("place-generations")
+    put.add_argument("--resolved", type=Path, required=True)
+    put.add_argument("--workspace", type=Path, required=True)
+    put.add_argument("--apply", action="store_true")
     return parser
 
 
@@ -297,6 +347,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (WorldError, OSError, ValueError) as exc:
             print(f"release-world: FAIL: {exc}", file=sys.stderr)
             return 1
+    if args.command == "place-generations":
+        try:
+            states = place_generations(
+                json.loads(args.resolved.read_bytes())["providers"],
+                args.workspace,
+                apply=args.apply,
+            )
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            print(f"release-world: FAIL: {exc}", file=sys.stderr)
+            return 1
+        print(
+            json.dumps(
+                {"applied": args.apply, "generations": states, "pointers": "UNCHANGED"},
+                sort_keys=True,
+            )
+        )
+        return 0
     dirs = [name for name in args.dirs.split(",") if name]
     if not dirs and args.src.is_dir():
         dirs = sorted(p.name for p in args.src.iterdir() if p.is_dir())

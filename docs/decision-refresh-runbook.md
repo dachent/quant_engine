@@ -21,9 +21,10 @@ Tools clone (Path A): a second central clone at the branch with the new tools, n
 ## 2. Cutoff and freshness
 Cutoff D = end of the last complete NYSE session when the refresh starts (`release_cycle_manifest.py` computes the check from `refresh_started_at_utc`). Then the table of every source and the logins needed:
 ```bash
-python tools/capture_refresh.py --cutoff <D> --pins <pins.json> --evidence-root <dir>
+python tools/capture_refresh.py --cutoff <D> --pins <pins.json> --evidence-root <dir>   # one row per missing item
 # exit 3: owner logins needed (Schwab web, Portfolio123, Quantbase, GrizzlyBulls); exit 4: ready to capture
 ```
+Capture, record and gate exactly as in `docs/period-refresh-runbook.md` section 1; build nothing before its table says `ITEMS COMPLETE`.
 
 ## 3. Captures
 Owner signs in once (about 10 min); unattended pulls run meanwhile (IBKR Flex via the vault token, Matrixport API, TuringTrader, Yahoo raw Close+Dividends for base and style tickers). Each generation needs its finality evidence; until the capture stages write finality records (PR 996 follow-on), the evidence file and date are listed by hand in the manifest (Path A).
@@ -62,8 +63,9 @@ Refusals to expect and what they mean: `COVERAGE_BEFORE_CUTOFF` / `FINALITY_BEFO
 ## 7. Cache base (fits are reused, not recomputed)
 ```bash
 python tools/release_cache_base.py verify --base <last sealed base>      # proves the base is what promote recorded
-# pass the sealed base to the attended run as --retained-cache-base <last sealed base>; there is no copy or seed step:
-# the run's own retained cache root is the overlay (hard links to the base plus new files)
+python tools/release_cache_base.py seed --base <last sealed base> --target <cycle>/cachebase   # hard links
+# set retained_cache_base to <cycle>/cachebase in the run config: the driver requires it inside the cycle, and G0 refuses
+# an empty one unless the config says "cold_run": true. The run's own retained cache root is the overlay.
 ```
 The base is a read-only input: the attended launch refuses a missing, symlinked or modified promoted base, a synced root, and a base that overlaps the output root or the run's retained cache root.
 Read the date of the last full fit from the base provenance (`created_at`); it is shown on every surface that reuses fits.

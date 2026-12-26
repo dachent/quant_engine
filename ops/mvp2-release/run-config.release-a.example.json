@@ -24,5 +24,12 @@
   "evidence_dest": "<absolute evidence destination outside the cycle>",
   "release_inputs_root": "<absolute pinned release-inputs root>",
   "release_inputs_manifest_sha256": "<64-hex pin>",
+  "capture_pins": "<absolute capture pins.json>",
+  "capture_evidence_root": "<absolute root of the recorded capture runs>",
+  "account_roles": "<absolute account-financing declaration>",
+  "cycle_manifest": "<absolute cycle manifest>",
+  "cycle_roots_file": "<absolute root-key table of the cycle manifest>",
+  "retained_cache_base": "<absolute seeded cache base inside the cycle>",
+  "cold_run": false,
   "gate_receipt_max_age_hours": 24
 }

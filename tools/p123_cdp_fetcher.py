@@ -209,6 +209,11 @@ def _parse_routes(value: object) -> tuple[tuple[str, int], ...]:
     for kind, ident in pairs:
         if kind == "designer_perf_full" and ("designer_model", ident) not in pairs:
             raise FetchRefused("ALLOWLIST_INVALID", "curve needs its model route")
+        if (
+            kind == "designer_transactions"
+            and ("designer_holdings", ident) not in pairs
+        ):
+            raise FetchRefused("ALLOWLIST_INVALID", "ledger needs its holdings route")
     return tuple(pairs)
 
 
@@ -545,6 +550,15 @@ ROUTES: tuple[Route, ...] = (
         "json_object",
         "holdings",
     ),
+    # The full trade ledger, newest first. The server serves 20 rows a page whatever ``ipp`` asks.
+    Route(
+        "designer_transactions",
+        "/app/r2g/summary?id={id}",
+        "/spr/strategy/model/{id}/trans?page={page}&ipp=1000&dm=true&rebal=false",
+        "r2g_{id}_transactions_page_{page:04d}.json",
+        "json_object",
+        "list",
+    ),
     Route(
         "investment_perfdata",
         "/app/investment/details?id={id}",
@@ -648,6 +662,8 @@ ROUTES: tuple[Route, ...] = (
     Route("account_pages", "/app/account/details?id={id}", "", "", "visit"),
 )
 ROUTE_BY_NAME = {item.name: item for item in ROUTES}
+# shortcut: every page URL is pinned up front, so a ledger over 200 pages (4,000 rows) stops; raise it then.
+LEDGER_MAX_PAGES = 200
 
 PROBE_EXPRESSION = (
     "JSON.stringify([location.origin,location.pathname+location.search,"
@@ -683,8 +699,12 @@ def route_host_url(route: Route, ident: int) -> str:
     return f"{ORIGIN}{route.host_page.format(id=ident)}"
 
 
-def route_target_url(route: Route, ident: int) -> str:
-    return f"{ORIGIN}{route.target.format(id=ident)}"
+def route_target_url(route: Route, ident: int, page: int = 1) -> str:
+    return f"{ORIGIN}{route.target.format(id=ident, page=page)}"
+
+
+def _paged(route: Route) -> bool:
+    return "{page}" in route.target
 
 
 def route_visit_urls(route: Route, ident: int) -> tuple[str, ...]:
@@ -703,7 +723,10 @@ def route_urls(allowlist: Allowlist) -> tuple[frozenset[str], frozenset[str]]:
         if route.shape == "visit":
             pages.update(route_visit_urls(route, ident))
         else:
-            fetches.add(route_target_url(route, ident))
+            last = LEDGER_MAX_PAGES if _paged(route) else 1
+            fetches.update(
+                route_target_url(route, ident, page) for page in range(1, last + 1)
+            )
     return frozenset(pages), frozenset(fetches)
 
 
@@ -1300,12 +1323,11 @@ class Session:
     def fetch_in_page(
         self,
         url: str,
-        saved: Path,
         route: Route,
         ident: int,
         context: dict[int, date] | None = None,
-    ) -> tuple[str, int, int | None]:
-        """GET ``url`` from inside the page and save the body unmodified."""
+    ) -> tuple[bytes, int | None]:
+        """GET ``url`` from inside the page and return the checked body unmodified."""
 
         raw = self._evaluate(fetch_expression(url))
         try:
@@ -1322,13 +1344,51 @@ class Session:
             raise FetchStop("STOP_REAUTH", f"HTTP {status}")
         if status != 200:
             raise FetchStop("STOP_DOWNLOAD_NOT_EXACT", f"HTTP {status}")
-        rows = validate_route_body(route, ident, content_type, data, context)
-        if saved.exists():
-            raise FetchStop("STOP_DOWNLOAD_NOT_EXACT", "destination exists")
-        saved.parent.mkdir(parents=True, exist_ok=True)
-        with saved.open("xb") as handle:
-            handle.write(data)
-        return hashlib.sha256(data).hexdigest(), len(data), rows
+        return data, validate_route_body(route, ident, content_type, data, context)
+
+    def fetch_ledger(self, route: Route, ident: int) -> list[tuple[bytes, int | None]]:
+        """Every page of a paged route, or a stop: the pages must hold exactly the stated total.
+
+        Pages are returned together so that a short set is never saved.
+        """
+
+        pages: list[tuple[bytes, int | None]] = []
+        seen: set[int] = set()
+        total = size = 0
+        for page in range(1, LEDGER_MAX_PAGES + 1):
+            data, _ = self.fetch_in_page(
+                route_target_url(route, ident, page), route, ident
+            )
+            document = json.loads(data)
+            rows, stated = document["list"], document.get("total")
+            if (
+                type(stated) is not int
+                or not isinstance(rows, list)
+                or not rows
+                or any(
+                    not isinstance(row, dict)
+                    or type(row.get("transId")) is not int
+                    or _provider_day(row.get("dt")) is None
+                    for row in rows
+                )
+            ):
+                raise FetchStop(
+                    "STOP_SHAPE_UNEXPECTED", "ledger page empty or unreadable"
+                )
+            if page == 1:
+                total, size = stated, len(rows)
+            if stated != total:
+                raise FetchStop("STOP_SHAPE_UNEXPECTED", "ledger total changed")
+            if len(rows) != min(size, total - len(seen)):
+                raise FetchStop("STOP_SHAPE_UNEXPECTED", "ledger page is short")
+            ids = {row["transId"] for row in rows}
+            if len(ids) != len(rows) or ids & seen:
+                raise FetchStop("STOP_SHAPE_UNEXPECTED", "ledger row repeated")
+            seen |= ids
+            pages.append((data, len(rows)))
+            if len(seen) == total:
+                return pages
+        raise FetchStop("STOP_SHAPE_UNEXPECTED", "ledger exceeds the page limit")
 
 
 # ---------------------------------------------------------------------------
@@ -1802,25 +1862,32 @@ def run_routes(
                             urlsplit(url).path + "?t=" + url.rsplit("=", 1)[1]
                         )
                     continue
-                url = route_target_url(route, ident)
-                screen_route_url(url, fetches)
-                relative = f"raw/{route.saved.format(id=ident)}"
-                digest, size, rows = session.fetch_in_page(
-                    url, capture / relative, route, ident, inceptions
-                )
-                landed.append(
-                    Landed(route.name, str(ident), relative, digest, size, rows)
-                )
-                records.append(
-                    {
-                        "kind": route.name,
-                        "id": ident,
-                        "relative_path": relative,
-                        "sha256": digest,
-                        "size_bytes": size,
-                        "rows": rows,
-                    }
-                )
+                if _paged(route):
+                    bodies = session.fetch_ledger(route, ident)
+                else:
+                    url = route_target_url(route, ident)
+                    screen_route_url(url, fetches)
+                    bodies = [session.fetch_in_page(url, route, ident, inceptions)]
+                for page, (data, rows) in enumerate(bodies, start=1):
+                    relative = f"raw/{route.saved.format(id=ident, page=page)}"
+                    if (capture / relative).exists():
+                        raise FetchStop("STOP_DOWNLOAD_NOT_EXACT", "destination exists")
+                    digest = _write_new(capture / relative, data)
+                    landed.append(
+                        Landed(
+                            route.name, str(ident), relative, digest, len(data), rows
+                        )
+                    )
+                    records.append(
+                        {
+                            "kind": route.name,
+                            "id": ident,
+                            "relative_path": relative,
+                            "sha256": digest,
+                            "size_bytes": len(data),
+                            "rows": rows,
+                        }
+                    )
                 _replace(capture / "capture-manifest.json", _capture_manifest(landed))
     except FetchStop as exc:
         stop = exc

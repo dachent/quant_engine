@@ -3487,6 +3487,13 @@ def verify_qsi_refresh_bundle(
     }
 
 
+def qsi_archive_end(path: Path) -> date:
+    """The end of the newest week a QSI current subscription archive holds."""
+
+    end: date = max(item["end"] for item in _qsi_current_archive_weeks(path)[0])
+    return end
+
+
 def write_qsi_refresh_bundle(
     output_root: Path,
     *,
@@ -3506,10 +3513,7 @@ def write_qsi_refresh_bundle(
     that newer designer generation, in the same single bundle.
     """
     # Checked on write only: reading an accepted bundle must keep replaying its own sources.
-    last_week = max(
-        item["end"]
-        for item in _qsi_current_archive_weeks(qsi_current_subscription_archive)[0]
-    )
+    last_week = qsi_archive_end(qsi_current_subscription_archive)
     if date.fromisoformat(as_of_date) - last_week >= timedelta(days=7):
         raise StrategyHistoryError(
             f"QSI current subscription archive ends {last_week}, a week or more before "

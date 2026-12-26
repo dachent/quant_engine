@@ -280,7 +280,7 @@ names, which lie outside the cycle) and the acceptance-input manifests (B9).
 - a script path that points at another repository (the probe clone): a stage script must be a
   file inside `repo_root`;
 - a stale cache base after a root rewrite: `config_paths` requires `retained_cache_base` to exist
-  and every cycle path to lie inside the cycle;
+  and every cycle path to lie inside the cycle (an empty base is refused by G0 row `cache:warm-base`);
 - a HEAD assertion that no longer holds: the repository must be at `code_commit`, clean, before
   and after each stage; `check` reports it without running anything;
 - findings against the wrong generation: `assert_equal` of the run's panel generation and the
@@ -605,6 +605,9 @@ Only PASS and FAIL exist: a row that cannot be checked fails, and there is no de
 | `config:paths` (pins, graph path rules, `evidence_dest` outside the cycle, no links) | 5, 24 |
 | `config:outside-workspace` (`artifact_inputs`, `pinned_files`, `replica_relative_ok`) | 19 |
 | `inputs:release-inputs`, `inputs:cutoff-stated` (`release_cutoffs` for releases A and B, `release_label`) | 6, 16 |
+| `inputs:capture-items` (`capture_pins`, `capture_evidence_root`): every item of `contracts/capture-sources-v1.json` reaches the cutoff | incomplete 2026-12-18 capture |
+| `inputs:declarations` (`account_roles`, `cycle_manifest`, `cycle_roots_file`): `tools/build_declarations.py` (judged by content where it can be: the epoch admission policy against the crosswalk, the tag map against the IBKR order references after its date) | declarations carried forward, 2026-12-18 |
+| `cache:warm-base` (`retained_cache_base`; a deliberate cold run says `cold_run: true`) | empty cache base, 2026-12-18 |
 | `authority:pointer-graph` (`authority_roots`) | 15 |
 | `authority:no-stale-prepared` | stale PREPARED releases |
 
@@ -619,7 +622,7 @@ G3 (`g3:spec-pair`) compares the real and replica specs with the replica gate's 
 The commit-path canary (`docs` section above) is wired in as two recheck rows, not G0 rows: `lane-real` declares `canary:baseline` (runs the canary over the coordination root and every authority root at lane entry, refuses on FAIL, and records `{cycle}/preflight/canary-baseline.json`), and `commit` declares `canary:commit-path` (refuses with no baseline, runs the canary again against the baseline timings, and refuses on a FAIL or any environment-fingerprint difference since the baseline).
 
 `ops/mvp2-release/run-config.release-a.example.json` is the value-free run-config template for release A (cutoff 2026-11-06, the same as R3c; `release_cutoffs` states it): every `<...>` is an operator path or pin, and the keys G0 reads are listed in `release_preflight.CONFIG_KEYS`. The cutoff of release B is a placeholder until the owner states it.
-G1 (`release_preflight.py g1 --config run.json`, after the prep chain, before `attended`; `attended` needs a G1 receipt too) calls the consumers' own validators on the run's inputs: `g1:ledger-spec` (`provider_ledger.build_catalog`; refusals 1-4), `g1:attended-launch` (`check_attended_launch`; 7), `g1:sleeve-facts` (`build_sleeve_facts` into a scratch directory; 8), `g1:finality-evidence` (`derived_value_index`; 13).
+G1 (`release_preflight.py g1 --config run.json`, after the prep chain, before `attended`; `attended` needs a G1 receipt too) calls the consumers' own validators on the run's inputs: `g1:ledger-spec` (`provider_ledger.build_catalog`; refusals 1-4), `g1:attended-launch` (`check_attended_launch`; 7), `g1:sleeve-facts` (`build_sleeve_facts` into a scratch directory; 8), `g1:finality-evidence` (`derived_value_index`; 13), `g1:fact-admission` (`check_ledger_generation` over the real workspace, full ceremony only: a provider generation that is only in the scratch world refuses here, not in the `preflight` stage; place it with `release_world.py place-generations`).
 
 Not built yet, and named in `release_preflight.COVERAGE` so a green gate is not read as "inputs are fine": G1 attribution contract (10, 11), G2 product measurements (12, 17) and the consumer freshness limit (14).
 ## Product gate (G2) and the non-blocking rehearsal
