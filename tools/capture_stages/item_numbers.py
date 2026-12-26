@@ -128,7 +128,9 @@ def _beside(path: Path, part: str) -> Any:
 
 def _p123_other(path: Path) -> None:
     if path.suffix == ".html":
-        _need(path.read_text(encoding="utf-8", errors="replace").count("<tr") > 1, "NO_ROWS")  # fmt: skip
+        text = path.read_text(encoding="utf-8", errors="replace")
+        _need(text.count("<tr") > 1, "NO_ROWS")
+        _need(text.rstrip().endswith("</html>"), "PAGE_CUT_SHORT")
         return
     if path.name.endswith("_app_investment_trans.csv"):
         trades = _rows(path)
@@ -161,7 +163,9 @@ def _p123_other(path: Path) -> None:
         for r in ledger.values():
             owned[r["mktUid"]] += {"BUY": 1, "SELL": -1}.get(r["type"].upper(), 0) * abs(r["shares"])  # fmt: skip
         held = _json(path.with_name(m[1].replace("_transactions_page_", "_holdings") + ".json"))["holdings"]  # fmt: skip
-        _need(all(abs(owned[r["mktUid"]] - r["shares"]) <= 0.51 for r in held), "SHARES_DIFFER_FROM_TRADES")  # fmt: skip
+        _need(all(abs(owned.pop(r["mktUid"], 0) - r["shares"]) <= 0.51 for r in held), "SHARES_DIFFER_FROM_TRADES")  # fmt: skip
+        # split and bonus shares have no row, so a closed ticker may show more sold than bought, never less
+        _need(all(n <= 0.51 for n in owned.values()), "POSITION_MISSING")
         return
     if not isinstance(doc, dict):
         return

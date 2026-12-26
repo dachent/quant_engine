@@ -95,9 +95,10 @@ stopped simulations are held to the day they ended.
   - **trades add up to the cash line** within $1 (after accrued dividends);
   - holdings value = shares x price, and held shares = bought minus sold (tickers with a split excepted);
   - a position the trades leave open must be in the holdings file (`POSITION_MISSING`);
-  - dated holdings pages: the page's own "Quick Stats as of" date reaches the cutoff;
+  - dated holdings pages: the page is whole and its own "Quick Stats as of" date reaches the cutoff;
   - EU designer model: the ledger holds as many trades as the site states; the trades net to the held
-    shares; the holdings carry the model's last rebalance date; the curve ends on the model's value;
+    shares and leave no other position open (its ledger has no split rows, so a closed ticker may show more
+    sold than bought); the holdings carry the model's last rebalance date; the curve ends on the model's value;
   - AI Factor strategy: as many positions as the site states, adding up to its market value; the trades net
     to the held shares, splits included (a split row states the change in shares).
 - **Traps:** an empty file with only a header is what the site returns when its page was not ready;

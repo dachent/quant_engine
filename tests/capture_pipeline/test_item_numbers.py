@@ -199,10 +199,11 @@ def _robuxio() -> Files:
 def _eu_model() -> Files:
     day = "12/18/2026"
 
-    def trade(i: int, kind: str, shares: int) -> dict[str, Any]:
-        return {"transId": i, "mktUid": 7, "type": kind, "shares": shares}
+    def trade(i: int, kind: str, shares: int, uid: int = 7) -> dict[str, Any]:
+        return {"transId": i, "mktUid": uid, "type": kind, "shares": shares}
 
-    page = lambda *rows: json.dumps({"total": 3, "list": rows})  # noqa: E731
+    page = lambda *rows: json.dumps({"total": 5, "list": rows})  # noqa: E731
+    split = trade(4, "BUY", 25, 8), trade(5, "SELL", 250, 8)  # 1:10, no row of its own
     curve = {
         "date": "2026-12-16",
         "dateLast": CUT,
@@ -213,7 +214,7 @@ def _eu_model() -> Files:
         "r2g_1764562_perf-full.json": json.dumps({"perfData": curve}),
         "r2g_1764562_holdings.json": json.dumps({"lastRebalance": day, "holdings": [{"mktUid": 7, "shares": 6, "priceClose": 2, "mktVal": 12}]}),
         "r2g_1764562_transactions_page_0000.json": page(trade(1, "BUY", 5), trade(2, "BUY", 3)),
-        "r2g_1764562_transactions_page_0001.json": page(trade(3, "SELL", 2)),
+        "r2g_1764562_transactions_page_0001.json": page(trade(3, "SELL", 2), *split),
     }  # fmt: skip
 
 
@@ -321,6 +322,7 @@ BROKEN: list[tuple[str, str, Callable[[str], str] | None, str, str]] = [
     ("robuxio_track_record", "api_benchmarks_robuxio__period-all.json", _pop("performance", "cumulative", 2), "robuxio_high_vol", "DAYS_MISSING"),
     ("eu_model", "r2g_1764562_transactions_page_0001.json", None, "p123_1764562_trades", "PAGE_MISSING"),
     ("eu_model", "r2g_1764562_transactions_page_0001.json", _swap('"shares": 2', '"shares": 1'), "p123_1764562_trades", "SHARES_DIFFER_FROM_TRADES"),
+    ("eu_model", "r2g_1764562_transactions_page_0001.json", _swap('"shares": 250', '"shares": 20'), "p123_1764562_trades", "POSITION_MISSING"),
     ("eu_model", "r2g_1764562_holdings.json", _swap("12/18", "12/14"), "p123_1764562_holdings", "HOLDINGS_OLDER_THAN_THE_MODEL"),
     ("eu_model", "r2g_1764562_perf-full.json", _swap("1.2", "1.3"), "p123_1764562_returns", "CURVE_DOES_NOT_END_ON_THE_MODEL_VALUE"),
     ("ai_factor", "strategy_1913284_app_investment_holdings.json", _swap('"value": 44.0', '"value": 44.03'), "p123_1913284_account", "VALUE_IS_NOT_CASH_PLUS_POSITIONS"),
@@ -446,3 +448,12 @@ def test_ibkr_statements_must_start_at_the_last_release(tmp_path, capsys) -> Non
         cr.main(argv)
     assert cr.main([*argv, "--since", "2026-12-11"]) == 1
     assert "ITEM_STARTS_LATE" in capsys.readouterr().out
+
+
+def test_a_summary_page_cut_short_is_refused(tmp_path: Path) -> None:
+    page = "<html>Quick Stats as of 12/18/2026<tr><tr></html>\n"
+    name = "book_1853536_port_summary.html"
+    item = "p123_1853536_dated_holdings"
+    assert item not in _gaps(tmp_path / "whole", "p123_model_live", {name: page})
+    cut = _gaps(tmp_path / "cut", "p123_model_live", {name: page[:-9]})
+    assert cut[item] == "ITEM_NUMBERS_PAGE_CUT_SHORT"
