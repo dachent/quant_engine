@@ -291,6 +291,7 @@ _PATH_STAGES = {
     "tools/capture_stages/statement_browser.py": [],
     "tools/capture_stages/recorders.py": [],
     "tools/capture_stages/adapters.py": [],
+    "tools/capture_stages/item_numbers.py": [],
     "tools/capture_stages/chain.py": [],
     # Attaches to the owner's signed-in Portfolio123 tab and saves a fixed,
     # hash-pinned allowlist of read-only exports into a create-only directory; the
