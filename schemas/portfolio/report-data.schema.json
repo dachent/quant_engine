@@ -3716,7 +3716,7 @@
               "then": {
                 "required": ["weight_basis"],
                 "properties": {"weight_basis": {"anyOf": [{"enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"]}, {"$ref": "#/$defs/historical_weight_basis"}]}},
-                "allOf": [{"if": {"properties": {"weight_basis": {"enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"]}}, "required": ["weight_basis"]}, "then": {"required": ["weight_authority"]}}]
+                "allOf": [{"if": {"properties": {"weight_basis": {"enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"]}}, "required": ["weight_basis"]}, "then": {"required": ["weight_authority"]}}, {"if": {"properties": {"weight_basis": {"const": "CURRENT_CUTOFF"}}, "required": ["weight_basis"]}, "then": {"properties": {"weight_authority": {"required": ["unallocated_cash_weight"]}}}}]
               }
             }
           }
