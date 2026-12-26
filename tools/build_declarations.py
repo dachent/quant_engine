@@ -2,7 +2,7 @@
 
 A declaration is a file a person writes, not one a stage produces: admit windows, allocation snapshots, crosswalks,
 policies. Nothing upstream notices when one is carried forward, and moving only its ``as_of_date`` hides it. This check
-reads the windows and snapshots themselves.
+reads the windows and snapshots themselves, and compares a declaration with the records it must agree with where it can.
 
     python tools/build_declarations.py --config <run.json>     # table; exit 1 when one is stale or unreadable
 
@@ -22,6 +22,8 @@ import sys
 from typing import Any
 
 import account_financing
+import nested_strategy_tag_map
+import release_cycle_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 # A statement account is valued at its last statement; quarterly ones are the longest (capture contract, John Hancock).
@@ -33,12 +35,12 @@ class DeclarationError(ValueError):
     """The declaration cannot be found or judged."""
 
 
-# (end that was judged, reason it is stale or "")
-Judge = Callable[[bytes, date], tuple[str, str]]
+# (declaration bytes, cutoff, run config) -> (end that was judged, reason it is stale or "")
+Judge = Callable[[bytes, date, Mapping[str, Any]], tuple[str, str]]
 
 
 def _dated(dotted: str) -> Judge:
-    def judge(raw: bytes, cutoff: date) -> tuple[str, str]:
+    def judge(raw: bytes, cutoff: date, _config: Mapping[str, Any]) -> tuple[str, str]:
         value = json.loads(raw)
         for part in dotted.split("."):
             value = value[part]
@@ -48,7 +50,9 @@ def _dated(dotted: str) -> Judge:
     return judge
 
 
-def _reserve_windows(raw: bytes, cutoff: date) -> tuple[str, str]:
+def _reserve_windows(
+    raw: bytes, cutoff: date, _config: Mapping[str, Any]
+) -> tuple[str, str]:
     """Each account's newest admit window reaches the cutoff; ``as_of_date`` is not evidence of that."""
 
     ends, stale = [], []
@@ -68,15 +72,118 @@ def _reserve_windows(raw: bytes, cutoff: date) -> tuple[str, str]:
     return min(ends), "; ".join(stale)
 
 
-def _dependence_snapshot(raw: bytes, cutoff: date) -> tuple[str, str]:
+def _dependence_snapshot(
+    raw: bytes, cutoff: date, config: Mapping[str, Any]
+) -> tuple[str, str]:
     """The pinned allocation snapshot is current only for a build that weights the stress by it. The builder that takes
     current capital at the cutoff does not, and the snapshot cannot be repinned before that cutoff's baseline exists."""
 
-    end, stale = _dated("allocation_authority.as_of_date")(raw, cutoff)
+    end, stale = _dated("allocation_authority.as_of_date")(raw, cutoff, config)
     builder = ROOT / "tools" / "portfolio_current_dependence.py"
     if "def _current_weights(" in builder.read_text(encoding="utf-8"):
         return end, ""
     return end, stale
+
+
+CROSSWALK = "current-epoch-crosswalk.json"
+
+
+def _epoch_admissions(
+    raw: bytes, cutoff: date, config: Mapping[str, Any]
+) -> tuple[str, str]:
+    """The admitted epochs are exactly the crosswalk's included ones, so the policy is as current as the crosswalk. Its
+    own ``as_of_date`` is not read: it says when the policy was written."""
+
+    root = config.get("release_inputs_root")
+    source = (
+        ROOT / "contracts" / f"account-strategy-{CROSSWALK[:-5]}-v1.json"
+        if root is None
+        else Path(root) / INPUTS / CROSSWALK
+    )
+    crosswalk = source.read_bytes()
+    end, stale = _dated("calculation_cutoff_date")(crosswalk, cutoff, config)
+    if stale:
+        return end, f"crosswalk {stale}"
+
+    def epochs(rows: list[dict[str, Any]]) -> set[tuple[str, str, str, str]]:
+        return {
+            (
+                row["account_id"],
+                row["strategy_id"],
+                row["effective_start"],
+                row["effective_end"] or "open",
+            )
+            for row in rows
+        }
+
+    admitted = epochs(
+        [r for r in json.loads(raw)["admissions"] if r["status"] == "FUNDED"]
+    )
+    current = epochs(
+        [
+            r
+            for r in json.loads(crosswalk)["rows"]
+            if r["product_epoch_disposition"] == "INCLUDED_PRODUCT_EPOCH"
+        ]
+    )
+    if not current:
+        raise DeclarationError("the crosswalk includes no epoch")
+    differs = [
+        f"{side} {' '.join(epoch)}"
+        for side, only in (
+            ("only in the policy:", admitted - current),
+            ("only in the crosswalk:", current - admitted),
+        )
+        for epoch in sorted(only)
+    ]
+    return end, "; ".join(differs)
+
+
+def _order_references(
+    raw: bytes, cutoff: date, config: Mapping[str, Any]
+) -> tuple[str, str]:
+    """Every order reference after the map's date, up to the cutoff, belongs to a sleeve that was open that day, in the
+    provider generation this cycle reads. That generation must itself reach the cutoff."""
+
+    tag_map = nested_strategy_tag_map.validate_tag_map(raw)
+    manifest = json.loads(Path(config["cycle_manifest"]).read_text(encoding="utf-8"))
+    roots = release_cycle_manifest.parse_roots([], Path(config["cycle_roots_file"]))
+    unmatched: dict[str, str] = {}
+    for parent in tag_map.parents:
+        # the fund map (fund_id) is judged by build_quantbase_fund_facts, which refuses a fund nobody declared
+        if parent.tag_field != "orderReference":
+            continue
+        provider = parent.provider_id
+        generation = release_cycle_manifest.provider_generation(
+            provider,
+            manifest["providers"][provider],
+            roots,
+            cutoff.isoformat(),
+            manifest["evaluated_on"],
+        )
+        catalog = json.loads(
+            (
+                Path(generation["generation_dir"]) / f"{provider}-catalog.json"
+            ).read_bytes()
+        )
+        account = parent.parent_account_id
+        if account not in {a["account_id"] for a in catalog["accounts"]}:
+            raise DeclarationError(f"the catalog lacks the map's account {account}")
+        later = [
+            (date.fromisoformat(row["event_date"]), row.get("order_reference"))
+            for row in catalog["transactions"]
+            if row["account_id"] == account and row["kind"].startswith("TRADE:")
+        ]
+        later = [(d, ref) for d, ref in later if tag_map.as_of_date < d <= cutoff]
+        if later and not any(ref for _, ref in later):
+            raise DeclarationError("no trade after the map's date carries a reference")
+        for day, reference in later:
+            if reference and parent.resolve(reference, day) is None:
+                unmatched.setdefault(parent.normalize(reference), day.isoformat())
+    return cutoff.isoformat(), "; ".join(
+        f"order reference {reference} on {day} matches no open sleeve"
+        for reference, day in sorted(unmatched.items())
+    )
 
 
 @dataclass(frozen=True)
@@ -92,7 +199,7 @@ DECLARATIONS: tuple[Declaration, ...] = (
     Declaration("config", "account_roles", _reserve_windows),
     Declaration("config", "account_financing", _reserve_windows, optional=True),
     Declaration("config", "quantbase_rollback", _dated("cutoff"), optional=True),
-    Declaration("cycle", "epoch_admission_policy", _dated("as_of_date")),
+    Declaration("cycle", "epoch_admission_policy", _epoch_admissions),
     Declaration(
         "repo",
         "contracts/portfolio-dependence-policy-v1.json",
@@ -106,7 +213,7 @@ DECLARATIONS: tuple[Declaration, ...] = (
     ),
     Declaration(
         "inputs",
-        f"{INPUTS}/current-epoch-crosswalk.json",
+        f"{INPUTS}/{CROSSWALK}",
         _dated("calculation_cutoff_date"),
     ),
     Declaration(
@@ -128,7 +235,8 @@ DECLARATIONS: tuple[Declaration, ...] = (
     Declaration(
         "inputs",
         f"{INPUTS}/sleeves/nested-strategy-tag-map.json",
-        _dated("as_of_date"),
+        _order_references,
+        "trades without an order reference follow the map's own unmatched rule",
     ),
     *(
         Declaration("inputs", f"{INPUTS}/sleeves/{name}.json", None, "carries no date")
@@ -227,9 +335,15 @@ def check(config: Mapping[str, Any], cutoff: str) -> list[dict[str, str]]:
             else:
                 raw = path.read_bytes()
                 if item.judge is not None:
-                    end, stale = item.judge(raw, cut)
+                    end, stale = item.judge(raw, cut, config)
                     status, detail = ("STALE", stale) if stale else ("OK", item.note)
-        except (OSError, ValueError, KeyError, TypeError) as exc:
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            release_cycle_manifest.CycleManifestError,
+        ) as exc:
             status, detail = "UNREADABLE", f"{type(exc).__name__}: {exc}"
         rows.append({"name": item.key, "status": status, "end": end, "detail": detail})
     return rows

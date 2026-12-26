@@ -1042,8 +1042,7 @@ def test_kill_the_2026_12_18_capture_names_every_item_it_missed(tmp_path, real_s
     assert {r["item"] for r in gaps} == MISSED_ON_2026_12_18
     assert {r["login"] for r in gaps} == {"PORTFOLIO123"}
     assert {r["reason"] for r in gaps} == {"ITEM_MISSING"}
-    by_hand = [r["item"] for r in gaps if r["status"] == "NO_CAPTURE_TOOL"]
-    assert by_hand == ["p123_1764562_trades"]
+    assert "NO_CAPTURE_TOOL" not in {r["status"] for r in gaps}
     assert cr.exit_code(rows) == 3
     assert cr.verdict(rows).startswith("NOT READY TO BUILD: 8 item(s)")
     assert "PORTFOLIO123" in cr.verdict(rows)

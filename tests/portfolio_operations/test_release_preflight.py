@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 sys.path.insert(0, str(REPO_ROOT / "tests" / "capture_pipeline"))
 
 import build_declarations as bd  # noqa: E402
+import release_cycle_manifest as rcm  # noqa: E402
 import capture_pipeline as cp  # noqa: E402
 import portfolio_qc  # noqa: E402
 import release_driver as driver  # noqa: E402
@@ -132,11 +133,26 @@ def captures(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return write_captures(cp, root, sources, AS_OF.isoformat())
 
 
+def _admissions(tmp: Path) -> list[dict[str, Any]]:
+    """An admission policy written long ago whose epochs are the repo crosswalk's included ones."""
+
+    name = "contracts/account-strategy-current-epoch-crosswalk-v1.json"
+    rows = [
+        {**row, "status": "FUNDED"}
+        for row in json.loads((REPO_ROOT / name).read_bytes())["rows"]
+        if row["product_epoch_disposition"] == "INCLUDED_PRODUCT_EPOCH"
+    ]
+    (tmp / "admission.json").write_text(
+        json.dumps({"as_of_date": "2020-01-01", "admissions": rows})
+    )
+    return rows
+
+
 def _single_pass_inputs(tmp: Path, cycle: Path, captures: Path) -> dict[str, Any]:
     """Run-config values that pass the capture, declaration and warm-cache rows at AS_OF."""
 
     day = AS_OF.isoformat()
-    (tmp / "admission.json").write_text(json.dumps({"as_of_date": day}))
+    _admissions(tmp)
     (tmp / "roots.json").write_text(json.dumps({"world": str(tmp)}))
     located = {"path": {"root_key": "world", "relative": "admission.json"}}
     (tmp / "cm.json").write_text(json.dumps({"epoch_admission_policy": located}))
@@ -258,7 +274,7 @@ def test_kill_the_reserve_windows_that_ended_2026_11_06_under_a_new_as_of_date(
     _only_fails(gworld, "inputs:declarations")
     # the exact file state of the 2026-12-18 refresh
     raw = _roles(gworld["tmp"], "2026-11-06", as_of="2026-12-18").read_bytes()
-    end, stale = bd._reserve_windows(raw, date(2026, 12, 18))
+    end, stale = bd._reserve_windows(raw, date(2026, 12, 18), {})
     assert "live-01 admit window ends 2026-11-06" in stale
     # statement-01 ended more than 100 days before that cutoff too
     assert "statement-01" in stale and end == "2026-06-30"
@@ -271,12 +287,126 @@ def test_kill_the_dependence_snapshot_of_2026_08_16_when_the_build_weights_by_it
     raw = (REPO_ROOT / name).read_bytes()
     assert json.loads(raw)["allocation_authority"]["as_of_date"] == "2026-08-16"
     cutoff = date(2026, 12, 18)
-    assert bd._dependence_snapshot(raw, cutoff) == ("2026-08-16", "")
+    assert bd._dependence_snapshot(raw, cutoff, {}) == ("2026-08-16", "")
     # the builder as it was on 2026-12-18: no weights from current capital
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools/portfolio_current_dependence.py").write_text("")
     monkeypatch.setattr(bd, "ROOT", tmp_path)
-    assert "ends before the cutoff" in bd._dependence_snapshot(raw, cutoff)[1]
+    assert "ends before the cutoff" in bd._dependence_snapshot(raw, cutoff, {})[1]
+
+
+def test_kill_an_admission_policy_that_missed_a_strategy_change_whatever_its_date(
+    gworld: dict[str, Any],
+) -> None:
+    rows = _admissions(gworld["tmp"])
+    assert _g0(gworld)["inputs:declarations"] == "PASS"  # old date, current epochs
+    # the state before the 2026-12-07 switch: the ended epoch still open, its successor absent
+    switched = {r["account_id"] for r in rows if r["effective_start"] == "2026-12-07"}
+    assert switched
+    before = [
+        {**r, "effective_end": None} if r["account_id"] in switched else r
+        for r in rows
+        if r["effective_start"] != "2026-12-07"
+    ]
+    (gworld["tmp"] / "admission.json").write_text(
+        json.dumps({"as_of_date": "2026-12-18", "admissions": before})
+    )
+    _only_fails(gworld, "inputs:declarations")
+
+
+COVERAGE_GUARD = rcm._check_cutoff_coverage  # conftest lifts it inside each test
+
+
+def _tag_map_world(tmp: Path, trades: list[tuple[str, str | None]]) -> dict[str, Any]:
+    """SYNTHETIC tag map of 2026-10-26 (one ended and one open sleeve) and an IBKR generation."""
+
+    def sleeve(name: str, end: str | None) -> dict[str, Any]:
+        return {
+            "sleeve_id": name,
+            "strategy_id": f"strategy-{name}",
+            "label": name,
+            "effective_start": "2026-01-05",
+            "effective_end": end,
+            "tags": [{"match": "startswith", "pattern": f"Book{name}"}],
+        }
+
+    parent = {
+        "parent_account_id": "account-parent",
+        "provider_id": "ibkr",
+        "tag_field": "orderReference",
+        "tag_normalization": "STRIP_LEADING_DIGITS_AND_DASH",
+        "sleeves": [sleeve("old", "2026-07-27"), sleeve("live", None)],
+        "unmatched": {"mode": "BLOCK"},
+    }
+    tag_map = {
+        "schema_version": 1,
+        "artifact_id": "nested-strategy-tag-map",
+        "as_of_date": "2026-10-26",
+        "parents": [parent],
+    }
+    path = tmp / "ri" / bd.INPUTS / "sleeves/nested-strategy-tag-map.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(tag_map))
+    generation = tmp / "ibkr/generations/g1"
+    generation.mkdir(parents=True)
+    (generation / "generation.json").write_text(
+        json.dumps({"generation_id": "g1", "coverage": {"observed_end": "2026-12-18"}})
+    )
+    rows = [
+        {
+            "account_id": "account-parent",
+            "kind": "TRADE:ExchTrade:BUY",
+            "event_date": day,
+            "order_reference": ref,
+        }
+        for day, ref in trades
+    ]
+    (generation / "ibkr-catalog.json").write_text(
+        json.dumps(
+            {"accounts": [{"account_id": "account-parent"}], "transactions": rows}
+        )
+    )
+    provider = {
+        "root": {"root_key": "world", "relative": "ibkr"},
+        "generation": {"mode": "explicit", "generation_id": "g1"},
+        "finality_source": "GENERATION_MANIFEST",
+        "qualification": "STAGED_COMPLETE",
+    }
+    (tmp / "cm.json").write_text(
+        json.dumps({"evaluated_on": "2026-12-21", "providers": {"ibkr": provider}})
+    )
+    (tmp / "roots.json").write_text(json.dumps({"world": str(tmp)}))
+    return {
+        "release_inputs_root": str(tmp / "ri"),
+        "cycle_manifest": str(tmp / "cm.json"),
+        "cycle_roots_file": str(tmp / "roots.json"),
+    }
+
+
+@pytest.mark.parametrize(
+    "extra,cutoff,status,said",
+    [
+        ([], "2026-12-18", "OK", ""),
+        # reviewed with the map, or after the cutoff
+        ([("2026-10-26", "9-New"), ("2026-12-19", "9-New")], "2026-12-18", "OK", ""),
+        ([("2026-11-03", "9-New")], "2026-12-18", "STALE", "New on 2026-11-03"),
+        ([("2026-11-03", "9-Bookold")], "2026-12-18", "STALE", "Bookold on"),
+        ([], "2026-12-25", "UNREADABLE", "ends 2026-12-18, before the cutoff"),
+    ],
+)
+def test_kill_a_tag_map_that_an_order_after_its_date_does_not_fit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: list[tuple[str, str | None]],
+    cutoff: str,
+    status: str,
+    said: str,
+) -> None:
+    monkeypatch.setattr(rcm, "_check_cutoff_coverage", COVERAGE_GUARD)
+    trades = [("2026-12-14", "123-Booklive"), ("2026-12-14", None), *extra]
+    rows = bd.check(_tag_map_world(tmp_path, trades), cutoff)
+    (row,) = [r for r in rows if r["name"].endswith("nested-strategy-tag-map.json")]
+    assert row["status"] == status and said in row["detail"], row
 
 
 def test_every_declared_repo_file_exists_and_a_pinned_reference_resolves(

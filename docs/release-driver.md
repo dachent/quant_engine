@@ -606,7 +606,7 @@ Only PASS and FAIL exist: a row that cannot be checked fails, and there is no de
 | `config:outside-workspace` (`artifact_inputs`, `pinned_files`, `replica_relative_ok`) | 19 |
 | `inputs:release-inputs`, `inputs:cutoff-stated` (`release_cutoffs` for releases A and B, `release_label`) | 6, 16 |
 | `inputs:capture-items` (`capture_pins`, `capture_evidence_root`): every item of `contracts/capture-sources-v1.json` reaches the cutoff | incomplete 2026-12-18 capture |
-| `inputs:declarations` (`account_roles`, `cycle_manifest`, `cycle_roots_file`): `tools/build_declarations.py` | declarations carried forward, 2026-12-18 |
+| `inputs:declarations` (`account_roles`, `cycle_manifest`, `cycle_roots_file`): `tools/build_declarations.py` (judged by content where it can be: the epoch admission policy against the crosswalk, the tag map against the IBKR order references after its date) | declarations carried forward, 2026-12-18 |
 | `cache:warm-base` (`retained_cache_base`; a deliberate cold run says `cold_run: true`) | empty cache base, 2026-12-18 |
 | `authority:pointer-graph` (`authority_roots`) | 15 |
 | `authority:no-stale-prepared` | stale PREPARED releases |

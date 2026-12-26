@@ -669,7 +669,7 @@ def _check_cutoff_coverage(
         )
 
 
-def _generation(
+def provider_generation(
     provider_id: str,
     provider: Mapping[str, Any],
     roots: Mapping[str, Path],
@@ -805,7 +805,7 @@ def resolve(
         "roots": {key: path.as_posix() for key, path in sorted(roots.items())},
         "scratch": _resolve_ref(manifest["scratch"], roots, "scratch").as_posix(),
         "providers": {
-            provider_id: _generation(
+            provider_id: provider_generation(
                 provider_id,
                 provider,
                 roots,

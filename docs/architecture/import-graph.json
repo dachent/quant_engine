@@ -94,6 +94,21 @@
       1
     ],
     [
+      "build_declarations",
+      "account_financing",
+      1
+    ],
+    [
+      "build_declarations",
+      "nested_strategy_tag_map",
+      1
+    ],
+    [
+      "build_declarations",
+      "release_cycle_manifest",
+      1
+    ],
+    [
       "build_quantbase_fund_facts",
       "nested_strategy_tag_map",
       1
@@ -981,6 +996,11 @@
     [
       "release_pre_chain",
       "portfolio_current_dependence",
+      1
+    ],
+    [
+      "release_preflight",
+      "build_declarations",
       1
     ],
     [

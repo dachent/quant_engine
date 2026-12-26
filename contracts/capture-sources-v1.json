@@ -333,7 +333,7 @@
     {"id": "p123_1958744_holdings", "kind": "holdings", "file": "strategy_1958744_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
     {"id": "p123_1764562_model", "kind": "model", "file": "r2g_1764562_dm_true.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "endDt"}},
     {"id": "p123_1764562_returns", "kind": "returns", "file": "r2g_1764562_perf-full.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
-    {"id": "p123_1764562_trades", "kind": "trades", "file": "r2g_1764562_transactions.*", "tool": null, "end": {"rule": "CAPTURED", "reason": "no route is known for the designer model trade ledger: export it by hand from the model page, save it under this name and record it"}},
+    {"id": "p123_1764562_trades", "kind": "trades", "file": "r2g_1764562_transactions_page_*.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
     {"id": "p123_1764562_holdings", "kind": "holdings", "file": "r2g_1764562_holdings.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
     {"id": "p123_1913284_returns", "kind": "returns", "file": "strategy_1913284_app_investment_perfdata_init.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "dateLast"}},
     {"id": "p123_1913284_account", "kind": "model", "file": "strategy_1913284_app_investment_resource.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
