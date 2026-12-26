@@ -23,6 +23,7 @@ from typing import Any
 
 import account_financing
 import nested_strategy_tag_map
+from quant_engine.core import resolve_release_input
 import release_cycle_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,17 +89,24 @@ def _dependence_snapshot(
 CROSSWALK = "current-epoch-crosswalk.json"
 
 
+def _release_input(config: Mapping[str, Any], relative: str) -> Path | None:
+    """The file in the run's pinned release-inputs root, digest-verified; None when the run names no root."""
+
+    root = config.get("release_inputs_root")
+    if root is None:
+        return None
+    pin = config["release_inputs_manifest_sha256"]
+    return resolve_release_input(ROOT, relative, root=root, manifest_sha256=pin)
+
+
 def _epoch_admissions(
     raw: bytes, cutoff: date, config: Mapping[str, Any]
 ) -> tuple[str, str]:
     """The admitted epochs are exactly the crosswalk's included ones, so the policy is as current as the crosswalk. Its
     own ``as_of_date`` is not read: it says when the policy was written."""
 
-    root = config.get("release_inputs_root")
-    source = (
+    source = _release_input(config, f"{INPUTS}/{CROSSWALK}") or (
         ROOT / "contracts" / f"account-strategy-{CROSSWALK[:-5]}-v1.json"
-        if root is None
-        else Path(root) / INPUTS / CROSSWALK
     )
     crosswalk = source.read_bytes()
     end, stale = _dated("calculation_cutoff_date")(crosswalk, cutoff, config)
@@ -301,8 +309,7 @@ def _locate(item: Declaration, config: Mapping[str, Any]) -> Path | None:
         return ROOT / item.key
     if item.where == "inputs":
         # g0's inputs:release-inputs row judges a missing root
-        root = config.get("release_inputs_root")
-        return None if root is None else Path(root) / item.key
+        return _release_input(config, item.key)
     if item.where == "cycle":
         manifest = json.loads(
             Path(config["cycle_manifest"]).read_text(encoding="utf-8")

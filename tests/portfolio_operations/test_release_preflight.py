@@ -29,6 +29,7 @@ import capture_pipeline as cp  # noqa: E402
 import portfolio_qc  # noqa: E402
 import release_driver as driver  # noqa: E402
 import release_preflight as pf  # noqa: E402
+from quant_engine.core.release_inputs import build_manifest  # noqa: E402
 from quant_engine.core import (  # noqa: E402
     AdapterIdentity,
     CoverageClaim,
@@ -344,9 +345,11 @@ def _tag_map_world(tmp: Path, trades: list[tuple[str, str | None]]) -> dict[str,
         "as_of_date": "2026-10-26",
         "parents": [parent],
     }
-    path = tmp / "ri" / bd.INPUTS / "sleeves/nested-strategy-tag-map.json"
+    relative = f"{bd.INPUTS}/sleeves/nested-strategy-tag-map.json"
+    path = tmp / "ri" / relative
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(tag_map))
+    _, pin = build_manifest(tmp / "ri", [relative], cutoff="2026-12-18")
     generation = tmp / "ibkr/generations/g1"
     generation.mkdir(parents=True)
     (generation / "generation.json").write_text(
@@ -378,6 +381,7 @@ def _tag_map_world(tmp: Path, trades: list[tuple[str, str | None]]) -> dict[str,
     (tmp / "roots.json").write_text(json.dumps({"world": str(tmp)}))
     return {
         "release_inputs_root": str(tmp / "ri"),
+        "release_inputs_manifest_sha256": pin,
         "cycle_manifest": str(tmp / "cm.json"),
         "cycle_roots_file": str(tmp / "roots.json"),
     }
@@ -407,6 +411,18 @@ def test_kill_a_tag_map_that_an_order_after_its_date_does_not_fit(
     rows = bd.check(_tag_map_world(tmp_path, trades), cutoff)
     (row,) = [r for r in rows if r["name"].endswith("nested-strategy-tag-map.json")]
     assert row["status"] == status and said in row["detail"], row
+
+
+def test_kill_a_release_input_edited_after_its_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rcm, "_check_cutoff_coverage", COVERAGE_GUARD)
+    config = _tag_map_world(tmp_path, [("2026-12-14", "123-Booklive")])
+    path = tmp_path / "ri" / bd.INPUTS / "sleeves/nested-strategy-tag-map.json"
+    path.write_text(path.read_text() + " ")
+    rows = bd.check(config, "2026-12-18")
+    (row,) = [r for r in rows if r["name"].endswith("nested-strategy-tag-map.json")]
+    assert row["status"] == "UNREADABLE", row
 
 
 def test_every_declared_repo_file_exists_and_a_pinned_reference_resolves(
