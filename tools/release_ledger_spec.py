@@ -86,6 +86,7 @@ REGENERATED = (
     "output_root",
     "provenance",
     "providers",
+    "quantbase_retired_capture",
     "run_observation",
     "schema_version",
 )
@@ -334,6 +335,7 @@ def build(
     quantbase_rollback: Path | None = None,
     schwab_gross_exposure: Path | None = None,
     schwab_margin_interest: Path | None = None,
+    quantbase_retired_capture: Path | None = None,
 ) -> dict[str, Any]:
     """Return ``{"observation": bytes, "spec": bytes-builder inputs}``; writes nothing.
 
@@ -506,6 +508,11 @@ def build(
                 "INPUT", "quantbase rollback declaration must be a non-empty object"
             )
         spec["quantbase_rollback"] = rollback
+    if quantbase_retired_capture is not None:
+        # per cycle only: never carried from a predecessor spec
+        spec["quantbase_retired_capture"] = json.loads(
+            quantbase_retired_capture.read_bytes()
+        )
     return {"observation": observation, "spec": spec, "out": out}
 
 
@@ -581,6 +588,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     command.add_argument("--zero-financing-observations", type=Path)
     command.add_argument("--event-completeness-declaration", type=Path)
     command.add_argument("--quantbase-rollback", type=Path)
+    command.add_argument("--quantbase-retired-capture", type=Path)
     command.add_argument("--schwab-gross-exposure", type=Path)
     command.add_argument("--schwab-margin-interest", type=Path)
     command.add_argument(
@@ -608,6 +616,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             quantbase_position_closes=args.quantbase_position_closes,
             event_completeness_declaration=args.event_completeness_declaration,
             quantbase_rollback=args.quantbase_rollback,
+            quantbase_retired_capture=args.quantbase_retired_capture,
             schwab_gross_exposure=args.schwab_gross_exposure,
             schwab_margin_interest=args.schwab_margin_interest,
         )

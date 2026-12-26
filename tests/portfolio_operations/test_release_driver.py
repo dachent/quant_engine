@@ -813,6 +813,7 @@ def test_the_shipped_graph_is_self_consistent() -> None:
         "event_completeness_declaration",
         "quantbase_position_closes",
         "quantbase_rollback",
+        "quantbase_retired_capture",
         "implementation_model_book_perf",
         "prep_pins",
         "prep_pin_root_key",

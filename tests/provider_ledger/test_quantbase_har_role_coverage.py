@@ -4,6 +4,7 @@ legacy-named pair; the legacy and current-proof paths stay byte-identical."""
 from __future__ import annotations
 
 import base64
+import hashlib
 from datetime import date
 import importlib.util
 import json
@@ -495,3 +496,96 @@ def test_an_unknown_dropped_field_is_still_refused_even_when_null(
     )
     with pytest.raises(ERROR, match="CSV differs from captured response"):
         _coverage(root, catalog, manifest)
+
+
+def _retired(manifest: GenerationManifest, **changes: Any) -> dict[str, Any]:
+    return {
+        "claim": {
+            "capture_observed_at": CAPTURE,
+            "effective_end": "2026-10-27",
+            "effective_start": "2024-07-20",
+            "record_count": 2,
+            "source_artifact_ids": [CSV_ID, HAR_ID],
+        },
+        "generation_id": "a" * 64,
+        "quantbase_manifest_sha256": hashlib.sha256(
+            manifest.to_json_bytes()
+        ).hexdigest(),
+        **changes,
+    }
+
+
+def test_a_retired_recording_keeps_the_claim_the_published_ledger_proved(
+    tmp_path: Path,
+) -> None:
+    root, catalog, manifest = _fixture(tmp_path)
+    proved = _coverage(root, catalog, manifest)
+    har = root / "source-runs/legacy-20261027-test/artifacts/har" / HAR_NAME
+    har.unlink()
+    with pytest.raises(ERROR, match="must be a regular file"):
+        _coverage(root, catalog, manifest)
+    assert (
+        ledger._quantbase_flow_coverage(
+            manifest, catalog, root, {ACCOUNT}, _retired(manifest)
+        )
+        == proved
+    )
+
+
+@pytest.mark.parametrize("case", ["generation", "artifacts", "csv", "har"])
+def test_a_retired_recording_is_refused_when_anything_else_differs(
+    tmp_path: Path, case: str
+) -> None:
+    root, catalog, manifest = _fixture(tmp_path)
+    artifacts = root / "source-runs/legacy-20261027-test/artifacts"
+    retired = _retired(manifest)
+    if case == "generation":
+        retired["quantbase_manifest_sha256"] = "b" * 64
+    elif case == "artifacts":
+        retired["claim"]["source_artifact_ids"] = [CSV_ID]
+    else:
+        name = "csv/account_activity.csv" if case == "csv" else f"har/{HAR_NAME}"
+        (artifacts / name).write_bytes(b"changed")
+    with pytest.raises(ERROR, match="differs"):
+        ledger._quantbase_flow_coverage(manifest, catalog, root, {ACCOUNT}, retired)
+
+
+@pytest.mark.parametrize("case", ["ok", "id", "keys", "claim"])
+def test_the_retired_capture_declaration_is_bound_to_a_published_ledger(
+    tmp_path: Path, case: str
+) -> None:
+    root, _catalog, quantbase = _fixture(tmp_path / "quantbase")
+    published = GenerationManifest.build(
+        as_of_date=quantbase.as_of_date,
+        adapter=quantbase.adapter,
+        coverage=quantbase.coverage,
+        artifacts=(
+            SourceArtifact(
+                artifact_id="providers/quantbase/generation.json",
+                sha256="c" * 64,
+                size_bytes=1,
+                as_of_date=quantbase.as_of_date,
+                schema_name="generation-manifest",
+                schema_version="1",
+            ),
+        ),
+        verification=VerificationStatus.VERIFIED,
+    )
+    (tmp_path / "generation.json").write_bytes(published.to_json_bytes())
+    value = {
+        "flow_coverage": _retired(quantbase)["claim"],
+        "generation_id": published.generation_id,
+        "generation_root": str(tmp_path),
+    }
+    if case == "ok":
+        read = ledger._quantbase_retired_capture(value)
+        assert read["quantbase_manifest_sha256"] == "c" * 64
+        return
+    if case == "id":
+        value["generation_id"] = "d" * 64
+    elif case == "keys":
+        value["extra"] = 1
+    else:
+        value["flow_coverage"] = {}
+    with pytest.raises(ERROR, match="another generation|keys differ"):
+        ledger._quantbase_retired_capture(value)

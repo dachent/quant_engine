@@ -191,6 +191,17 @@ stopped simulations are held to the day they ended.
 - **Get:** nothing new; `tools/portfolio_model_vs_actual_derive.py` builds it from the captures above.
 - **QC:** the panel's own reader accepts the file.
 
+## Before deleting a cycle's files
+
+- **Raw recordings are build inputs.** The Quantbase ledger proof reads the raw recording every time the cycle
+  is rebuilt. It holds login data, so it may not go in a synced folder or a commit: keep it in a local folder
+  that is not synced. A deleted recording cannot be downloaded again: the site shows a later day.
+- **Restore first, delete second.** Restore the archive into an empty folder and run the build through
+  `ledger-spec` from there. Delete nothing until that passes.
+- **If a recording is already gone:** set `quantbase_retired_capture` in the run config to a file with
+  `generation_root` and `generation_id` of the published ledger that read it, and its `flow_coverage`. The
+  rebuild passes only if it comes out as that exact ledger. It cannot be used for new data.
+
 ## When a source changes
 
 Add the item to the contract and its check to `item_numbers.py` in the same change. A source without a

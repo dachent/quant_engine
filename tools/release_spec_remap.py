@@ -76,6 +76,7 @@ REGENERATED_KEYS = (
     "output_root",
     "provenance",
     "providers",
+    "quantbase_retired_capture",
     "run_observation",
     "schema_version",
 )

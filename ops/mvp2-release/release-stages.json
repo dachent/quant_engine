@@ -429,6 +429,13 @@
             "--quantbase-rollback",
             "{quantbase_rollback}"
           ]
+        },
+        {
+          "if": "quantbase_retired_capture",
+          "args": [
+            "--quantbase-retired-capture",
+            "{quantbase_retired_capture}"
+          ]
         }
       ],
       "checks": [
