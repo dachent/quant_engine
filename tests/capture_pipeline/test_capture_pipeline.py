@@ -999,7 +999,10 @@ def test_cli_real_contract_exit_code_and_table(tmp_path, capsys, monkeypatch):
         assert token in out
     monkeypatch.setattr(cr, "cdp_window_state", lambda _s: cp.WINDOW_OK)
     monkeypatch.setattr(cr, "cmdkey_ok", lambda _n: True)
-    assert cr.main(argv) == 4  # nothing for the owner; sources are ready to capture
+    assert cr.main(argv) == 3  # every login is live, but only the owner can export QSI
+    assert (
+        "CANNOT PROCEED: qsi_subscription_archive is missing" in capsys.readouterr().out
+    )
     pins = tmp_path / "bad.json"
     pins.write_text('{"schema_version": 1, "pins": {}}')
     with pytest.raises(SystemExit, match="PIN_SCHEMA"):
@@ -1025,6 +1028,8 @@ MISSED_ON_2026_12_18 = {
 @pytest.fixture
 def real_sources(monkeypatch):
     monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 12, 14))
+    # the stub files hold a date only; test_item_numbers.py covers the numbers
+    monkeypatch.setattr(cp, "_numbers_problem", lambda *_a: None)
     return cp.load_sources(CONTRACT, repo_root=ROOT)
 
 
@@ -1132,7 +1137,8 @@ def test_yahoo_items_are_exactly_the_groups_the_capture_tool_fetches(real_source
     ]
 
 
-def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys):
+def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(cr.item_gaps.__globals__, "_numbers_problem", lambda *_a: None)
     run = tmp_path / "composer_balance" / "run1"
     run.mkdir(parents=True)
     for name, day in (("portfolio.txt", 10), ("documents_2026.txt", 20)):
@@ -1140,12 +1146,13 @@ def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys):
         stamp = date(2026, 12, day).toordinal() - date(1970, 1, 1).toordinal()
         os.utime(run / name, (stamp * 86400 + 43200,) * 2)
     argv = ["--record", str(run), "--source", "composer_balance"]
+    argv += ["--cutoff", CUT18]
     assert cr.main(argv) == 0
     assert json.loads((run / cp.MANIFEST_NAME).read_text())["captured_on"] == (
         "2026-12-10"
     )
     assert cr.main(argv) == 2 and "CREATE_ONLY_EXISTS" in capsys.readouterr().out
-    assert cr.main([*argv[:3], "p123_model_live"]) == 2
+    assert cr.main([*argv[:3], "p123_model_live", *argv[4:]]) == 2
 
 
 def test_exit_code_classes():

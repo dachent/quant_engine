@@ -32,6 +32,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import time
 from typing import Any, TypeVar
 from urllib.parse import urlsplit
@@ -1262,6 +1263,17 @@ def _qsi_archive_end(path: Path) -> date:
     return portfolio_strategy_history.qsi_archive_end(path)
 
 
+def _numbers_problem(source_id: str, item: Item, path: Path, root: Path) -> str | None:
+    """The per-provider numbers check (``capture_stages/item_numbers.py``); imported late, it imports this module."""
+    stages = str(Path(__file__).resolve().parent / "capture_stages")
+    if stages not in sys.path:  # its modules import each other by bare name
+        sys.path.append(stages)
+    import item_numbers  # type: ignore[import-not-found]
+
+    problem: str | None = item_numbers.problem(source_id, item, path, root)
+    return problem
+
+
 def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
     """The newest date a captured file holds: in the named CSV column, JSON key or XML attribute, in the text lines that
     contain ``column``, or anywhere when no field is named. A date after the capture day is an axis end or a schedule,
@@ -1319,7 +1331,8 @@ def item_gaps(
     source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
 ) -> list[tuple[Item, str, str]]:
     """The items of ``source`` the evidence does not hold up to the cutoff, as (item, reason, newest end found). Reasons:
-    ``ITEM_MISSING``, ``ITEM_TAMPERED`` (bytes differ from the manifest), ``ITEM_NO_DATE``, ``ITEM_STALE``."""
+    ``ITEM_MISSING``, ``ITEM_TAMPERED`` (bytes differ from the manifest), ``ITEM_NO_DATE``, ``ITEM_STALE``,
+    ``ITEM_NUMBERS_<code>`` (new enough, but its numbers do not close: download it again)."""
     cut = _iso(cutoff, "BAD_CUTOFF")
     runs = (
         _capture_runs(source.source_id, pins=pins, evidence_root=evidence_root)
@@ -1346,6 +1359,11 @@ def item_gaps(
                 if end is None:
                     reason = "ITEM_NO_DATE" if best is None else reason
                 elif best is None or end > best:
+                    if end >= need and (
+                        bad := _numbers_problem(source.source_id, item, path, root)
+                    ):
+                        reason = f"ITEM_NUMBERS_{bad}"
+                        continue
                     reason, best = "ITEM_STALE", end
         if best is None or best < need:
             gaps.append((item, reason, best.isoformat() if best else ""))

@@ -6,6 +6,7 @@ asserts that the row for it is FAIL and every other row is still PASS.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
 import hashlib
 import json
@@ -126,12 +127,15 @@ def _roles(tmp: Path, end: str, as_of: str = "2026-08-02") -> Path:
 
 
 @pytest.fixture(scope="session")
-def captures(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def captures(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Read-only: every item of the real contract, captured on AS_OF. A test that breaks one copies it first."""
 
     sources = cp.load_sources(pf.CAPTURE_CONTRACT, repo_root=REPO_ROOT)
     root = tmp_path_factory.mktemp("captures")
-    return write_captures(cp, root, sources, AS_OF.isoformat())
+    with pytest.MonkeyPatch.context() as mp:
+        # the stub files hold a date only; test_item_numbers.py covers the numbers
+        mp.setattr(cp, "_numbers_problem", lambda *_a: None)
+        yield write_captures(cp, root, sources, AS_OF.isoformat())
 
 
 def _admissions(tmp: Path) -> list[dict[str, Any]]:
