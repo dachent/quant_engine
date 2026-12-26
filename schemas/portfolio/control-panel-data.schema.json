@@ -3444,6 +3444,7 @@
         "window_end": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
         "window_days": {"type": "integer", "minimum": 0},
         "flow_count": {"type": "integer", "minimum": 0},
+        "unallocated_systematic_usd": {"$ref": "#/$defs/decimal"},
         "terminal_value_usd": {"$ref": "#/$defs/decimal"},
         "governed_perimeter_value_usd": {"$ref": "#/$defs/decimal"},
         "current_of_open_epochs_usd": {"$ref": "#/$defs/decimal"},
