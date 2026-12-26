@@ -573,7 +573,7 @@ def _validate_receipt_ids(
 
 def _selected_date(snapshot: InputSnapshot) -> date:
     try:
-        parsed = strict_json_loads(snapshot.contents, label="selected source")
+        parsed = strict_json_shared(snapshot.contents, label="selected source")
     except ValueError:
         _fail()
     if not isinstance(parsed, dict) or not isinstance(parsed.get("as_of_date"), str):

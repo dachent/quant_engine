@@ -583,3 +583,45 @@ def test_two_statements_of_one_account_must_print_the_same_account_number(
     directory, sums, mapping = _world(tmp_path, texts)
     with pytest.raises(zf.ZeroFinancingError, match="different account numbers"):
         _build(directory, sums, mapping, texts)
+
+
+def test_one_process_reads_the_same_pinned_bytes_once(tmp_path: Path) -> None:
+    calls: list[Path] = []
+
+    def reader(path: Path) -> str:
+        calls.append(path)
+        return path.read_text()
+
+    first, copy, other = (tmp_path / name for name in ("a.pdf", "b.pdf", "c.pdf"))
+    first.write_text("same")
+    copy.write_text("same")
+    other.write_text("other")
+    sums = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (first, other)}
+    sums["missing.pdf"] = "0" * 64
+    zf._extract_ahead(tmp_path, sums, [reader])
+    assert sorted(p.name for p in calls) == ["a.pdf", "c.pdf"]
+    assert zf._extract_once(reader, copy, sums["a.pdf"]) == "same"
+    assert len(calls) == 2
+
+    # changed bytes no longer match the pin, so they are never read ahead
+    other.write_text("tampered")
+    calls.clear()
+    zf._extract_ahead(tmp_path, {"c.pdf": "1" * 64}, [reader])
+    assert calls == []
+
+
+def test_a_failed_read_is_never_remembered(tmp_path: Path) -> None:
+    answers = iter([zf.ZeroFinancingError("no text"), "text"])
+
+    def reader(path: Path) -> str:
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"x")
+    digest = hashlib.sha256(b"x").hexdigest()
+    with pytest.raises(zf.ZeroFinancingError):
+        zf._extract_once(reader, pdf, digest)
+    assert zf._extract_once(reader, pdf, digest) == "text"

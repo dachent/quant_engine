@@ -2315,14 +2315,102 @@ def validate_financial_outcomes_with_deferred_ledger(
     return proof, finalize
 
 
+class _SideBySide:
+    """Independent verification steps, each in its own process.
+
+    ``start`` begins a step where the serial path would run it, once everything it depends
+    on has been verified; the caller keeps going and takes the result later. Every started
+    step is always finished, and when more than one thing fails the step that comes first in
+    the serial order is the one reported. With one worker (``QE_REPLAY_WORKERS=1``) or a
+    synthetic fixture each step simply runs in this process when it is started.
+    """
+
+    def __init__(self, *, parallel: bool) -> None:
+        self._pool = (
+            ProcessPoolExecutor(
+                max_workers=_SIDE_STEPS, mp_context=multiprocessing.get_context("spawn")
+            )
+            if parallel and _replay_worker_count(_SIDE_STEPS) > 1
+            else None
+        )
+        self._waiting: dict[int, Callable[[], Any]] = {}
+        self._started = 0
+        self._failed: int | None = None
+
+    def start(
+        self, step: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Callable[[], Any]:
+        if self._pool is None:
+            value = step(*args, **kwargs)
+            return lambda: value
+        order = self._started
+        self._started += 1
+        self._waiting[order] = self._pool.submit(step, *args, **kwargs).result
+
+        def finish() -> Any:
+            result = self._waiting.pop(order)
+            try:
+                return result()
+            except Exception:
+                self._failed = order
+                raise
+
+        return finish
+
+    def __enter__(self) -> _SideBySide:
+        return self
+
+    def __exit__(self, kind: type[BaseException] | None, *_exc: object) -> None:
+        try:
+            if kind is None or issubclass(kind, Exception):
+                for order, result in sorted(self._waiting.items()):
+                    if self._failed is None or order < self._failed:
+                        result()
+        finally:
+            if self._pool is not None:
+                self._pool.shutdown(wait=True, cancel_futures=True)
+
+
+#: The two decomposition plans; then the HWM source replay and the capital replay.
+_SIDE_STEPS = 2
+
+
+def _capital_step(
+    capital: dict[str, Any],
+    input_path: Path,
+    contract_path: Path,
+    allow_synthetic: bool,
+) -> dict[str, Any]:
+    from portfolio_invested_capital import verify_governed_capital_result
+
+    capital = verify_governed_capital_result(capital, input_path, contract_path)
+    if capital.get("status") != "AVAILABLE" or (
+        not allow_synthetic and capital.get("authority_profile") != "ACCEPTED_GOVERNED"
+    ):
+        raise FinancialOutcomeError("capital result is unavailable or synthetic")
+    return capital
+
+
 def _validate_financial_outcomes(
     spec: Any,
     allow_synthetic: bool,
     work_counters: dict[str, int],
     calls: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    with _SideBySide(parallel=not allow_synthetic) as side:
+        return _validate_financial_outcomes_with(
+            spec, allow_synthetic, work_counters, calls, side
+        )
+
+
+def _validate_financial_outcomes_with(
+    spec: Any,
+    allow_synthetic: bool,
+    work_counters: dict[str, int],
+    calls: list[dict[str, Any]],
+    side: _SideBySide,
+) -> dict[str, Any]:
     from portfolio_financial_mvp_contract import load_contract
-    from portfolio_invested_capital import verify_governed_capital_result
     from quant_engine.portfolio_ledger.hwm_governed_execution import (
         verify_governed_hwm_result,
     )
@@ -2333,12 +2421,17 @@ def _validate_financial_outcomes(
     )
 
     contract_path, raw_contract = _gate(spec, "financial-mvp-contract-authority")
-    plans = {
-        mode: _bound_decomposition_plan(
-            spec, raw_contract, mode, allow_synthetic=allow_synthetic
+    pending_plans = {
+        mode: side.start(
+            _bound_decomposition_plan,
+            spec,
+            raw_contract,
+            mode,
+            allow_synthetic=allow_synthetic,
         )
         for mode in ("LIVE_ONLY", "LIVE_PLUS_BACKTEST")
     }
+    plans = {mode: finish() for mode, finish in pending_plans.items()}
     registry_path = (
         plans["LIVE_ONLY"]
         / "inputs/governance/current-strategy-decomposition-plan.json"
@@ -2377,7 +2470,8 @@ def _validate_financial_outcomes(
             Path(binding["path"]), binding["sha256"], binding["size_bytes"]
         )
     selected_sources = selected_hwm_source_paths(spec)
-    verify_selected_hwm_generation(
+    side.start(  # no value is needed; closing ``side`` waits for it and raises its failure
+        verify_selected_hwm_generation,
         selected_sources,
         contract_path=contract_path,
         bindings={key: Path(value["path"]) for key, value in bindings.items()},
@@ -2430,13 +2524,13 @@ def _validate_financial_outcomes(
     verify_selected_capital_sleeve_facts(
         capital_input_node.path, selected_sleeve_facts_paths(spec)
     )
-    capital = verify_governed_capital_result(
-        capital, capital_input_node.path, contract_path
+    finish_capital = side.start(
+        _capital_step,
+        capital,
+        capital_input_node.path,
+        contract_path,
+        allow_synthetic,
     )
-    if capital.get("status") != "AVAILABLE" or (
-        not allow_synthetic and capital.get("authority_profile") != "ACCEPTED_GOVERNED"
-    ):
-        raise FinancialOutcomeError("capital result is unavailable or synthetic")
     replays: dict[tuple[str, Path], dict[str, Any]] = {}
     replay_records: dict[tuple[str, Path], dict[str, Any]] = {}
     plan_bindings = {}
@@ -2565,6 +2659,7 @@ def _validate_financial_outcomes(
                 "complete_through": value.get("complete_through"),
             }
     epochs = _verify_epochs(spec, contract)
+    capital = finish_capital()
     consumers = _verify_consumers(
         spec,
         contract_path,
