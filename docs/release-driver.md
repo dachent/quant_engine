@@ -441,7 +441,8 @@ requires it) runs `tools/release_post_commit.py verify`. It replaces the hand-ru
    `identity.publication_state` may vanish, they may not remain). The receipt records both
    findings digests;
 4. `data_recovery_rehearsal.py` and `verify_release_restore.py` exit 0 against the same real spec,
-   each into a fresh root under `post-commit/`.
+   each into a fresh root under `post-commit/` (`rh`, `cr`). The names are short so the longest generation path stays under
+   the Windows limit; `pack-evidence` leaves the restored copies out and keeps the receipts.
 
 The repository must be clean at `code_commit` before and after. The post-commit pointer snapshot
 (`post-commit-pointers.json`) and a create-only receipt `post-commit-verify.json`
