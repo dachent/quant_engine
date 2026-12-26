@@ -106,7 +106,8 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 
 - **Get:** the Portfolio page and the documents list. On or after the cutoff.
 - **How:** `record_composer` in `tools/capture_stages/recorders.py`.
-- **QC:** account total = available cash + each strategy's value.
+- **QC:** account total = available cash + each strategy's value; the chart's last day is the cutoff. The builder
+  takes the value at the cutoff from this page, not from the last monthly statement.
 
 ## IBKR
 

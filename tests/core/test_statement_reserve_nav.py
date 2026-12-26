@@ -152,5 +152,7 @@ def test_an_owner_excluded_account_yields_only_its_latest_point_on_or_before_the
 
 def test_a_reserve_value_older_than_the_cutoff_is_refused() -> None:
     """Kill test: the 12/18 release carried the 9/30 statement as the reserve value."""
-    with pytest.raises(srn.StatementReserveError, match="ends 2026-11-06, before"):
+    with pytest.raises(
+        srn.StatementReserveError, match="value ends 2026-11-06, before"
+    ):
         srn.statement_reserve_facts(_catalog(), date(2026, 12, 18))

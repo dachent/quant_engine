@@ -5882,9 +5882,9 @@ def test_statement_reserve_pin_carrying_a_role_is_read(tmp_path: Path) -> None:
         "nav_observations": [
             {
                 "account_id": account,
-                "as_of_date": "2026-08-31",
+                "as_of_date": "2026-09-17",
                 "nav": {"currency": "USD", "status": "AVAILABLE", "value": "20"},
-                "record_id": "composer:2026-08-31",
+                "record_id": "composer:2026-09-17",
             }
         ],
     }
@@ -6868,7 +6868,7 @@ def test_statement_excluded_point_binds_to_the_retained_member_and_counts_once(
     account, so the retained-excluded value is that point exactly once (no extra statement
     addend) and the independent recompute agrees; bound elsewhere it is refused."""
 
-    pin = _statement_pin(tmp_path, "d", "COMPOSER", "EXCLUDED_IMMATERIAL")
+    pin = _statement_pin(tmp_path, "d", "COMPOSER", "EXCLUDED_IMMATERIAL", "2026-09-17")
     facts = baseline._statement_reserve_facts([pin], date(2026, 9, 17))
     assert facts["excluded"] == []
     census = [{"account_id": "acct-z1", "provider": "COMPOSER", "role": "INVESTMENT"}]

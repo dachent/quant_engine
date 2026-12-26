@@ -74,6 +74,10 @@ def statement_reserve_facts(
     if not points:
         return empty
     provider = str(account.get("provider", "")).upper().replace("_", " ")
+    if points[-1][0] != cutoff:
+        raise StatementReserveError(
+            f"{provider} value ends {points[-1][0]}, before the cutoff {cutoff}"
+        )
     if role == "EXCLUDED_IMMATERIAL":
         # Its latest point on or before the cutoff only.  The baseline binds it to the census
         # account, a member of a retained-excluded strategy, so it is counted once, there.
@@ -87,10 +91,6 @@ def statement_reserve_facts(
         }
     if role != "RESERVE":
         raise StatementReserveError("statement reserve role is unknown")
-    if points[-1][0] != cutoff:
-        raise StatementReserveError(
-            f"{provider} reserve value ends {points[-1][0]}, before the cutoff {cutoff}"
-        )
     admissions: list[dict[str, Any]] = []
     for index, (day, _row) in enumerate(points):
         end = (

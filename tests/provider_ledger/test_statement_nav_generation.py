@@ -449,3 +449,49 @@ def test_a_statement_without_its_brokerage_part_is_refused() -> None:
         gen.parse_john_hancock(text.replace("Brokerage Account", "Other"))
     with pytest.raises(gen.StatementGenerationError, match="does not tie"):
         gen.parse_john_hancock(text.replace("90.00%", "80.00%"))
+
+
+COMPOSER_PAGE = """Individual
+$100.00
+Jan 1, 2026
+\u2192
+Apr 10, 2026
+Available Cash
+$5.00
+One Strategy
++1.00%
+($1.00)
+$90.00
+$95.00
+"""
+
+
+@pytest.mark.parametrize(
+    ("page", "match"),
+    [(COMPOSER_PAGE, ""), (COMPOSER_PAGE.replace("$95.00", "$85.00"), "differ")],
+)
+def test_the_composer_page_gives_the_cutoff_value(
+    tmp_path: Path, page: str, match: str
+) -> None:
+    """Kill test: the 12/18 release carried Composer's 10/31 statement."""
+    spec_path = _composer(tmp_path)
+    spec = json.loads(spec_path.read_text())
+    spec["sources"].append(
+        {
+            "artifact_id": "composer/portfolio.txt",
+            "as_of_date": "2026-04-10",
+            "role": "BALANCE_PAGE_TEXT",
+            "root_id": "statements",
+            "statement_id": "composer-balance",
+            **_write(tmp_path / "statements", "portfolio.txt", page),
+        }
+    )
+    spec_path.write_text(json.dumps(spec))
+    if match:
+        with pytest.raises(gen.StatementGenerationError, match=match):
+            gen.build_generation(spec_path)
+        return
+    catalog, _, _ = gen.build_generation(spec_path)
+    last = gen.latest_on_or_before(catalog, ACCOUNT, date(2026, 4, 10))
+    assert last is not None
+    assert (last["as_of_date"], last["nav"]["value"]) == ("2026-04-10", "100.00")

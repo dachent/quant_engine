@@ -7,7 +7,7 @@ own arithmetic, proves that the statements tile the declared coverage, and emits
 ``nav_observations`` point per statement (``as_of_date`` = period end) together with the
 ``statement_windows`` that declare which dates each point speaks for. Nothing is interpolated.
 John Hancock's balance includes a brokerage account that Schwab reports itself, so its points
-leave that part out, and its balance page (``BALANCE_PAGE_TEXT``) gives the point at the cutoff.
+leave that part out. The balance page of either (``BALANCE_PAGE_TEXT``) gives the cutoff point.
 
 python tools/statement_nav_generation.py build SPEC
 python tools/statement_nav_generation.py stage SPEC OUTPUT_ROOT   # never writes CURRENT.json
@@ -171,6 +171,26 @@ def parse_john_hancock_balance(text: str) -> dict[str, Any]:
         "as_of": datetime.strptime(day.group(1), "%m/%d/%Y").date(),
         "balance": balance,
         "brokerage": brokerage[0],
+    }
+
+
+def parse_composer_balance(text: str) -> dict[str, Any]:
+    """The Portfolio page: the chart's last day and the account total (cash plus strategies)."""
+
+    day = re.search(r"\u2192\s+([A-Z][a-z]{2} \d{1,2}, \d{4})", text)
+    total = re.search(r"Individual\s+\$([\d,]+\.\d\d)", text)
+    cash = re.search(r"Available Cash\s+\$([\d,]+\.\d\d)", text)
+    parts = re.findall(r"\(-?\$[\d,.]+\)\s+\$[\d,]+\.\d\d\s+\$([\d,]+\.\d\d)", text)
+    if day is None or total is None or cash is None or not parts:
+        raise StatementGenerationError("Composer balance page not recognised")
+    balance = _money(total.group(1))
+    gap = _money(cash.group(1)) + sum(map(_money, parts), _ZERO) - balance
+    if abs(gap) > Decimal("0.005") * (len(parts) + 2):  # the page rounds each part
+        raise StatementGenerationError("Composer cash plus strategies differ")
+    return {
+        "as_of": datetime.strptime(day.group(1), "%b %d, %Y").date(),
+        "balance": balance,
+        "brokerage": _ZERO,
     }
 
 
@@ -506,11 +526,13 @@ def build_generation(
         }
         for item in windows
     ]
-    if pages and provider != "john_hancock":
-        raise StatementGenerationError("only John Hancock has a balance page")
+    parse_page, prefix = {
+        "john_hancock": (parse_john_hancock_balance, "jh"),
+        "composer": (parse_composer_balance, "composer"),
+    }[provider]
     for text, artifact in pages:
-        page = parse_john_hancock_balance(text)
-        if identity not in text:
+        page = parse_page(text)
+        if provider == "john_hancock" and identity not in text:
             raise StatementGenerationError("balance page is not the declared plan")
         day = page["as_of"].isoformat()
         if page["as_of"] != artifact.as_of_date or day <= coverage_end.isoformat():
@@ -527,8 +549,8 @@ def build_generation(
                 "origin": "BALANCE_PAGE",
                 "record_id": f"{provider}:{day}",
                 "source_artifact_id": artifact.artifact_id,
-                "source_record_id": f"jh-balance-{day}",
-                "statement_id": f"jh-balance-{day}",
+                "source_record_id": f"{prefix}-balance-{day}",
+                "statement_id": f"{prefix}-balance-{day}",
                 "value_basis": "ACCOUNT_VALUE",
             }
         )
