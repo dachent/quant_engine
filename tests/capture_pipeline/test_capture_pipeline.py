@@ -1027,7 +1027,7 @@ MISSED_ON_2026_12_18 = {
 
 @pytest.fixture
 def real_sources(monkeypatch):
-    monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 12, 14))
+    monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 12, 18))
     # the stub files hold a date only; test_item_numbers.py covers the numbers
     monkeypatch.setattr(cp, "_numbers_problem", lambda *_a: None)
     return cp.load_sources(CONTRACT, repo_root=ROOT)
@@ -1078,10 +1078,10 @@ def test_an_item_that_stops_before_the_cutoff_is_stale_and_edited_bytes_do_not_c
     assert gaps == {"tt_hot_sauce_returns": "ITEM_TAMPERED"}
 
 
-def test_an_old_subscription_archive_is_stale(tmp_path, real_sources, monkeypatch):
+def test_an_archive_that_ends_a_day_early_is_stale(tmp_path, real_sources, monkeypatch):
     tt = {"tt_qsi_series": real_sources["tt_qsi_series"]}
     write_captures(cp, tmp_path, tt, CUT18)
-    monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 11, 9))
+    monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 12, 17))
     gaps = [r["item"] for r in table(tt, tmp_path) if r["item"] != "*"]
     assert gaps == ["qsi_subscription_archive"]
 
@@ -1141,7 +1141,7 @@ def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys, monkeypatch):
     monkeypatch.setitem(cr.item_gaps.__globals__, "_numbers_problem", lambda *_a: None)
     run = tmp_path / "composer_balance" / "run1"
     run.mkdir(parents=True)
-    for name, day in (("portfolio.txt", 10), ("documents_2026.txt", 20)):
+    for name, day in (("portfolio.txt", 18), ("documents_2026.txt", 20)):
         (run / name).write_text("x")
         stamp = date(2026, 12, day).toordinal() - date(1970, 1, 1).toordinal()
         os.utime(run / name, (stamp * 86400 + 43200,) * 2)
@@ -1149,7 +1149,7 @@ def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys, monkeypatch):
     argv += ["--cutoff", CUT18]
     assert cr.main(argv) == 0
     assert json.loads((run / cp.MANIFEST_NAME).read_text())["captured_on"] == (
-        "2026-12-10"
+        "2026-12-18"
     )
     assert cr.main(argv) == 2 and "CREATE_ONLY_EXISTS" in capsys.readouterr().out
     assert cr.main([*argv[:3], "p123_model_live", *argv[4:]]) == 2

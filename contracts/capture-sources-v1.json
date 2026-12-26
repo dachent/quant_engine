@@ -31,6 +31,7 @@
  },
  "item_end_rules": {
   "LAST_DATE": "the newest date in the file (in the named column, key or line; anywhere when no field is named) reaches the cutoff, less max_lag_days",
+  "ON_CUTOFF": "the page shows one day only: that day, in the named field, is the cutoff itself",
   "CAPTURED": "the file carries no usable end date: the capture day reaches the cutoff, less max_lag_days",
   "ENDED": "the item legitimately ends early: its end reaches ends_on, for the stated reason"
  },
@@ -140,7 +141,8 @@
     }
    },
    "items": [
-    {"id": "john_hancock_statement", "kind": "nav", "file": "stmt-*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "LAST_DATE", "field": "STATEMENT PERIOD", "max_lag_days": 100, "reason": "quarterly statement; it ends at the last completed quarter"}}
+    {"id": "john_hancock_balance", "kind": "nav", "file": "account_overview.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "ON_CUTOFF", "field": "Account Overview as of"}},
+    {"id": "john_hancock_statement", "kind": "nav", "file": "stmt-*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "LAST_DATE", "field": "STATEMENT PERIOD", "max_lag_days": 100, "reason": "history only: the last completed quarter; the value at the cutoff is john_hancock_balance"}}
    ]
   },
   {
@@ -174,8 +176,8 @@
     }
    },
    "items": [
-    {"id": "composer_portfolio", "kind": "nav", "file": "portfolio.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED", "max_lag_days": 35, "reason": "immaterial account, checked monthly"}},
-    {"id": "composer_documents", "kind": "nav", "file": "documents_*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED", "max_lag_days": 35, "reason": "immaterial account, checked monthly"}}
+    {"id": "composer_portfolio", "kind": "nav", "file": "portfolio.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED"}},
+    {"id": "composer_documents", "kind": "nav", "file": "documents_*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED"}}
    ]
   },
   {
@@ -380,7 +382,7 @@
     {"id": "tt_hot_sauce_returns", "kind": "returns", "file": "tt-hot-sauce__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
     {"id": "tt_hot_sauce_trades", "kind": "trades", "file": "tt-hot-sauce__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
     {"id": "tt_hot_sauce_holdings", "kind": "holdings", "file": "tt-hot-sauce__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
-    {"id": "qsi_subscription_archive", "kind": "returns", "file": "*.zip", "tool": null, "end": {"rule": "LAST_DATE", "max_lag_days": 6, "reason": "weekly file, newest week less than seven days before the cutoff; download the newest subscription archive by hand and record it"}}
+    {"id": "qsi_subscription_archive", "kind": "returns", "file": "*.zip", "tool": null, "end": {"rule": "LAST_DATE", "reason": "its newest week must reach the cutoff; download the newest subscription archive by hand and record it"}}
    ]
   },
   {

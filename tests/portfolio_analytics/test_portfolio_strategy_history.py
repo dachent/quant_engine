@@ -1420,7 +1420,7 @@ def _refresh_for_sidecar(root: Path) -> tuple[dict[str, object], Path, dict[str,
     return refreshed, Path(str(refreshed["destination"])), inputs
 
 
-def test_qsi_refresh_refuses_an_archive_that_ends_a_week_before_the_cutoff(
+def test_qsi_refresh_refuses_an_archive_that_ends_before_the_cutoff(
     tmp_path: Path,
 ) -> None:
     _, bundle_root, inputs = _refresh_for_sidecar(tmp_path)

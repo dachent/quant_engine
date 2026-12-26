@@ -5,8 +5,9 @@ Both providers publish a statement, not a daily series: John Hancock one per cal
 market value). The adapter reads the extracted statement text, closes each statement against its
 own arithmetic, proves that the statements tile the declared coverage, and emits one
 ``nav_observations`` point per statement (``as_of_date`` = period end) together with the
-``statement_windows`` that declare which dates each point speaks for. Nothing is interpolated. A
-live-page balance or any date outside a statement is not admitted here.
+``statement_windows`` that declare which dates each point speaks for. Nothing is interpolated.
+John Hancock's balance includes a brokerage account that Schwab reports itself, so its points
+leave that part out, and its balance page (``BALANCE_PAGE_TEXT``) gives the point at the cutoff.
 
 python tools/statement_nav_generation.py build SPEC
 python tools/statement_nav_generation.py stage SPEC OUTPUT_ROOT   # never writes CURRENT.json
@@ -40,7 +41,7 @@ from quant_engine.core import canonical_json_bytes
 SPEC_SCHEMA_VERSION = 1
 CATALOG_SCHEMA_VERSION = 1
 EXTERNAL_KEY = "external_account_id"
-ADAPTER_VERSION = "0.1.0"
+ADAPTER_VERSION = "0.2.0"
 PROVIDERS = {
     "john_hancock": {
         "adapter": "quant-engine-johnhancock",
@@ -136,13 +137,40 @@ def parse_john_hancock(text: str) -> dict[str, Any]:
         if value == closing_value:
             break
         items.append(value)
+    share = re.search(r"Brokerage Account\s+\$([\d,]+\.\d\d)\s+([\d.]+)%", text)
+    if share is None:
+        raise StatementGenerationError("John Hancock brokerage part is not shown")
+    brokerage = _money(share.group(1))
+    if abs(brokerage * 100 / closing_value - Decimal(share.group(2))) > Decimal("0.01"):
+        raise StatementGenerationError("John Hancock brokerage part does not tie")
     return {
+        "brokerage": brokerage,
         "period_start": start,
         "period_end": end,
         "opening": opening_value,
         "closing": closing_value,
         "items": items,
         "closure_residual": opening_value + sum(items, _ZERO) - closing_value,
+    }
+
+
+def parse_john_hancock_balance(text: str) -> dict[str, Any]:
+    """The Account Overview page: its date, total balance and the brokerage part."""
+
+    day = re.search(r"Account Overview as of (\d\d/\d\d/\d{4})", text)
+    total = re.search(r"\$([\d,]+\.\d\d)\s+Total Account Balance", text)
+    table = text.partition("Investment Option")[2].partition("Total")[0]
+    rows = re.findall(r"^(.+?)\s+\$([\d,]+\.\d\d)", table, re.MULTILINE)
+    brokerage = [_money(v) for name, v in rows if name.strip() == "Brokerage Account"]
+    if day is None or total is None or len(brokerage) != 1:
+        raise StatementGenerationError("John Hancock balance page not recognised")
+    balance = _money(total.group(1))
+    if sum((_money(v) for _, v in rows), _ZERO) != balance:
+        raise StatementGenerationError("John Hancock investments differ from balance")
+    return {
+        "as_of": datetime.strptime(day.group(1), "%m/%d/%Y").date(),
+        "balance": balance,
+        "brokerage": brokerage[0],
     }
 
 
@@ -281,9 +309,13 @@ def _read_source(
     source_as_of = _date(record["as_of_date"], "source.as_of_date")
     if source_as_of > generation_as_of:
         raise StatementGenerationError("source is newer than generation")
-    if record["role"] not in {"STATEMENT_TEXT", "STATEMENT_PDF"}:
+    schema = {
+        "STATEMENT_TEXT": "statement-text",
+        "STATEMENT_PDF": "statement-pdf",
+        "BALANCE_PAGE_TEXT": "balance-page-text",
+    }.get(str(record["role"]))
+    if schema is None:
         raise StatementGenerationError("source role is unsupported")
-    schema = "statement-text" if record["role"] == "STATEMENT_TEXT" else "statement-pdf"
     return (
         SourceArtifact(
             artifact_id=artifact_id,
@@ -341,6 +373,7 @@ def build_generation(
     artifacts: list[SourceArtifact] = []
     texts: dict[str, tuple[str, SourceArtifact]] = {}
     pdfs: dict[str, SourceArtifact] = {}
+    pages: list[tuple[str, SourceArtifact]] = []
     seen: set[str] = set()
     for record in spec["sources"]:
         artifact, content = _read_source(record, roots, generation_as_of)
@@ -351,7 +384,9 @@ def build_generation(
         statement_id = _text(record["statement_id"], "statement_id")
         if _PORTABLE_ID.fullmatch(statement_id) is None:
             raise StatementGenerationError("statement id is not portable")
-        if record["role"] == "STATEMENT_PDF":
+        if record["role"] == "BALANCE_PAGE_TEXT":
+            pages.append((content.decode("utf-8", errors="replace"), artifact))
+        elif record["role"] == "STATEMENT_PDF":
             if statement_id in pdfs:
                 raise StatementGenerationError("two PDFs for one statement")
             pdfs[statement_id] = artifact
@@ -374,6 +409,7 @@ def build_generation(
                 )
             opening, closing = parsed["opening"], parsed["closing"]
             detail: dict[str, object] = {
+                "brokerage_reported_by_custodian": _dec(parsed["brokerage"]),
                 "items": [_dec(item) for item in parsed["items"]],
                 "closure_residual": _dec(parsed["closure_residual"]),
             }
@@ -453,7 +489,14 @@ def build_generation(
         {
             "account_id": internal,
             "as_of_date": item["period_end"],
-            "nav": {"currency": "USD", "status": "AVAILABLE", "value": item["closing"]},
+            "nav": {
+                "currency": "USD",
+                "status": "AVAILABLE",
+                "value": _dec(
+                    Decimal(str(item["closing"]))
+                    - Decimal(str(item.get("brokerage_reported_by_custodian", "0.00")))
+                ),
+            },
             "origin": "STATEMENT_CLOSING_BALANCE",
             "record_id": f"{provider}:{item['period_end']}",
             "source_artifact_id": item["source_artifact_id"],
@@ -463,6 +506,32 @@ def build_generation(
         }
         for item in windows
     ]
+    if pages and provider != "john_hancock":
+        raise StatementGenerationError("only John Hancock has a balance page")
+    for text, artifact in pages:
+        page = parse_john_hancock_balance(text)
+        if identity not in text:
+            raise StatementGenerationError("balance page is not the declared plan")
+        day = page["as_of"].isoformat()
+        if page["as_of"] != artifact.as_of_date or day <= coverage_end.isoformat():
+            raise StatementGenerationError("balance page date is not the declared date")
+        nav_observations.append(
+            {
+                "account_id": internal,
+                "as_of_date": day,
+                "nav": {
+                    "currency": "USD",
+                    "status": "AVAILABLE",
+                    "value": _dec(page["balance"] - page["brokerage"]),
+                },
+                "origin": "BALANCE_PAGE",
+                "record_id": f"{provider}:{day}",
+                "source_artifact_id": artifact.artifact_id,
+                "source_record_id": f"jh-balance-{day}",
+                "statement_id": f"jh-balance-{day}",
+                "value_basis": "ACCOUNT_VALUE",
+            }
+        )
     catalog: dict[str, object] = {
         "accounts": [
             {
@@ -482,7 +551,7 @@ def build_generation(
             "observed_start": coverage_start.isoformat(),
             "out_of_boundary": [
                 "statement points only: no value is admitted between two period ends",
-                "live-page balances are post-statement evidence and are not admitted",
+                "the brokerage part of a John Hancock balance is reported by its custodian",
             ],
             "status": "COMPLETE_WITHIN_DECLARED_BOUNDARY",
         },

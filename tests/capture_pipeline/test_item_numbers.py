@@ -127,6 +127,37 @@ def _ibkr() -> Files:
     return {f"flex-{i}/statement.xml": text.format(d) for i, d in enumerate(DAYS)}
 
 
+def _john_hancock() -> Files:
+    return {
+        "account_overview.txt": _csv(
+            "Account Overview as of 12/18/2026",
+            "$100.00",
+            "Total Account Balance",
+            "Investment Option",
+            "500 Index Fund",
+            "$10.00",
+            "Brokerage Account",
+            "$90.00",
+            "Total",
+            "$100.00",
+        )
+    }
+
+
+def _grizzly() -> Files:
+    head = "Date (ET),Action,SPX,Prev Price,Profit / Loss,PnL %,Model,Buy & Hold"
+    trades = (
+        "2026-12-01 09:00 ET,Buy,100,,,,1000,1000",
+        "2026-12-02 09:00 ET,Sell,110,100,100,10,1100,1100",
+        "2026-12-03 09:00 ET,Rebuy,105,110,,,1100,1050",
+        "2026-12-04 09:00 ET,Sell,105,105,0,0,1100,1050",
+    )
+    return {
+        "x-live.body": _csv(head, *trades),
+        "x-blended.body": _csv(head, *trades),
+    }
+
+
 def _composer() -> Files:
     text = "Individual\n$12.00\nAvailable Cash\n$2.00\nBuy\n(-$1.00)\n$9.00\n$10.00\n"
     return {"portfolio.txt": text, "documents_2026.txt": "Nov 2026"}
@@ -153,6 +184,8 @@ GOOD: dict[str, Callable[[], Files]] = {
     "french_factors": _french,
     "ibkr_flex_history": _ibkr,
     "composer_balance": _composer,
+    "john_hancock_nav": _john_hancock,
+    "grizzlybulls_signals": _grizzly,
     "governed_price_tqqq_shv": _prices,
 }
 
@@ -198,6 +231,8 @@ BROKEN: list[tuple[str, str, Callable[[str], str] | None, str, str]] = [
     ("french_factors", "Europe_5_Factors_Daily_CSV.json", _swap("0.1", "-99.99"), "french_europe_factors", "NOT_A_NUMBER"),
     ("ibkr_flex_history", "flex-2/statement.xml", None, "ibkr_flex_statement", "DAYS_MISSING"),
     ("ibkr_flex_history", "flex-4/statement.xml", _swap('endingValue="5"', 'endingValue="6"'), "ibkr_flex_statement", "NAV_DOES_NOT_TIE"),
+    ("john_hancock_nav", "account_overview.txt", _swap("$10.00", "$11.00"), "john_hancock_balance", "INVESTMENTS_DO_NOT_SUM_TO_BALANCE"),
+    ("grizzlybulls_signals", "x-live.body", _without("2026-12-04"), "grizzlybulls_blended", "FILES_END_ON_DIFFERENT_TRADES"),
     ("composer_balance", "portfolio.txt", _swap("$2.00", "$3.00"), "composer_portfolio", "VALUE_IS_NOT_CASH_PLUS_POSITIONS"),
     ("governed_price_tqqq_shv", "prices-b.csv", _swap("14,1", "14,2"), "governed_prices_a", "TWO_PULLS_DIFFER"),
     ("tt_qsi_series", "tt-hokey-pokey__holdings-history.json", lambda _t: "<html>", "tt_hokey_pokey_trades", "UNREADABLE"),
@@ -231,6 +266,23 @@ def test_one_lost_or_wrong_thing_refuses_the_item(
         files[name] = edit(text)
         assert files[name] != text
     assert _gaps(tmp_path, sid, files)[item] == f"ITEM_NUMBERS_{code}"
+
+
+@pytest.mark.parametrize(
+    ("day", "code"),
+    [("12/17/2026", "ITEM_STALE"), ("12/21/2026", "ITEM_AFTER_CUTOFF")],
+)
+def test_the_john_hancock_page_must_be_the_cutoff_day(
+    tmp_path: Path, day: str, code: str
+) -> None:
+    text = _john_hancock()["account_overview.txt"].replace("12/18/2026", day)
+    gaps = _gaps(tmp_path, "john_hancock_nav", {"account_overview.txt": text})
+    assert gaps["john_hancock_balance"] == code
+
+
+def test_only_the_french_factors_and_the_statement_history_may_lag() -> None:
+    lagging = {i.item_id for s in SOURCES.values() for i in s.items if i.max_lag_days}
+    assert lagging == {"john_hancock_statement"}
 
 
 def test_every_source_has_a_numbers_check() -> None:

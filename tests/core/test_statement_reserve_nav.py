@@ -27,6 +27,7 @@ def _catalog() -> dict[str, Any]:
         "nav_observations": [
             row("2026-06-30", "100.00"),
             row("2026-09-30", "110.00"),
+            row("2026-11-06", "120.00"),
             row("2026-12-31", "999.00"),
         ],
     }
@@ -36,10 +37,18 @@ def test_a_statement_point_after_the_cutoff_is_never_used() -> None:
     """Kill test (#900 B): the 2026-12-31 closing is post-cutoff evidence."""
 
     facts = srn.statement_reserve_facts(_catalog(), date(2026, 11, 6))
-    assert [r["as_of_date"] for r in facts["nav"]] == ["2026-06-30", "2026-09-30"]
+    assert [r["as_of_date"] for r in facts["nav"]] == [
+        "2026-06-30",
+        "2026-09-30",
+        "2026-11-06",
+    ]
     windows = [(a["effective_start"], a["effective_end"]) for a in facts["admissions"]]
     # authoritative from its period end to the day before the next point; last to cutoff
-    assert windows == [("2026-06-30", "2026-09-29"), ("2026-09-30", "2026-11-06")]
+    assert windows == [
+        ("2026-06-30", "2026-09-29"),
+        ("2026-09-30", "2026-11-05"),
+        ("2026-11-06", "2026-11-06"),
+    ]
     assert facts["assignments"] == []  # the census owns the account and its assignment
 
 
@@ -81,7 +90,7 @@ def test_the_reserve_and_total_liquid_inputs_become_available_with_the_statement
         latest=latest,
     )
     assert reserve["status"] == "AVAILABLE"
-    assert reserve["as_of_date"] == "2026-09-30"
+    assert reserve["as_of_date"] == "2026-11-06"
     assert reserve["members"][0]["authority"] == "AUTHORITATIVE"
     # without the pin the account has no NAV source and the reserve is not ready
     empty = baseline._current_reserve(
@@ -103,7 +112,7 @@ def test_a_reserve_value_older_than_the_ledgers_own_is_refused() -> None:
     facts = srn.statement_reserve_facts(_catalog(), cutoff)
     ended = [row for row in facts["admissions"] if row["effective_start"] < "2026-12"]
     with pytest.raises(
-        baseline.BaselineValidationError, match="admitted only through 2026-09-30"
+        baseline.BaselineValidationError, match="admitted only through 2026-11-06"
     ):
         baseline._current_reserve(
             valuation_date=cutoff,
@@ -133,9 +142,15 @@ def test_an_owner_excluded_account_yields_only_its_latest_point_on_or_before_the
     )
     # one point, no admissions/assignments/excluded: the baseline binds it to the census account
     assert [(r["as_of_date"], r["nav"]["value"]) for r in facts["nav"]] == [
-        ("2026-09-30", "110.00")
+        ("2026-11-06", "120.00")
     ]
     assert facts["admissions"] == facts["assignments"] == facts["excluded"] == []
     assert facts["accounts"][0]["role"] == "EXCLUDED_IMMATERIAL"
     with pytest.raises(srn.StatementReserveError, match="role is unknown"):
         srn.statement_reserve_facts(_catalog(), date(2026, 11, 6), role="OTHER")
+
+
+def test_a_reserve_value_older_than_the_cutoff_is_refused() -> None:
+    """Kill test: the 12/18 release carried the 9/30 statement as the reserve value."""
+    with pytest.raises(srn.StatementReserveError, match="ends 2026-11-06, before"):
+        srn.statement_reserve_facts(_catalog(), date(2026, 12, 18))

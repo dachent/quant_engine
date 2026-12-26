@@ -64,11 +64,14 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 
 ## John Hancock
 
-- **Get:** the text of every quarterly statement up to the last finished quarter.
+- **Get:** the Account Overview page (the value at the cutoff) and the text of every quarterly statement up
+  to the last finished quarter (history).
 - **How:** `record_john_hancock` in `tools/capture_stages/recorders.py`.
-- **QC:** opening balance + activity = closing balance in each statement; newest statement is no more
-  than 100 days before the cutoff. A quarter end before the cutoff with no statement yet: say so, use
-  the last one.
+- **QC:** the page's "as of" date is the cutoff itself; its investments add up to its balance; opening
+  balance + activity = closing balance in each statement.
+- **Trap:** the page shows its latest day only. Capture it before the next market day's value replaces it.
+- **Trap:** the "Brokerage Account" line is the Schwab account that Schwab reports itself. The builder leaves
+  it out of the John Hancock value; adding it counts the same money twice (the 12/18 release did).
 
 ## Portfolio123
 
@@ -101,7 +104,7 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 
 ## Composer
 
-- **Get:** the Portfolio page and the documents list. Monthly is enough (small account).
+- **Get:** the Portfolio page and the documents list. On or after the cutoff.
 - **How:** `record_composer` in `tools/capture_stages/recorders.py`.
 - **QC:** account total = available cash + each strategy's value.
 
@@ -129,8 +132,8 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 - **Get:** the newest "Quanta 72 Paid Sub Files" archive (`.zip`). Only the owner can export it.
 - **How:** first look in the owner's QSI strategy folder for a newer file than the
   last one used. If there is none, the table stops with `CANNOT PROCEED: qsi_subscription_archive`; ask.
-- **QC:** the archive opens with the history builder's own reader and its newest week is less than seven
-  days before the cutoff.
+- **QC:** the archive opens with the history builder's own reader and its newest week ends on
+  the cutoff or later.
 
 ## TuringTrader
 

@@ -58,7 +58,7 @@ REQUIRED_KEYS = (
 ITEM_KINDS = (
     "returns", "trades", "holdings", "nav", "cash", "prices", "signals", "factors", "model",
 )  # fmt: skip
-END_RULES = ("LAST_DATE", "CAPTURED", "ENDED")
+END_RULES = ("LAST_DATE", "ON_CUTOFF", "CAPTURED", "ENDED")
 SOURCE_KEYS = set(REQUIRED_KEYS) | {
     "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params",
 }  # fmt: skip
@@ -1358,6 +1358,8 @@ def item_gaps(
                     end = _last_date(path, item.field, captured_on)
                 if end is None:
                     reason = "ITEM_NO_DATE" if best is None else reason
+                elif item.rule == "ON_CUTOFF" and end > cut:
+                    reason = "ITEM_AFTER_CUTOFF" if best is None else reason
                 elif best is None or end > best:
                     if end >= need and (
                         bad := _numbers_problem(source.source_id, item, path, root)

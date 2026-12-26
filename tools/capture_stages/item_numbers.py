@@ -183,6 +183,16 @@ def _schwab_cash(path: Path, root: Path, kind: str) -> None:
 
 
 def _john_hancock(path: Path, root: Path, kind: str) -> None:
+    if path.name == "account_overview.txt":
+        text = path.read_text(encoding="utf-8", errors="replace")
+        total = re.search(r"\$([\d,]+\.\d\d)\s+Total Account Balance", text)
+        table = text.partition("Investment Option")[2].partition("Total")[0]
+        parts = [_n(v) for v in re.findall(r"\$([\d,]+\.\d\d)", table)]
+        _need(total is not None and bool(parts), "BALANCE_NOT_ON_PAGE")
+        _need(
+            abs(sum(parts) - _n(total[1])) < 0.005, "INVESTMENTS_DO_NOT_SUM_TO_BALANCE"
+        )  # type: ignore[index]
+        return
     quarter = sb.parse_jh_statement(path.read_text(encoding="utf-8", errors="replace"))
     ok = cp.check_nav_identity(sb.jh_identity_rows([quarter]), chain=False).ok
     _need(ok, "OPENING_PLUS_ACTIVITY_IS_NOT_CLOSING")
@@ -336,7 +346,17 @@ def _audit(path: Path, root: Path, kind: str) -> None:
 def _grizzly(path: Path, root: Path, kind: str) -> None:
     from quant_engine.web_contracts.grizzlybulls import parse_trade_history_csv
 
-    parse_trade_history_csv(path.read_bytes())
+    ends = set()
+    for name in (
+        "live",
+        "blended",
+    ):  # one model, two start dates: a cut file ends on an earlier trade
+        files = sorted(path.parent.glob(f"*-{name}.body"))
+        _need(bool(files), "SIBLING_FILE_MISSING")
+        parse_trade_history_csv(files[-1].read_bytes())
+        rows = files[-1].read_text(encoding="utf-8-sig").strip().splitlines()
+        ends.add(tuple(rows[-1].split(",")[:3]))
+    _need(len(ends) == 1, "FILES_END_ON_DIFFERENT_TRADES")
 
 
 CHECKS: dict[str, Callable[[Path, Path, str], None]] = {

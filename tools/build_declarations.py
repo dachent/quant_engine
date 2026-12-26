@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 import json
 from pathlib import Path
 import sys
@@ -27,8 +27,6 @@ from quant_engine.core import resolve_release_input
 import release_cycle_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
-# A statement account is valued at its last statement; quarterly ones are the longest (capture contract, John Hancock).
-STATEMENT_MAX_AGE_DAYS = 100
 INPUTS = "ops/mvp2-release/inputs"
 
 
@@ -62,11 +60,8 @@ def _reserve_windows(
             continue
         # an open window has no end to miss
         end = max((w[1] or "9999-12-31" for w in role.admit_windows), default="")
-        need = cutoff
-        if role.nav_authority == "STATEMENT":
-            need -= timedelta(days=STATEMENT_MAX_AGE_DAYS)
         ends.append(end)
-        if end < need.isoformat():
+        if end < cutoff.isoformat():
             stale.append(f"{alias} admit window ends {end or 'nowhere'}")
     if not ends:
         raise DeclarationError("no sleeve role with admit windows")
