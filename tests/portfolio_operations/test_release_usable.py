@@ -21,6 +21,7 @@ import release_replica as replica  # noqa: E402
 from test_release_preflight import (  # noqa: E402,F401
     _g0,
     _prepare,
+    captures,
     gworld,
     world,
 )
@@ -90,6 +91,7 @@ def test_a_generated_config_passes_g0_with_no_manual_patch(
         "artifact_inputs",
         "replica_relative_ok",
         "pinned_files",
+        "cold_run",
     } <= set(generated) | {"release_inputs_root"}
 
 

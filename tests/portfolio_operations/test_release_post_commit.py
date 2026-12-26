@@ -652,3 +652,24 @@ def test_a_failed_attempt_never_blocks_the_retry() -> None:
     for flag in written:
         value = expand(argv[argv.index(flag) + 1])
         assert value.startswith(root + "/"), f"{flag} {value} is outside {root}"
+
+
+def test_the_pack_leaves_out_the_restored_copies_and_keeps_the_receipts(
+    tmp_path: Path,
+) -> None:
+    """2026-12-26: packing the clean room into the evidence directory passed the Windows path limit."""
+
+    import release_evidence_pack as pack
+
+    graph = json.loads(
+        (REPO_ROOT / "ops" / "mvp2-release" / "release-stages.json").read_bytes()
+    )
+    argv = next(s for s in graph["stages"] if s["id"] == "pack-evidence")["argv"]
+    excludes = argv[argv.index("--exclude") + 1 :]
+    kept = ["post-commit/post-commit-verify.json", "post-commit/rh/rehearsal.json"]
+    for name in (*kept, "post-commit/cr/roots/x.json", "post-commit/rh/rc/x.json"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+    chosen = pack.select(tmp_path, ["post-commit"], excludes)
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in chosen) == kept

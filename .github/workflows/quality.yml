@@ -280,6 +280,7 @@ jobs:
           tools/portfolio_implementation_sleeve_basis.py
           tools/strategy_basis_lens_moves.py
           tools/account_financing.py
+          tools/build_declarations.py
           tools/leverage_closure.py
           tools/leverage_disclosure.py
           tools/quantbase_fund_days.py

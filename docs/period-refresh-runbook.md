@@ -67,14 +67,61 @@ change between cycles and this document is not regenerated automatically.
   Preflight: the plan's `previous.generation_id` must equal that id before
   `stage`.
 
-## 1. Capture the new period data
+## 1. One pass: table, one login, capture everything, gate, build
 
-Per-provider, into the retained OneDrive source roots. The provider docs
-(`docs/providers/`), `docs/data-policy.md` and `docs/data-authority.md` govern
-what a capture must carry; the operational vocabulary (finality basis, label
-selection, capture windows) lives in the provider capture tooling and the
-run-observation records it writes. Requirements carried from the 09-17/09-18
-cycle:
+Do these in order. Nothing is built until step 5 passes, and no source is visited twice.
+
+1. **Run the table.**
+
+   ```powershell
+   python tools/capture_refresh.py --cutoff <cutoff> --pins <pins.json> --evidence-root <dir>
+   ```
+
+   `contracts/capture-sources-v1.json` declares every source and, for each one, every **item** the
+   build needs: its kind, the end of its file name, the tool that captures it, and how its end is
+   judged (`LAST_DATE`, `CAPTURED`, or `ENDED` with the reason it stops early). The table prints one
+   row per missing or stale item, grouped by login. When the build starts to read something new, add
+   the item to the contract in the same change.
+2. **Log in once.** Exit code 3 means a login or credential is needed: ask the owner for all of them
+   in one message. Stages never type credentials, 2FA or captchas.
+3. **Capture every listed item while the logins are live.** Give each tool an output directory
+   `<evidence root>\<source_id>\<run>\`, then record it:
+
+   ```powershell
+   python tools/capture_refresh.py --record <evidence root>\<source_id>\<run> --source <source_id>
+   ```
+
+   Only recorded runs count, and edited bytes do not. A source may have several runs. If the tool
+   wrote its own `capture-manifest.json` in the run directory, give it a subdirectory and record the
+   directory above. A row with status `NO_CAPTURE_TOOL` is exported by hand under the name the
+   contract gives, then recorded the same way.
+4. **Run the table again** until its last line is `ITEMS COMPLETE`. `NOT READY TO BUILD` means
+   another capture, never a build with the older file. `CAPTURED_NOT_ADMITTED` means the items are
+   there and only S3 and S4 are left: S3 runs the source's freshness rule and closure checks, S4
+   copies the hashed files to the evidence root and pins them (`tools/capture_pipeline.py`). Readers
+   open an admitted file only through `captured_input(source_id, name, ...)`. Portfolio123,
+   TuringTrader, Quantbase, Matrixport, GrizzlyBulls, French, Yahoo and the Schwab balances have no
+   S3 adapter yet, so for them the item check is the only gate: it proves the file is there,
+   unchanged and new enough, not that its numbers close.
+5. **Gate.** Update every hand-kept declaration, then run
+
+   ```powershell
+   python tools/build_declarations.py --config <run.json>
+   python tools/release_preflight.py g0 --config <run.json>
+   ```
+
+   The first lists each hand-kept declaration the build reads and refuses one whose window, snapshot
+   or date ends before the cutoff. Changing only `as_of_date` does not pass: the admit windows are
+   read. G0 repeats the item check and the declaration check for the run's cutoff, and refuses an
+   empty `retained_cache_base` unless the run config says `"cold_run": true`. Seed the base first
+   (`docs/attended-run-storage.md`, "Warm start for the next release").
+6. **Build** (sections 2 and 3), only through `tools/release_driver.py`. In a full ceremony, once the
+   cycle is resolved and before G1, place the new provider generations in the real workspace:
+   `python tools/release_world.py place-generations --resolved <cycle>\resolved-cycle.json --workspace <real workspace>`
+   (dry run; add `--apply`). It never overwrites and never moves a `CURRENT.json`.
+
+What a capture must carry is in `docs/providers/`, `docs/data-policy.md` and
+`docs/data-authority.md`:
 
 - Every capture needs a generation record + finality evidence in the
   source-phase provenance (provider_data_date, finality basis, and a capture
@@ -85,8 +132,8 @@ cycle:
 
 ## 2. Rebuild the admission chain (ledger -> baseline -> history)
 
-If any input moved, re-derive the dependent generations in order with the
-retained-cache root warm so unchanged generations are reused:
+Start only after step 5 of section 1 passes. If any input moved, re-derive the dependent
+generations in order with the retained-cache base warm so unchanged generations are reused:
 
 1. Ledger: provider ledger generation + `admit-or-declare-receipt.json`.
 2. Baseline: `baseline-spec.json` -> baseline generation (strategy NAV plus
@@ -97,7 +144,8 @@ retained-cache root warm so unchanged generations are reused:
    ledger/baseline identities (the runner refuses stale pins).
 
 5. Reference data. These inputs do not come from a provider ledger, so nothing upstream
-   notices when they are left at the previous period. Rebuild each one every cycle:
+   notices when they are left at the previous period. Rebuild each one every cycle, from the files
+   captured in section 1 (no new download here):
    - public factors, sector and style bundles, through the last month the source has published
      (`tools/portfolio_public_decomposition_sources.py`, `tools/portfolio_public_style_sources.py`);
    - the benchmark and provider-model return file: `tools/attribution_reference_inputs.py`
@@ -117,14 +165,15 @@ pattern: `provider_ledger_generation_root`, `expected_staged_baseline`,
 
 ## 3. Attended run
 
-From the frozen run worktree (repo root = the run HEAD, `--python` = that
-worktree's venv):
+The driver's `attended` stage runs this command from the frozen run worktree (repo root = the run
+HEAD, `--python` = that worktree's venv). It is shown to explain the flags; do not run it by hand:
 
 ```powershell
 .venv\Scripts\python.exe tools/portfolio_pipeline_materialize.py attended `
   --repo-root <run-worktree> --python <run-worktree>\.venv\Scripts\python.exe `
   --workspace-root <workspace root> `
   --output-root <cycle>\out --retained-cache-root <cycle>\cache `
+  --retained-cache-base <cycle>\cachebase `
   --requested-as-of <cutoff> --evaluated-on <evaluation-date> `
   --preparation-spec <input-spec.json> --qa-hold --execute
 ```
@@ -133,7 +182,8 @@ worktree's venv):
   on `--retained-cache-root <second>\cache`): proves root-independence AND
   zero-refit. Check `<out>\stage-results\analytics.json`
   `numerical_producer_evidence.work_counters`: all zero on the warm run.
-  One cold + one warm run is the full proof set.
+  One cold + one warm run is the full proof set. The first run of a cycle starts from the last
+  promoted base; a deliberately cold run says `"cold_run": true` in its config.
 - The run stops at the panel QA hold. Run browser + interaction QA
   (`apps/portfolio-control-panel/browser_qa.mjs`, `interaction_qa.mjs`;
   both require env `PLAYWRIGHT_MODULE` (and optionally
@@ -234,15 +284,3 @@ Code changes go through cross-family review (two non-implementer model
 families) and the merge choke point. The verdict-file and `reviews/superseded`
 conventions are program-workspace conventions (state/tools/prmerge.ps1), not
 part of this repo.
-
-## Capture refresh (#913): declared sources, one table, every login at once
-
-`contracts/capture-sources-v1.json` declares each external source (transport, vault credential name, freshness in days
-against the release cutoff, closure checks, the readers it admits). `tools/capture_refresh.py --cutoff <date> --pins <pins.json>`
-runs S0 for every source that is not fresh and prints one table (source, reason, status, owner step); exit code 3 means a
-login or credential is needed, so ask the owner for all of them in one message. Stages never type credentials, 2FA or
-captchas. A source passes S3 only when its freshness rule and every declared closure check pass (`tools/capture_pipeline.py`:
-NAV identity, coverage, sum-equals-total, cash walk, statement cash, bridge receipt, HWM gap bound, stability); S4 copies the
-hashed files to the retained evidence root and pins them; readers open captured files only through
-`captured_input(source_id, name, ...)`, which refuses `UNCAPTURED_INPUT`, `STALE_INPUT`, `POST_CUTOFF` or `HASH_MISMATCH`.
-Source stages that are not wired yet are declared `NEW_STAGE_REQUIRED` in the contract so the refresh lists them.

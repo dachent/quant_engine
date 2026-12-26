@@ -19,9 +19,11 @@ Closure checks are pure functions over plain rows so they run on a synthetic cap
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
+import csv
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
+import fnmatch
 import functools
 import hashlib
 import json
@@ -50,8 +52,12 @@ NAMED_STORE_TRANSPORTS = VAULT_TRANSPORTS + ("CREDENTIAL_MANAGER",)
 STAGE_MODES = ("EXISTING_RECORDER", "DERIVE_FROM_RETAINED", "NEW_STAGE_REQUIRED")
 REQUIRED_KEYS = (
     "provider", "transport", "credential_ref", "capture_stage", "login_stop", "freshness",
-    "closure_checks", "admits", "owner_declared_ok",
+    "closure_checks", "admits", "owner_declared_ok", "items",
 )  # fmt: skip
+ITEM_KINDS = (
+    "returns", "trades", "holdings", "nav", "cash", "prices", "signals", "factors", "model",
+)  # fmt: skip
+END_RULES = ("LAST_DATE", "CAPTURED", "ENDED")
 SOURCE_KEYS = set(REQUIRED_KEYS) | {
     "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params",
 }  # fmt: skip
@@ -116,6 +122,22 @@ def _iso(value: object, code: str) -> date:
 
 
 @dataclass(frozen=True)
+class Item:
+    """One thing the build needs from a source. ``file`` is a pattern on the end of the captured file's path; ``tool`` is
+    None when nothing in the repository can capture it (the operator exports it by hand)."""
+
+    item_id: str
+    kind: str
+    file: str
+    tool: str | None
+    rule: str  # END_RULES: how its end is judged against the cutoff
+    field: str | None = None
+    max_lag_days: int = 0
+    ends_on: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
 class Source:
     source_id: str
     provider: str
@@ -132,6 +154,7 @@ class Source:
     probe_url: str | None = None
     owner_evidence: Mapping[str, Any] | None = None
     check_params: Mapping[str, Any] = field(default_factory=dict)
+    items: tuple[Item, ...] = ()
 
     @property
     def stage_mode(self) -> str:
@@ -189,6 +212,48 @@ def load_sources(path: Path, *, repo_root: Path | None = None) -> dict[str, Sour
         return _load_sources(path, repo_root=repo_root)
     except (TypeError, AttributeError, KeyError) as exc:
         raise CaptureRefused("CONTRACT_SHAPE", type(exc).__name__) from exc
+
+
+def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ...]:
+    """Lint one source's items: unique ids, a known kind and end rule, an existing tool, and a stated reason wherever an
+    item may end before the cutoff or has no tool."""
+    if not isinstance(raw, list) or not raw:
+        raise CaptureRefused("CONTRACT_ITEMS", sid)
+    out: dict[str, Item] = {}
+    for r in raw:
+        end = r["end"]
+        if (
+            set(r) != {"id", "kind", "file", "tool", "end"}
+            or set(end) - {"rule", "field", "max_lag_days", "ends_on", "reason"}
+            or not ID_RE.fullmatch(r["id"])
+            or r["id"] in out
+            or r["kind"] not in ITEM_KINDS
+            or end["rule"] not in END_RULES
+            or not isinstance(r["file"], str)
+            or not r["file"]
+        ):
+            raise CaptureRefused("CONTRACT_ITEMS", f"{sid}:{r['id']}")
+        lag, reason, tool = end.get("max_lag_days", 0), end.get("reason"), r["tool"]
+        if type(lag) is not int or not 0 <= lag <= MAX_AGE_CAP_DAYS:
+            raise CaptureRefused("CONTRACT_ITEMS", f"{sid}:{r['id']}")
+        if (end["rule"] == "ENDED") != ("ends_on" in end):
+            raise CaptureRefused("CONTRACT_ITEMS", f"{sid}:{r['id']}")
+        if "ends_on" in end:
+            _iso(end["ends_on"], "CONTRACT_ITEMS")
+        if (lag or "ends_on" in end or tool is None) and not (
+            isinstance(reason, str) and reason.strip()
+        ):
+            raise CaptureRefused("CONTRACT_ITEM_REASON", f"{sid}:{r['id']}")
+        if (
+            tool is not None
+            and repo_root is not None
+            and not (Path(repo_root) / tool).exists()
+        ):
+            raise CaptureRefused("CONTRACT_STAGE_TOOL_MISSING", f"{sid}:{r['id']}")
+        out[r["id"]] = Item(
+            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason,
+        )  # fmt: skip
+    return tuple(out.values())
 
 
 def _load_sources(path: Path, *, repo_root: Path | None) -> dict[str, Source]:
@@ -311,6 +376,7 @@ def _load_sources(path: Path, *, repo_root: Path | None) -> dict[str, Source]:
         out[sid] = Source(
             sid, raw["provider"], transport, ref, stage, browser, age, tuple(checks), tuple(admits), owner_ok,
             port, tuple(hosts), probe, evidence if owner_ok else None, params,
+            _load_items(raw["items"], sid, repo_root),
         )  # fmt: skip
     return out
 
@@ -916,7 +982,7 @@ def _refuse_if_exists(dest: Path, rel_root: str) -> None:
         )
 
 
-def _read_pins(pin_path: Path) -> dict[str, dict[str, Any]]:
+def read_pins(pin_path: Path) -> dict[str, dict[str, Any]]:
     p = Path(pin_path)
     if not p.exists():
         return {}
@@ -985,7 +1051,7 @@ def admit_input(
         "owner_declared": source.owner_declared_ok,
     }
     with _PinLock(Path(pin_path)):
-        pins = _read_pins(pin_path)
+        pins = read_pins(pin_path)
         by_cutoff = pins.setdefault(source.source_id, {})
         if verdict.cutoff in by_cutoff:
             raise CaptureRefused("CREATE_ONLY_EXISTS", f"pin {rel_root}")
@@ -1066,7 +1132,7 @@ def _resolve(
     src = sources.get(source_id)
     if src is None:
         raise CaptureRefused("UNCAPTURED_INPUT", f"{source_id}/{name}")
-    pins = _read_pins(pin_path)
+    pins = read_pins(pin_path)
     entry = _entry_for(pins, source_id, cutoff)
     if entry is None:
         raise CaptureRefused(
@@ -1184,6 +1250,114 @@ def needs_refresh(
     return "FRESH"
 
 
+_DAY_RE = re.compile(
+    r"(?<!\d)(?:(\d{4})-(\d\d)-(\d\d)|(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)|(\d{4})(\d\d)(\d\d)(?!\d))"
+)
+
+
+def _qsi_archive_end(path: Path) -> date:
+    """The newest week of a QSI subscription archive, read by the history builder's own reader."""
+    import portfolio_strategy_history
+
+    return portfolio_strategy_history.qsi_archive_end(path)
+
+
+def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
+    """The newest date a captured file holds: in the named CSV column, JSON key or XML attribute, in the text lines that
+    contain ``column``, or anywhere when no field is named. A date after the capture day is an axis end or a schedule,
+    never an observation, so it does not count."""
+    if path.suffix == ".zip":
+        return _qsi_archive_end(path)
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    if column is None:
+        found: Iterable[str] = [text]
+    elif path.suffix == ".csv":
+        found = [r.get(column) or "" for r in csv.DictReader(text.splitlines())]
+    elif path.suffix in (".json", ".xml"):
+        found = re.findall(rf"\b{re.escape(column)}\"?\s*[:=]\s*\"([^\"]*)", text)
+    else:
+        found = [line for line in text.splitlines() if column in line]
+    days = []
+    for value in found:
+        for y1, m1, d1, m2, d2, y2, y3, m3, d3 in _DAY_RE.findall(value):
+            if y3 and column is None:
+                continue  # eight digits anywhere in a file are more often a number than a day
+            try:
+                day = date(int(y1 or y2 or y3), int(m1 or m2 or m3), int(d1 or d2 or d3))  # fmt: skip
+            except ValueError:
+                continue
+            if day <= not_after:
+                days.append(day)
+    return max(days, default=None)
+
+
+def _capture_runs(
+    source_id: str, *, pins: Mapping[str, Any], evidence_root: Path
+) -> list[tuple[Path, date, Mapping[str, Any]]]:
+    """Every recorded run directory ``<evidence_root>/<source_id>/<run>/`` with an S2 manifest, as (directory, capture
+    day, files). A capture made in several sittings is several runs. An admitted run counts only while its manifest is the
+    one its pin records."""
+    pinned = {
+        str(e["root"]): e["manifest_sha256"] for e in pins.get(source_id, {}).values()
+    }
+    runs = []
+    for mf in sorted((Path(evidence_root) / source_id).glob(f"*/{MANIFEST_NAME}")):
+        try:
+            doc = json.loads(mf.read_text(encoding="utf-8"))
+            if doc["schema_version"] != 1 or doc["source_id"] != source_id:
+                continue
+            digest = pinned.get(f"{source_id}/{mf.parent.name}")
+            if digest is not None and digest != manifest_digest(doc):
+                continue
+            runs.append((mf.parent, _iso(doc["captured_on"], "BAD_AS_OF"), doc["files"]))  # fmt: skip
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # not an S2 manifest: its items stay missing
+    return runs
+
+
+def item_gaps(
+    source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
+) -> list[tuple[Item, str, str]]:
+    """The items of ``source`` the evidence does not hold up to the cutoff, as (item, reason, newest end found). Reasons:
+    ``ITEM_MISSING``, ``ITEM_TAMPERED`` (bytes differ from the manifest), ``ITEM_NO_DATE``, ``ITEM_STALE``."""
+    cut = _iso(cutoff, "BAD_CUTOFF")
+    runs = (
+        _capture_runs(source.source_id, pins=pins, evidence_root=evidence_root)
+        if evidence_root is not None
+        else []
+    )
+    gaps = []
+    for item in source.items:
+        need = cut - timedelta(days=item.max_lag_days)
+        if item.ends_on is not None:
+            need = min(cut, date.fromisoformat(item.ends_on))
+        reason, best = "ITEM_MISSING", None
+        for root, captured_on, files in runs:
+            for name, listed in files.items():
+                if not fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}"):
+                    continue
+                path = root / name
+                if not path.is_file() or sha256_file(path) != listed["sha256"]:
+                    reason = "ITEM_TAMPERED" if best is None else reason
+                    continue
+                end: date | None = captured_on
+                if item.rule == "LAST_DATE" or item.field is not None:
+                    end = _last_date(path, item.field, captured_on)
+                if end is None:
+                    reason = "ITEM_NO_DATE" if best is None else reason
+                elif best is None or end > best:
+                    reason, best = "ITEM_STALE", end
+        if best is None or best < need:
+            gaps.append((item, reason, best.isoformat() if best else ""))
+    return gaps
+
+
+def _login(source: Source) -> str:
+    if source.transport == "BROWSER_SIGNED_IN":
+        return source.provider
+    return source.credential_ref or "-"
+
+
 def refresh_table(
     sources: Mapping[str, Source],
     *,
@@ -1195,24 +1369,28 @@ def refresh_table(
     store_ok: Callable[[str], bool] | None = None,
     evidence_root: Path | None = None,
 ) -> list[dict[str, str]]:
-    """The weekly refresh's first step: S0 for every source that needs a refresh, all at once, so every needed login is
-    requested in one message. Rows: source, reason, status, owner_step, as_of (the age is visible)."""
+    """The refresh's first step: S0 for every source that needs a refresh, all at once, so every needed login is
+    requested in one message. One row per missing or stale item, grouped by login; a source row (item ``*``) says how the
+    source as a whole stands. Rows: login, source, item, reason, status, as_of (the age is visible), owner_step."""
     rows: list[dict[str, str]] = []
-    for sid in sorted(sources):
+    for sid in sorted(sources, key=lambda i: (_login(sources[i]), i)):
         s = sources[sid]
         why = needs_refresh(s, pins=pins, evidence_root=evidence_root, cutoff=cutoff)
         entry = _entry_for(pins, sid, cutoff)
         as_of = str(entry["as_of"]) if entry else ""
-        if why == "FRESH":
+        gaps = item_gaps(s, pins=pins, evidence_root=evidence_root, cutoff=cutoff)
+        base = {"login": _login(s), "source": sid, "item": "*", "reason": why}
+        if not gaps and why == "FRESH":
             rows.append(
-                {
-                    "source": sid,
-                    "reason": why,
-                    "status": "SKIP_FRESH",
-                    "owner_step": "",
-                    "as_of": as_of,
-                }
+                {**base, "status": "SKIP_FRESH", "owner_step": "", "as_of": as_of}
             )
+            continue
+        if s.items and not gaps and why in ("NEVER_CAPTURED", "STALE_INPUT"):
+            # nothing to fetch, so no login: only S3 and S4 are left
+            step = "every item is captured; run S3 and S4 to pin the source"
+            rows.append(
+                {**base, "status": "CAPTURED_NOT_ADMITTED", "owner_step": step, "as_of": as_of}
+            )  # fmt: skip
             continue
         pf = preflight(
             s,
@@ -1221,15 +1399,22 @@ def refresh_table(
             http_ok=http_ok,
             store_ok=store_ok,
         )
-        rows.append(
-            {
-                "source": sid,
-                "reason": why,
-                "status": pf.status,
-                "owner_step": pf.owner_step,
-                "as_of": as_of,
-            }
-        )
+        if why != "FRESH":
+            rows.append(
+                {**base, "status": pf.status, "owner_step": pf.owner_step, "as_of": as_of}
+            )  # fmt: skip
+        for item, reason, end in gaps:
+            by_hand = item.tool is None
+            rows.append(
+                {
+                    **base,
+                    "item": item.item_id,
+                    "reason": reason,
+                    "status": "NO_CAPTURE_TOOL" if by_hand else pf.status,
+                    "owner_step": str(item.reason) if by_hand else pf.owner_step,
+                    "as_of": end,
+                }
+            )
     return rows
 
 

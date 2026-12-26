@@ -22,7 +22,7 @@ import portfolio_report as reporter  # noqa: E402
 import release_driver as driver  # noqa: E402
 import release_preflight as pf  # noqa: E402
 from test_release_driver import world  # noqa: E402,F401
-from test_release_preflight import gworld  # noqa: E402,F401
+from test_release_preflight import captures, gworld  # noqa: E402,F401
 
 G1B = (
     "g1:attribution-contract",

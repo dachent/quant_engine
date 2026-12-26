@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import date
+import hashlib
 import json
 from pathlib import Path
 import sys
 
 import pytest
+
+from quant_engine.core import (
+    AdapterIdentity,
+    CoverageClaim,
+    CoverageStatus,
+    GenerationManifest,
+    SourceArtifact,
+    VerificationStatus,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
@@ -262,3 +273,114 @@ def test_copy_rewrites_case_and_sentence_dot_spellings(
     assert (
         "world-old" not in (new / "cm" / "doc.json").read_text(encoding="utf-8").lower()
     )
+
+
+def _placement(tmp_path: Path) -> tuple[Path, Path, list[str]]:
+    """SYNTHETIC: a scratch IBKR generation, a real workspace without it, and the CLI arguments."""
+
+    day, body = date(2026, 12, 18), b'{"transactions": []}'
+    manifest = GenerationManifest.build(
+        as_of_date=day,
+        adapter=AdapterIdentity("synthetic", "1"),
+        coverage=CoverageClaim(
+            status=CoverageStatus.COMPLETE_WITHIN_DECLARED_BOUNDARY,
+            boundary="synthetic",
+            fact_types=("transactions",),
+            observed_start=day,
+            observed_end=day,
+        ),
+        artifacts=(
+            SourceArtifact(
+                artifact_id="normalized/ibkr-catalog.json",
+                schema_name="synthetic",
+                schema_version="1",
+                sha256=hashlib.sha256(body).hexdigest(),
+                size_bytes=len(body),
+                as_of_date=day,
+            ),
+        ),
+        verification=VerificationStatus.VERIFIED,
+    )
+    source = tmp_path / "world/dataIBKR/generations" / manifest.generation_id
+    source.mkdir(parents=True)
+    (source / "generation.json").write_bytes(manifest.to_json_bytes())
+    (source / "ibkr-catalog.json").write_bytes(body)
+    root = tmp_path / "real/dataIBKR"
+    root.mkdir(parents=True)
+    (root / "CURRENT.json").write_text('{"generation_id": "older"}')
+    row = {
+        "generation_dir": str(source),
+        "generation_id": manifest.generation_id,
+        "manifest_sha256": hashlib.sha256(manifest.to_json_bytes()).hexdigest(),
+    }
+    resolved = tmp_path / "resolved-cycle.json"
+    resolved.write_text(json.dumps({"providers": {"ibkr": row}}))
+    argv = ["place-generations", "--resolved", str(resolved)]
+    return source, root, [*argv, "--workspace", str(tmp_path / "real")]
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in root.rglob("*")
+        if p.is_file()
+    }
+
+
+def test_placement_is_a_dry_run_then_create_only_and_leaves_the_pointer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, root, argv = _placement(tmp_path)
+    before = _tree(root)
+    assert tool.main(argv) == 0
+    assert '"ibkr": "ABSENT"' in capsys.readouterr().out
+    assert _tree(root) == before
+    assert tool.main([*argv, "--apply"]) == 0
+    assert '"ibkr": "PLACED"' in capsys.readouterr().out
+    placed = root / "generations" / source.name
+    assert _tree(placed) == _tree(source)
+    assert [p.name for p in placed.parent.iterdir()] == [source.name]  # no temp left
+    assert (root / "CURRENT.json").read_bytes() == before["CURRENT.json"]
+    assert tool.main([*argv, "--apply"]) == 0
+    assert '"ibkr": "PRESENT"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("apply", [[], ["--apply"]])
+def test_kill_a_different_generation_at_the_destination_is_never_overwritten(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], apply: list[str]
+) -> None:
+    source, root, argv = _placement(tmp_path)
+    other = root / "generations" / source.name
+    other.mkdir(parents=True)
+    (other / "ibkr-catalog.json").write_text("other")
+    before = _tree(root)
+    assert tool.main([*argv, *apply]) == 1
+    assert "destination generation differs" in capsys.readouterr().err
+    assert _tree(root) == before
+
+
+def test_kill_a_pointer_that_moves_during_placement(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, root, argv = _placement(tmp_path)
+    real = tool.place_generation
+
+    def moving(*args: object, **kwargs: object) -> str:
+        (root / "CURRENT.json").write_text('{"generation_id": "newer"}')
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(tool, "place_generation", moving)
+    assert tool.main([*argv, "--apply"]) == 1
+    assert "CURRENT.json changed" in capsys.readouterr().err
+
+
+def test_a_source_file_its_manifest_does_not_pin_is_not_placed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, root, argv = _placement(tmp_path)
+    (source / "ibkr-catalog.json").write_text("edited")
+    assert tool.main([*argv, "--apply"]) == 1
+    assert "manifest does not pin" in capsys.readouterr().err
+    assert not (root / "generations").exists()

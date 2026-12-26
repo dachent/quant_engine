@@ -3522,10 +3522,8 @@ def inventory_generation(path: Path) -> dict[str, object]:
 
 
 @stage_timing.timed("verify_generation")
-def _verify_generation(
-    spec: PipelineSpec, node: GenerationNode, *, materialize: bool
-) -> str:
-    destination = spec.roots[node.root_id] / "generations" / node.generation_id
+def _verify_generation(root: Path, node: GenerationNode, *, materialize: bool) -> str:
+    destination = root / "generations" / node.generation_id
     source = node.source_dir or destination
     expected = node.files
     if _inventory(source) != expected:
@@ -3579,6 +3577,54 @@ def _verify_generation(
     if materialize and _inventory(destination) != expected:
         raise PipelineExecutionError(f"{node.node_id} destination verification failed")
     return manifest_hash
+
+
+def place_generation(
+    source: Path, root: Path, generation_id: str, manifest_sha256: str, *, apply: bool
+) -> str:
+    """Create ``root/generations/<generation_id>`` from ``source``; the pointer is never touched.
+
+    Returns ``PRESENT`` when the identical generation is already there, else ``PLACED``, or ``ABSENT``
+    without ``apply``. A different destination, or a source file its own manifest does not pin, refuses.
+    """
+
+    source = source.resolve()
+    files = _inventory(source)
+    node = GenerationNode(
+        node_id=f"place-{generation_id[:12]}",
+        depends_on=(),
+        root_id="",
+        generation_id=generation_id,
+        manifest_sha256=manifest_sha256,
+        files=files,
+        source_dir=source,
+        release_target=False,
+    )
+    _verify_generation(root, node, materialize=False)
+    manifest = GenerationManifest.from_json_bytes(
+        (source / "generation.json").read_bytes()
+    )
+    pinned = {item.sha256 for item in manifest.artifacts}
+    loose = [
+        item.relative_path
+        for item in files
+        if item.relative_path != "generation.json" and item.sha256 not in pinned
+    ]
+    if loose:
+        raise PipelineValidationError(
+            f"{node.node_id} source holds files its manifest does not pin: {loose[:3]}"
+        )
+    destination = root / "generations" / generation_id
+    if destination.exists():
+        if _inventory(destination) != files:
+            raise PipelineExecutionError(
+                f"{node.node_id} destination generation differs"
+            )
+        return "PRESENT"
+    if not apply:
+        return "ABSENT"
+    _verify_generation(root, node, materialize=True)
+    return "PLACED"
 
 
 @dataclass(frozen=True)
@@ -3760,7 +3806,7 @@ def _execute_node(
                 if _file_hash(node.path) != (node.sha256, node.size_bytes):
                     raise PipelineValidationError(f"{node.node_id} artifact drifted")
             elif isinstance(node, GenerationNode):
-                _verify_generation(spec, node, materialize=True)
+                _verify_generation(spec.roots[node.root_id], node, materialize=True)
             elif not _completed_command_outputs_match(node, existing):
                 raise PipelineValidationError(
                     f"{node.node_id} declared command outputs drifted"
@@ -3778,7 +3824,7 @@ def _execute_node(
             raise PipelineValidationError(f"{node.node_id} artifact differs")
         return _write_receipt(spec, node, ReceiptState.COMPLETED, 1, node.sha256)
     if isinstance(node, GenerationNode):
-        detail = _verify_generation(spec, node, materialize=True)
+        detail = _verify_generation(spec.roots[node.root_id], node, materialize=True)
         return _write_receipt(spec, node, ReceiptState.COMPLETED, 1, detail)
     if node.effect is CommandEffect.READ_ONLY_EXTERNAL and not allow_external_read:
         raise PipelineExecutionError(
