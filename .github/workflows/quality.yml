@@ -190,6 +190,7 @@ jobs:
           tools/merge_readiness.py
           tools/portfolio_adverse_loss.py
           tools/portfolio_attribution.py
+          tools/attribution_reference_inputs.py
           tools/portfolio_attribution_returns.py
           tools/portfolio_current_dependence.py
           tools/portfolio_decomposition_evidence_modes.py
