@@ -53,12 +53,17 @@ def _p123() -> Files:
 
 def _schwab() -> Files:
     total = {"accountValue": 7.0, "cashInvestments": 7.0, "marketValue": 0}
+    group = {"holdingsRows": [{"marketValue": {"val": 7.0}}]}
     page = lambda amount, mark: json.dumps(  # noqa: E731
-        {"bookmark": mark, "brokerageTransactions": [{"amount": amount}]}
+        {
+            "bookmark": mark,
+            "toDate": "12/18/2026",
+            "brokerageTransactions": [{"amount": amount}],
+        }
     )
     return {
         "holdings.v2.json": json.dumps(
-            {"accounts": [{"totals": total}], "accountTotals": {"accountValue": 7.0}, "priceDate": CUT}
+            {"accounts": [{"totals": total, "groupedPositions": [group]}], "accountTotals": {"accountValue": 7.0}, "priceDate": CUT}
         ),
         "balances.historical/account-1825d6880d891d57.json": json.dumps(
             {"histories": {_us(d): {"AccountValue": 7.0} for d in DAYS}}
@@ -77,10 +82,11 @@ def _quantbase() -> Files:
             "symbol,quantity,value,latest_price,percentage", "$USD,10,10,1,10", "SH,9,90,10,90"
         ),
         "account_activity.csv": _csv(
-            "activity_type,symbol,quantity,filled_at", "order,SH,12,x", "order,SH,-3,x", "order,SH,5,"
+            "activity_type,symbol,quantity,filled_at", "order,SH,12,x", "order,SH,-3,x", "order,SH,5,",
+            "order,GLD,2,x", "order,GLD,-2,x",
         ),
         "volatis_strategy_rebalance_history.csv": _csv(
-            "date,symbol,proportion", "2026-12-04,SH,0.5", "2026-12-04,SHV,0.5"
+            "date,symbol,proportion", "2026-12-01,SHV,1", "2026-12-04,SH,1"
         ),
     }  # fmt: skip
 
@@ -121,8 +127,9 @@ def _french() -> Files:
 
 def _ibkr() -> Files:
     text = (
-        '<r><EquitySummaryByReportDateInBase accountId="A" reportDate="{0:%Y%m%d}" total="5"/>'
-        '<ChangeInNAV accountId="A" toDate="{0:%Y%m%d}" endingValue="5"/></r>'
+        '<r><FlexStatement><EquitySummaryByReportDateInBase accountId="A" reportDate="{0:%Y%m%d}" total="5" stock="4"/>'
+        '<OpenPosition positionValue="2" fxRateToBase="2" levelOfDetail="SUMMARY"/>'
+        '<ChangeInNAV accountId="A" toDate="{0:%Y%m%d}" startingValue="5" endingValue="5"/></FlexStatement></r>'
     )
     return {f"flex-{i}/statement.xml": text.format(d) for i, d in enumerate(DAYS)}
 
@@ -159,18 +166,79 @@ def _grizzly() -> Files:
 
 
 def _composer() -> Files:
-    text = "Individual\n$12.00\nAvailable Cash\n$2.00\nBuy\n(-$1.00)\n$9.00\n$10.00\n"
+    text = "Individual\n$12.00\nAvailable Cash\n$2.00\nBuy\n(-$1.00)\n$9.00\n$10.00\nNov 20, 2026\n→\nDec 18, 2026\n"
     return {"portfolio.txt": text, "documents_2026.txt": "Nov 2026"}
 
 
 def _cash() -> Files:
     text = "Account Value\n$9.00\nCash & Cash Investments\n$4.00\nMarket Value\n$5.00\n"
-    return {"schwab-balances-1.txt": text}
+    text += "11:29:54 PM ET, 12/20/2026\nAccount ending in "
+    return {f"schwab-balances-{i}.txt": f"{text}{i}{i}{i}\n" for i in range(1, 9)}
 
 
 def _prices() -> Files:
-    text = _csv("symbol,date,close", *(f"SHV,{d},1" for d in DAYS))
+    text = _csv(
+        "symbol,date,close", *(f"{s},{d},1" for s in ("SHV", "TQQQ") for d in DAYS)
+    )
     return {"prices-a.csv": text, "prices-b.csv": text}
+
+
+def _eurusd() -> Files:
+    text = _csv("symbol,date,close", *(f"EURUSD=X,{d},1.1000" for d in DAYS))
+    bars = {"timestamp": [0] * 5, "indicators": {"quote": [{"close": [1.1] * 5}]}}
+    raw = json.dumps({"chart": {"result": [bars]}})
+    return {"prices-a.csv": text, "prices-b.csv": text, "raw-a-EURUSD=X.json": raw}
+
+
+def _robuxio() -> Files:
+    rows = [{"date": str(d), "Robuxio High Vol": 1.5} for d in DAYS]
+    doc = {"performance": {"cumulative": rows}}
+    return {"api_benchmarks_robuxio__period-all.json": json.dumps(doc)}
+
+
+def _eu_model() -> Files:
+    day = "12/18/2026"
+
+    def trade(i: int, kind: str, shares: int) -> dict[str, Any]:
+        return {"transId": i, "mktUid": 7, "type": kind, "shares": shares}
+
+    page = lambda *rows: json.dumps({"total": 3, "list": rows})  # noqa: E731
+    curve = {
+        "date": "2026-12-16",
+        "dateLast": CUT,
+        "data": [[0, 1.0], [1, 1.1], [1, 1.2]],
+    }
+    return {
+        "r2g_1764562_dm_true.json": json.dumps({"endDt": day, "lastRebal": day, "liquidationValue": 1200.0}),
+        "r2g_1764562_perf-full.json": json.dumps({"perfData": curve}),
+        "r2g_1764562_holdings.json": json.dumps({"lastRebalance": day, "holdings": [{"mktUid": 7, "shares": 6, "priceClose": 2, "mktVal": 12}]}),
+        "r2g_1764562_transactions_page_0000.json": page(trade(1, "BUY", 5), trade(2, "BUY", 3)),
+        "r2g_1764562_transactions_page_0001.json": page(trade(3, "SELL", 2)),
+    }  # fmt: skip
+
+
+def _ai_factor() -> Files:
+    stem = "strategy_1913284_app_investment_"
+    curve = {
+        "date": "2026-12-16",
+        "dateLast": CUT,
+        "data": [[0, 1.0], [1, 1.1], [1, 1.2]],
+    }
+    held = {
+        "positions": [
+            {"ticker": "AAA", "shares": 4, "currentPrice": 10.0, "value": 40.0}
+        ]
+    }
+    return {
+        f"{stem}perfdata_init.json": json.dumps(curve),
+        f"{stem}resource.json": json.dumps({"posCnt": 1, "stats": {"mktVal": 40.0}}),
+        f"{stem}holdings.json": json.dumps(held),
+        f"{stem}trans.csv": _csv(
+            "Date,Type,Ticker,Name,Shares,Price,Commiss,Amount,Note",
+            "2026-12-16,BUY,AAA,Name,5,10,0,-50,",
+            "2026-12-17,SELL,AAA,Name,1,10,0,10,",
+        ),
+    }  # fmt: skip
 
 
 GOOD: dict[str, Callable[[], Files]] = {
@@ -187,7 +255,10 @@ GOOD: dict[str, Callable[[], Files]] = {
     "john_hancock_nav": _john_hancock,
     "grizzlybulls_signals": _grizzly,
     "governed_price_tqqq_shv": _prices,
+    "governed_price_eurusd": _eurusd,
+    "robuxio_track_record": _robuxio,
 }
+MORE = {"eu_model": _eu_model, "ai_factor": _ai_factor}  # P123 files that are not books
 
 
 def _without(row: str) -> Callable[[str], str]:
@@ -235,11 +306,29 @@ BROKEN: list[tuple[str, str, Callable[[str], str] | None, str, str]] = [
     ("grizzlybulls_signals", "x-live.body", _without("2026-12-04"), "grizzlybulls_blended", "FILES_END_ON_DIFFERENT_TRADES"),
     ("composer_balance", "portfolio.txt", _swap("$2.00", "$3.00"), "composer_portfolio", "VALUE_IS_NOT_CASH_PLUS_POSITIONS"),
     ("governed_price_tqqq_shv", "prices-b.csv", _swap("14,1", "14,2"), "governed_prices_a", "TWO_PULLS_DIFFER"),
+    ("p123_model_live", "strategy_1853536_holdings.csv", _without("BBB"), "p123_1853536_holdings", "POSITION_MISSING"),
+    ("schwab_balances_nav", "holdings.v2.json", _swap('"val": 7.0', '"val": 6.0'), "schwab_holdings", "POSITION_MISSING"),
+    ("schwab_daily_cash", "schwab-balances-8.txt", None, "schwab_cash_balances", "ACCOUNT_PAGE_MISSING"),
+    ("vtma_volatis_robuxio_models", "account_activity.csv", _without("GLD,-2"), "quantbase_activity", "SHARES_DIFFER_FROM_TRADES"),
+    ("vtma_volatis_robuxio_models", "volatis_strategy_rebalance_history.csv", _without("SH,1"), "quantbase_volatis_rebalances", "HOLDINGS_DIFFER_FROM_LAST_REBALANCE"),
+    ("matrixport_margin", "nav_daily.csv", _without("2026-12-16"), "matrixport_nav", "DAYS_MISSING"),
+    ("ibkr_flex_history", "flex-2/statement.xml", _swap('startingValue="5"', 'startingValue="4"'), "ibkr_flex_statement", "NAV_DOES_NOT_CHAIN"),
+    ("ibkr_flex_history", "flex-2/statement.xml", _swap("OpenPosition", "ClosedPosition"), "ibkr_flex_statement", "POSITION_MISSING"),
+    ("governed_price_tqqq_shv", "prices-b.csv", _without("TQQQ"), "governed_prices_a", "TWO_PULLS_DIFFER"),
+    ("governed_price_eurusd", "raw-a-EURUSD=X.json", _swap("1.1", "1.2"), "governed_eurusd_chart", "TWO_PULLS_DIFFER"),
+    ("robuxio_track_record", "api_benchmarks_robuxio__period-all.json", _pop("performance", "cumulative", 2), "robuxio_high_vol", "DAYS_MISSING"),
+    ("eu_model", "r2g_1764562_transactions_page_0001.json", None, "p123_1764562_trades", "PAGE_MISSING"),
+    ("eu_model", "r2g_1764562_transactions_page_0001.json", _swap('"shares": 2', '"shares": 1'), "p123_1764562_trades", "SHARES_DIFFER_FROM_TRADES"),
+    ("eu_model", "r2g_1764562_holdings.json", _swap("12/18", "12/14"), "p123_1764562_holdings", "HOLDINGS_OLDER_THAN_THE_MODEL"),
+    ("eu_model", "r2g_1764562_perf-full.json", _swap("1.2", "1.3"), "p123_1764562_returns", "CURVE_DOES_NOT_END_ON_THE_MODEL_VALUE"),
+    ("ai_factor", "strategy_1913284_app_investment_holdings.json", _swap('"value": 40.0', '"value": 40.03'), "p123_1913284_account", "VALUE_IS_NOT_CASH_PLUS_POSITIONS"),
+    ("ai_factor", "strategy_1913284_app_investment_trans.csv", _without("SELL"), "p123_1913284_trades", "SHARES_DIFFER_FROM_TRADES"),
     ("tt_qsi_series", "tt-hokey-pokey__holdings-history.json", lambda _t: "<html>", "tt_hokey_pokey_trades", "UNREADABLE"),
 ]  # fmt: skip
 
 
 def _gaps(root: Path, sid: str, files: Files) -> dict[str, str]:
+    sid = "p123_model_live" if sid in MORE else sid
     run = root / sid / "run1"
     for name, text in files.items():
         path = run / "raw" / name
@@ -250,17 +339,19 @@ def _gaps(root: Path, sid: str, files: Files) -> dict[str, str]:
     return {item.item_id: reason for item, reason, _end in gaps}
 
 
-@pytest.mark.parametrize("sid", GOOD)
+@pytest.mark.parametrize("sid", [*GOOD, *MORE])
 def test_a_good_capture_passes(tmp_path: Path, sid: str) -> None:
     # items these few files do not cover stay missing; none of the captured ones is refused
-    assert set(_gaps(tmp_path, sid, GOOD[sid]()).values()) <= {"ITEM_MISSING"}
+    files = {**GOOD, **MORE}[sid]()
+    gaps = set(_gaps(tmp_path, sid, files).values())
+    assert gaps <= {"ITEM_MISSING"}
 
 
 @pytest.mark.parametrize("sid,name,edit,item,code", BROKEN)
 def test_one_lost_or_wrong_thing_refuses_the_item(
     tmp_path: Path, sid: str, name: str, edit: Any, item: str, code: str
 ) -> None:
-    files = GOOD[sid]()
+    files = {**GOOD, **MORE}[sid]()
     text = files.pop(name)
     if edit is not None:
         files[name] = edit(text)
@@ -297,11 +388,14 @@ def test_record_holds_the_login_until_the_numbers_close(tmp_path, capsys) -> Non
             path = tmp_path / "composer_balance" / run / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        day = date.today().isoformat()
+        day = CUT
         argv = ["--record", str(tmp_path / "composer_balance" / run), "--source"]
         return cr.main([*argv, "composer_balance", "--cutoff", day])
 
-    bad = {**_composer(), "portfolio.txt": _composer()["portfolio.txt"][:40]}
+    bad = {
+        **_composer(),
+        "portfolio.txt": _composer()["portfolio.txt"].replace("Individual", "x"),
+    }
     assert capture("run1", bad) == 1
     out = capsys.readouterr().out
     assert "ITEM_NUMBERS_BALANCE_NOT_ON_PAGE" in out and "KEEP COMPOSER OPEN" in out
@@ -318,3 +412,33 @@ def test_a_missing_hand_export_stops_the_refresh_by_name() -> None:
     assert cr.verdict([row]).startswith(
         "CANNOT PROCEED: qsi_subscription_archive is missing. download the archive"
     )
+
+
+def test_an_undated_file_needs_its_dated_sibling_from_the_same_run(tmp_path) -> None:
+    files = _composer()
+    documents = {"documents_2026.txt": files.pop("documents_2026.txt")}
+    assert _gaps(tmp_path, "composer_balance", documents)["composer_documents"] == (
+        "ITEM_NO_DATE"
+    )
+
+
+def test_only_the_french_factors_may_be_dated_by_the_capture_day() -> None:
+    undated = {
+        s.source_id
+        for s in SOURCES.values()
+        for i in s.items
+        if i.rule in ("CAPTURED", "ENDED") and not (i.field or i.dated_by)
+    }
+    assert undated == {"french_factors"}
+
+
+def test_ibkr_statements_must_start_at_the_last_release(tmp_path, capsys) -> None:
+    run = tmp_path / "ibkr_flex_history" / "run1"
+    for name, text in _ibkr().items():
+        (run / name).parent.mkdir(parents=True)
+        (run / name).write_text(text, encoding="utf-8")
+    argv = ["--record", str(run), "--source", "ibkr_flex_history", "--cutoff", CUT]
+    with pytest.raises(SystemExit):
+        cr.main(argv)
+    assert cr.main([*argv, "--since", "2026-12-11"]) == 1
+    assert "ITEM_STARTS_LATE" in capsys.readouterr().out

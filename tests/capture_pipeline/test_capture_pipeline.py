@@ -63,7 +63,7 @@ def sources_of(s):
 def test_real_contract_loads_with_real_readers_and_tools():
     s = cp.load_sources(CONTRACT, repo_root=ROOT)
     assert (
-        len(s) == 14
+        len(s) == 16
         and all(x.items for x in s.values())
         and all(x.closure_checks for x in s.values())
     )
@@ -1128,7 +1128,7 @@ def test_yahoo_items_are_exactly_the_groups_the_capture_tool_fetches(real_source
     groups = [
         g[0]
         for gs in (
-            y.BASE_GROUPS, y.STYLE_GROUPS, y.SECTOR_GROUPS, y.HELD_GROUPS, y.QSI_GROUPS, y.QB_GROUPS, y.FX_GROUPS,
+            y.BASE_GROUPS, y.STYLE_GROUPS, y.SECTOR_GROUPS, y.HELD_GROUPS, y.QSI_GROUPS, y.QB_GROUPS, y.TT_GROUPS, y.FX_GROUPS,
         )
         for g in gs
     ]  # fmt: skip
@@ -1142,7 +1142,7 @@ def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys, monkeypatch):
     run = tmp_path / "composer_balance" / "run1"
     run.mkdir(parents=True)
     for name, day in (("portfolio.txt", 18), ("documents_2026.txt", 20)):
-        (run / name).write_text("x")
+        (run / name).write_text("→\nDec 18, 2026\n", encoding="utf-8")
         stamp = date(2026, 12, day).toordinal() - date(1970, 1, 1).toordinal()
         os.utime(run / name, (stamp * 86400 + 43200,) * 2)
     argv = ["--record", str(run), "--source", "composer_balance"]

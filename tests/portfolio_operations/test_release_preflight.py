@@ -586,13 +586,14 @@ def test_the_authority_release_and_a_terminal_one_are_never_retired(
 
 
 def _earlier_cutoff(w: dict[str, Any], captures: Path, day: str) -> str:
-    """The captures, with the one-day John Hancock page taken on that earlier cutoff."""
+    """The captures, with the one-day pages (John Hancock, Composer) taken on that earlier cutoff."""
 
     copy = w["tmp"] / "captures"
     shutil.copytree(captures, copy)
     sources = cp.load_sources(pf.CAPTURE_CONTRACT, repo_root=REPO_ROOT)
-    shutil.rmtree(copy / "john_hancock_nav")
-    write_captures(cp, copy, {"john_hancock_nav": sources["john_hancock_nav"]}, day)
+    for sid in ("john_hancock_nav", "composer_balance"):
+        shutil.rmtree(copy / sid)
+        write_captures(cp, copy, {sid: sources[sid]}, day)
     return str(copy)
 
 

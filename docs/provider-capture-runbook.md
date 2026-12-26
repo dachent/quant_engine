@@ -31,6 +31,12 @@ do the public sources (no login) in parallel or afterwards, not in between.
 A failed item prints `ITEM_MISSING`, `ITEM_STALE`, `ITEM_NO_DATE`, `ITEM_TAMPERED` (the file changed
 after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are named below).
 
+**The date rule.** The last date **inside** the file must reach the cutoff. File times count for nothing:
+unzipping an old file gives it today's time. A file that carries no date (a holdings list, a trade ledger)
+is dated by its sibling from the **same run**, named as `dated_by` in the contract, so download them
+together. The only exception is the French factors, which the library publishes late. Closed strategies and
+stopped simulations are held to the day they ended.
+
 ## Order
 
 | # | Login | Source ids |
@@ -42,7 +48,7 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 | 5 | Composer | `composer_balance` |
 | - | stored key, no sign-in | `ibkr_flex_history`, `matrixport_margin` |
 | - | owner's file | QSI archive, in `tt_qsi_series` |
-| - | public | `tt_qsi_series`, `yahoo_market_data`, `governed_price_tqqq_shv`, `french_factors` |
+| - | public | `tt_qsi_series` first, then `yahoo_market_data`, `governed_price_tqqq_shv`, `governed_price_eurusd`, `robuxio_track_record`, `french_factors` |
 | - | built from the above | `model_vs_actual_audit_input` |
 | - | closed 2026-12-04 | `grizzlybulls_signals` (keep the last capture; no new login) |
 
@@ -54,11 +60,12 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
   `tools/schwab_zf_capture.py` (or `record_schwab_pages`) for the Balances pages. Browser port 9334.
   Details: `docs/providers/schwab-refresh-path.md`.
 - **QC:**
-  - accounts add up to the grand total; each account = cash + positions;
+  - accounts add up to the grand total; each account = cash + positions, and its listed positions add up
+    to it;
   - balance history has every calendar day;
   - transaction pages are complete (the last page has no "more" mark), and **all trades of an account
     add up to its cash to the cent** (`TRADES_DO_NOT_SUM_TO_CASH` = rows are missing);
-  - each Balances page shows account value = cash + market value.
+  - every Balances page shows account value = cash + market value, and all eight accounts have a page.
 - **Limit:** Schwab serves four years. The sum-to-cash check needs an account's whole life, so it holds
   until February 2028 for the oldest account.
 
@@ -68,7 +75,7 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
   to the last finished quarter (history).
 - **How:** `record_john_hancock` in `tools/capture_stages/recorders.py`.
 - **QC:** the page's "as of" date is the cutoff itself; its investments add up to its balance; opening
-  balance + activity = closing balance in each statement.
+  balance + activity = closing balance in each statement; no quarter is missing between the first and last.
 - **Trap:** the page shows its latest day only. Capture it before the next market day's value replaces it.
 - **Trap:** the "Brokerage Account" line is the Schwab account that Schwab reports itself. The builder leaves
   it out of the John Hancock value; adding it counts the same money twice (the 12/18 release did).
@@ -78,7 +85,7 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 - **Get:** for each book in the contract, three files taken **together**: daily performance, transactions,
   holdings. Also the dated holdings page of two books, the EU designer model (summary, performance, every
   ledger page, holdings) and the followed AI Factor strategy (performance, account, trades, holdings).
-- **How:** one allowlist with all of it, then one run:
+- **How:** one allowlist with all of it, then **one** run (rehearse it with `run --dry-run`, no login needed):
   `python -m tools.p123_cdp_fetcher make-allowlist --out <a.json> --page-record --book <id> ... --designer-model <id> --route <kind>:<id> ...`,
   then `python -m tools.p123_cdp_fetcher run --cdp-url <port> --allowlist <a.json> --allowlist-sha256 <printed hash> --download-dir <run dir> --as-of <D> --no-reference`.
   Details: `docs/providers/p123-capture.md`.
@@ -86,11 +93,16 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
   - every trading day of the last year is there; equity = cash + positions on every day;
   - **trades add up to the cash line** within $1 (after accrued dividends);
   - holdings value = shares x price, and held shares = bought minus sold (tickers with a split excepted);
-  - designer and followed strategies: the rows reach the end date the chart states; no ledger page is
-    skipped.
+  - a position the trades leave open must be in the holdings file (`POSITION_MISSING`);
+  - dated holdings pages: the page's own "Quick Stats as of" date reaches the cutoff;
+  - EU designer model: the ledger holds as many trades as the site states; the trades net to the held
+    shares; the holdings carry the model's last rebalance date; the curve ends on the model's value;
+  - AI Factor strategy: as many positions as the site states, adding up to its market value; the trades net
+    to the held shares. **No real trade file of it was ever captured before 2026-12: if this check refuses
+    a file that looks right, keep the login open and compare the two by hand.**
 - **Traps:** an empty file with only a header is what the site returns when its page was not ready;
-  download it again. Two stopped simulations hold nothing and export one cash row; the contract marks
-  them `ENDED` and only their performance file is checked.
+  download it again. Two stopped simulations hold nothing: the site serves "no rows" and one cash row, and
+  exactly that is accepted.
 
 ## Quantbase
 
@@ -99,7 +111,7 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
   `tools/quantbase_har_to_csv.py convert`. Record the converted CSV directory. The recording itself
   carries login tokens: keep it out of synced folders. Convert **before** releasing the login.
 - **QC:** price history has every calendar day; return = value over cost; **filled orders add up to the
-  held shares**; holdings value = shares x price; holding weights add up to 100%; each rebalance adds up
+  held shares, and to zero for every symbol no longer held**; the last rebalance names the symbols held now; holdings value = shares x price; holding weights add up to 100%; each rebalance adds up
   to 100%.
 
 ## Composer
@@ -111,22 +123,21 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 
 ## IBKR
 
-- **Get:** one Flex statement per trading day, **from the day after the last release's cutoff** to the
-  cutoff, all accounts.
+- **Get:** one Flex statement per trading day, **from the last release's cutoff** to the cutoff, all accounts.
 - **How:** `python -m quant_engine.ibkr.capture build-plan --first-day ... --last-day ...`, then `live`.
   The token comes from the key vault. If it is refused as expired, the owner renews it on the IBKR site.
-- **QC:** each account's daily total = the ending value of its NAV-change report; no trading day is
-  missing between the run's first and last day.
-- **Limit:** the check cannot know where the last release ended, so the first day of the plan is yours to
-  get right.
+- **QC:** record it with `--since <the last release's cutoff>`; a run that starts later is refused
+  (`ITEM_STARTS_LATE`). Each account's daily total = the ending value of its NAV-change report; its
+  positions add up to its stock value; each day opens where the day before closed; no trading day is
+  missing. An account may move on a market holiday, which has no statement; on no other day.
 
 ## Matrixport
 
 - **Get:** daily NAV, daily holdings, current holdings, subscriptions.
 - **How:** `quant-engine-matrixport run` with the stored key; record the `csv` directory's run.
 - **QC:** daily holdings has every calendar day; value = shares x NAV every day; current shares = newest
-  daily shares = subscribed minus redeemed. The provider's own NAV list skips some days; daily holdings
-  does not.
+  daily shares = subscribed minus redeemed. The provider's own NAV list skips some days; it must hold
+  every day for which daily holdings shows a NAV.
 
 ## QSI
 
@@ -134,23 +145,34 @@ after it was recorded: capture again) or `ITEM_NUMBERS_<code>` (the codes are na
 - **How:** first look in the owner's QSI strategy folder for a newer file than the
   last one used. If there is none, the table stops with `CANNOT PROCEED: qsi_subscription_archive`; ask.
 - **QC:** the archive opens with the history builder's own reader and its newest week ends on
-  the cutoff or later.
+  the cutoff or later; no week is missing.
 
 ## TuringTrader
 
 - **Get:** for each strategy: performance chart, allocation history, current holdings.
 - **How:** `python tools/tt_public_capture.py capture --out <run dir> --cutoff <D>`.
 - **QC:** every trading day of the last year, no day twice, values above zero; allocations are present and
-  between 0 and 125%.
+  between 0 and 125%; the current holdings add up to 100% (within 5).
+- **Trap:** the current holdings already show an order for the next day, so they may differ from the last row
+  of the allocation history. That is the provider's timing, not a bad file.
 
 ## Yahoo and governed prices
 
-- **Get:** every price group in the contract; TQQQ and SHV pulled twice.
+- **Get:** every price group in the contract; TQQQ and SHV pulled twice; EURUSD=X pulled twice, from
+  2008-01-01.
 - **How:** `python tools/yahoo_refresh_capture.py run --cutoff <D> --label <L> --out-root <run dir>`;
-  `python tools/capture_governed_price.py --symbols TQQQ,SHV --start ... --end ... --out-dir <run dir>`.
+  `python tools/capture_governed_price.py --symbols TQQQ,SHV --start ... --end ... --out-dir <run dir>`;
+  the same with `--symbols EURUSD=X --start 2008-01-01` for `governed_price_eurusd`.
 - **QC:** every requested ticker is there, all end on the same day, every trading day of the last year (a
   foreign listing keeps its own holidays: no hole over seven days), no day twice, close between low and
-  high; the two governed pulls are identical.
+  high; the two governed pulls are identical. The TuringTrader price group must hold every ticker the
+  strategies held, so capture TuringTrader first; add a missing one to `TT_GROUPS`.
+
+## Robuxio
+
+- **Get:** the published High Vol track record.
+- **How:** `python tools/robuxio_capture.py --out-dir <run dir>`.
+- **QC:** every calendar day; the newest one reaches the cutoff.
 
 ## French factors
 

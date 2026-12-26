@@ -12,16 +12,17 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
-    import capture_pipeline as cp
-    import schwab_cash as sc
-    import statement_browser as sb
-except ImportError:  # pragma: no cover - imported as tools.capture_stages.adapters
     from tools import capture_pipeline as cp
     from tools.capture_stages import schwab_cash as sc
     from tools.capture_stages import statement_browser as sb
+except ImportError:  # pragma: no cover - a script in tools/ imported it
+    if not TYPE_CHECKING:  # one name per module for mypy
+        import capture_pipeline as cp
+        from capture_stages import schwab_cash as sc
+        from capture_stages import statement_browser as sb
 
 Checks = dict[str, Callable[[], "cp.CheckResult"]]
 

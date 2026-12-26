@@ -284,8 +284,16 @@ def test_held_qsi_and_qb_kinds_are_driver_valid_and_cover_their_tickers() -> Non
     assert len(qsi_tickers) == 15 and len(set(qsi_tickers)) == 15
     assert all(len(g["symbols"]) == 1 for g in qsi["groups"])
     qb = y.build_config("qb", CUTOFF, "R4")
-    assert [g["symbols"] for g in qb["groups"]] == [["SH"], ["GLD"], ["TQQQ"]]
-    for kind, config in (("held", held), ("qsi", qsi), ("qb", qb)):
+    assert [g["symbols"] for g in qb["groups"]] == [
+        ["SH"],
+        ["GLD"],
+        ["TQQQ"],
+        ["SHV"],
+        ["UVXY"],
+    ]
+    tt = y.build_config("tt", CUTOFF, "R4")
+    assert [len(g["symbols"]) for g in tt["groups"]] == [44]
+    for kind, config in (("held", held), ("qsi", qsi), ("qb", qb), ("tt", tt)):
         assert config == y.build_config(kind, CUTOFF, "R4")
         assert y.config_sha256(config) != y.config_sha256(
             y.build_config(kind, date(2026, 11, 13), "R4")

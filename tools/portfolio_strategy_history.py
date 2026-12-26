@@ -3490,8 +3490,13 @@ def verify_qsi_refresh_bundle(
 def qsi_archive_end(path: Path) -> date:
     """The end of the newest week a QSI current subscription archive holds."""
 
-    end: date = max(item["end"] for item in _qsi_current_archive_weeks(path)[0])
-    return end
+    return qsi_archive_week_ends(path)[-1]
+
+
+def qsi_archive_week_ends(path: Path) -> list[date]:
+    """The end of every week the archive holds, in order."""
+
+    return sorted(item["end"] for item in _qsi_current_archive_weeks(path)[0])
 
 
 def write_qsi_refresh_bundle(

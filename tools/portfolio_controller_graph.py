@@ -185,6 +185,7 @@ _PATH_STAGES = {
     "schemas/portfolio/model-vs-actual-derive-spec.schema.json": ["panel"],
     # Offline producers and generators: none is imported by a stage handler.
     "tools/capture_governed_price.py": [],
+    "tools/robuxio_capture.py": [],
     "tools/statement_nav_generation.py": [],
     "tools/release_note.py": [],
     "tools/portfolio_model_vs_actual_derive.py": ["panel"],

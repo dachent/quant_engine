@@ -15,20 +15,21 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import xml.etree.ElementTree as ET
 
-from quant_engine.core.market_calendar import is_nyse_trading_day
+from quant_engine.core import is_nyse_trading_day
 
 try:
-    import adapters
-    import capture_pipeline as cp
-    import statement_browser as sb
-except ImportError:  # pragma: no cover - imported as tools.capture_stages.item_numbers
     from tools import capture_pipeline as cp
     from tools.capture_stages import adapters, statement_browser as sb
+except ImportError:  # pragma: no cover - a script in tools/ imported it
+    if not TYPE_CHECKING:  # one name per module for mypy
+        import capture_pipeline as cp
+        from capture_stages import adapters, statement_browser as sb
 
 LOOKBACK = timedelta(days=365)  # older days were checked by the refresh that added them
+SCHWAB_ACCOUNTS = 8  # one Balances page each
 CASH_TOL = 1.0  # P123 rounds every trade to the cent; the largest real gap was 0.30
 
 
@@ -115,23 +116,64 @@ def _p123(path: Path, root: Path, kind: str) -> None:
         _need(abs(gap) <= abs(shares) * 0.0051 + 1, "VALUE_IS_NOT_SHARES_X_PRICE")
         if r["Ticker"] not in split:
             _need(abs(shares - traded[r["Ticker"]]) <= 0.51, "SHARES_DIFFER_FROM_TRADES")  # fmt: skip
+    listed = split | {r["Ticker"] for r in held}
+    _need(all(abs(n) <= 0.51 for t, n in traded.items() if t not in listed), "POSITION_MISSING")  # fmt: skip
     return None
+
+
+def _beside(path: Path, part: str) -> Any:
+    stem = path.name.partition("_app_investment_")[0]
+    return _json(path.with_name(f"{stem}_app_investment_{part}.json"))
 
 
 def _p123_other(path: Path) -> None:
     if path.suffix == ".html":
         _need(path.read_text(encoding="utf-8", errors="replace").count("<tr") > 1, "NO_ROWS")  # fmt: skip
         return
-    if path.suffix == ".csv":
-        _need(bool(_rows(path)), "NO_ROWS")
+    if path.name.endswith("_app_investment_trans.csv"):
+        trades = _rows(path)
+        _need(bool(trades), "NO_ROWS")
+        held = _beside(path, "holdings")["positions"]
+        net: Counter[str] = Counter()
+        for r in trades:
+            net[r["Ticker"]] += {"BUY": 1, "SELL": -1}.get(r["Type"].upper(), 0) * abs(_n(r["Shares"]))  # type: ignore[assignment]  # fmt: skip
+        other = {r["Ticker"] for r in trades if r["Type"].upper() == "SPLIT"}
+        _need(
+            all(abs(net[r["ticker"]] - r["shares"]) <= 0.51 for r in held if r["ticker"] not in other),
+            "SHARES_DIFFER_FROM_TRADES",
+        )  # fmt: skip
         return
     doc = _json(path)
     _need(bool(doc), "NO_ROWS")
     if m := re.fullmatch(r"(.*_page_)(\d+)\.json", path.name):
         pages = sorted(int(p.stem.rsplit("_", 1)[1]) for p in path.parent.glob(f"{m[1]}*.json"))  # fmt: skip
         _need(pages[0] <= 1 and pages == list(range(pages[0], pages[-1] + 1)), "PAGE_MISSING")  # fmt: skip
+        ledger = {
+            r["transId"]: r
+            for p in path.parent.glob(f"{m[1]}*.json")
+            for r in _json(p)["list"]
+        }
+        _need(len(ledger) == doc["total"], "PAGE_MISSING")  # the site states the total
+        owned: Counter[int] = Counter()
+        for r in ledger.values():
+            owned[r["mktUid"]] += {"BUY": 1, "SELL": -1}.get(r["type"].upper(), 0) * abs(r["shares"])  # fmt: skip
+        held = _json(path.with_name(m[1].replace("_transactions_page_", "_holdings") + ".json"))["holdings"]  # fmt: skip
+        _need(all(abs(owned[r["mktUid"]] - r["shares"]) <= 0.51 for r in held), "SHARES_DIFFER_FROM_TRADES")  # fmt: skip
+        return
     if not isinstance(doc, dict):
         return
+    if path.name.startswith("r2g_") and "_dm_true" not in path.name:
+        model = _json(next(path.parent.glob("r2g_*_dm_true.json")))
+        if "perfData" in doc:
+            curve = [r[1] for r in doc["perfData"]["data"] if r[1] is not None]
+            _need(abs(curve[-1] * 1000 - model["liquidationValue"]) <= 0.1, "CURVE_DOES_NOT_END_ON_THE_MODEL_VALUE")  # fmt: skip
+        else:
+            _need(doc["lastRebalance"] == model["lastRebal"], "HOLDINGS_OLDER_THAN_THE_MODEL")  # fmt: skip
+    if path.name.endswith("_app_investment_resource.json"):
+        held = _beside(path, "holdings")["positions"]
+        _need(len(held) == doc["posCnt"], "POSITION_MISSING")
+        gap = sum(r["value"] for r in held) - doc["stats"]["mktVal"]
+        _need(abs(gap) <= 0.01 * (len(held) + 1), "VALUE_IS_NOT_CASH_PLUS_POSITIONS")
     chart = doc.get("perfData", doc)
     if isinstance(chart, dict) and "dateLast" in chart:
         # rows carry the days since the row before, so a dropped row moves the end date
@@ -162,24 +204,34 @@ def _schwab(path: Path, root: Path, kind: str) -> None:
         for t in totals:
             gap = t.get("marketValue", 0) + t["cashInvestments"] - t["accountValue"]
             _need(abs(gap) <= 0.01, "VALUE_IS_NOT_CASH_PLUS_POSITIONS")
+        for a in doc["accounts"]:
+            rows = [r for g in a["groupedPositions"] for r in g["holdingsRows"]]
+            gap = sum(_n(r["marketValue"]["val"]) for r in rows) - a["totals"]["accountValue"]  # fmt: skip
+            _need(abs(gap) <= 0.01, "POSITION_MISSING")
         return
     files = sorted(path.parent.glob("[0-9][0-9][0-9][0-9].json"))
     _need([int(f.stem) for f in files] == list(range(len(files))), "PAGE_MISSING")
     pages = [_json(f) for f in files]
     _need(not pages[-1]["bookmark"] and all(p["bookmark"] for p in pages[:-1]), "PAGE_MISSING")  # fmt: skip
+    _need(len({len(p["brokerageTransactions"]) for p in pages[:-1]}) <= 1, "ROW_MISSING")  # full pages  # fmt: skip
     # shortcut: true while an account's whole life is inside Schwab's four-year window (all are, until 2028-02)
     cash = sum(_n(r["amount"]) for p in pages for r in p["brokerageTransactions"])
     _need(any(abs(cash - t["cashInvestments"]) <= 0.01 for t in totals), "TRADES_DO_NOT_SUM_TO_CASH")  # fmt: skip
 
 
 def _schwab_cash(path: Path, root: Path, kind: str) -> None:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    found = []
-    for label in ("Account Value", "Cash & Cash Investments", "Market Value"):
-        m = re.search(rf"{label}\s+(-?\$[\d,]+\.\d\d)", text)
-        _need(m is not None, "BALANCE_NOT_ON_PAGE")
-        found.append(_n(m[1]))  # type: ignore[index]
-    _need(abs(found[1] + found[2] - found[0]) <= 0.01, "VALUE_IS_NOT_CASH_PLUS_POSITIONS")  # fmt: skip
+    seen = set()
+    for page in root.rglob("schwab-balances-*.txt"):  # one bad page fails the item
+        text = page.read_text(encoding="utf-8", errors="replace")
+        found = []
+        for label in ("Account Value", "Cash & Cash Investments", "Market Value"):
+            m = re.search(rf"{label}\s+(-?\$[\d,]+\.\d\d)", text)
+            _need(m is not None, "BALANCE_NOT_ON_PAGE")
+            found.append(_n(m[1]))  # type: ignore[index]
+        _need(abs(found[1] + found[2] - found[0]) <= 0.01, "VALUE_IS_NOT_CASH_PLUS_POSITIONS")  # fmt: skip
+        if m := re.search(r"Account ending in ([\d ]+)", text):
+            seen.add(m[1].strip())
+    _need(len(seen) >= SCHWAB_ACCOUNTS, "ACCOUNT_PAGE_MISSING")
 
 
 def _john_hancock(path: Path, root: Path, kind: str) -> None:
@@ -193,9 +245,18 @@ def _john_hancock(path: Path, root: Path, kind: str) -> None:
             abs(sum(parts) - _n(total[1])) < 0.005, "INVESTMENTS_DO_NOT_SUM_TO_BALANCE"
         )  # type: ignore[index]
         return
-    quarter = sb.parse_jh_statement(path.read_text(encoding="utf-8", errors="replace"))
-    ok = cp.check_nav_identity(sb.jh_identity_rows([quarter]), chain=False).ok
+    quarters = [
+        sb.parse_jh_statement(p.read_text(encoding="utf-8", errors="replace"))
+        for p in path.parent.glob("stmt-*.txt")
+    ]
+    ok = cp.check_nav_identity(sb.jh_identity_rows(quarters), chain=False).ok
     _need(ok, "OPENING_PLUS_ACTIVITY_IS_NOT_CLOSING")
+    # by date, not by value: John Hancock restates an opening now and then
+    spans = sorted((q["start"], q["end"]) for q in quarters)
+    _need(
+        all(date.fromisoformat(b[0]) - date.fromisoformat(a[1]) == timedelta(days=1) for a, b in zip(spans, spans[1:], strict=False)),
+        "QUARTER_MISSING",
+    )  # fmt: skip
 
 
 def _composer(path: Path, root: Path, kind: str) -> None:
@@ -214,9 +275,12 @@ def _composer(path: Path, root: Path, kind: str) -> None:
 def _ibkr(path: Path, root: Path, kind: str) -> None:
     """Every statement of the run: each account's daily total ties to its ChangeInNAV end, and no trading day is absent."""
     days: dict[str, set[date]] = defaultdict(set)
+    navs: dict[str, dict[str, tuple[float, float]]] = defaultdict(dict)
     for file in root.rglob("*statement.xml"):
         doc = ET.parse(file).getroot()  # noqa: S314 - our own Flex pull
         ends = {(c.get("accountId"), c.get("toDate")): c.get("endingValue") for c in doc.iter("ChangeInNAV")}  # fmt: skip
+        for c in doc.iter("ChangeInNAV"):
+            navs[str(c.get("accountId"))][str(c.get("toDate"))] = (_n(c.get("startingValue")), _n(c.get("endingValue")))  # fmt: skip
         tied = 0
         for r in doc.iter("EquitySummaryByReportDateInBase"):
             account, day = str(r.get("accountId")), str(r.get("reportDate"))
@@ -226,18 +290,44 @@ def _ibkr(path: Path, root: Path, kind: str) -> None:
                 _need(abs(_n(r.get("total")) - _n(end)) <= 0.01, "NAV_DOES_NOT_TIE")
         if file == path:
             _need(tied > 0, "NAV_DOES_NOT_TIE")
+        for s in doc.iter("FlexStatement"):
+            stock = sum(
+                _n(r.get("stock")) for r in s.iter("EquitySummaryByReportDateInBase")
+            )
+            held = sum(
+                _n(p.get("positionValue")) * _n(p.get("fxRateToBase") or 1)
+                for p in s.iter("OpenPosition")
+                if p.get("levelOfDetail", "SUMMARY") == "SUMMARY"
+            )
+            _need(abs(held - stock) <= 0.05, "POSITION_MISSING")
     _need(bool(days), "NO_ROWS")
     for have in days.values():
         _trading_days(have)
+    for by_day in navs.values():
+        for a, b in zip(sorted(by_day), sorted(by_day)[1:], strict=False):
+            if abs(by_day[a][1] - by_day[b][0]) > 0.01:
+                # an account may move on a market holiday, which has no statement; on no other day
+                first, last = (datetime.strptime(d, "%Y%m%d").date() for d in (a, b))
+                between = (
+                    first + timedelta(days=n) for n in range(1, (last - first).days)
+                )
+                _need(any(d.weekday() < 5 for d in between), "NAV_DOES_NOT_CHAIN")
 
 
 def _matrixport(path: Path, root: Path, kind: str) -> None:
     rows = _rows(path)
     _need(bool(rows), "NO_ROWS")
-    if path.name == "nav_daily.csv":  # the provider itself skips days
-        _need(all(_n(r["nav"]) > 0 for r in rows), "NOT_A_NUMBER")
-        return
     daily = _rows(path.with_name("daily_holdings.csv"))
+    if (
+        path.name == "nav_daily.csv"
+    ):  # the provider itself skips days; daily_holdings says which
+        _need(all(_n(r["nav"]) > 0 for r in rows), "NOT_A_NUMBER")
+        nav = {r["day_timestamp_chicago"][:10]: _n(r["nav"]) for r in rows}
+        for r in daily:
+            if r["nav"]:
+                day = r["chicago_date_at_utc_midnight"][:10]
+                _need(abs(nav.get(day, 0.0) - _n(r["nav"])) <= 1e-9, "DAYS_MISSING")
+        return
     if path.name == "daily_holdings.csv":
         _every_day([date.fromisoformat(r["utc_date"]) for r in daily])
         for r in daily:
@@ -267,6 +357,10 @@ def _quantbase(path: Path, root: Path, kind: str) -> None:
         for r in rows:
             weight[r["date"]] += _n(r["proportion"])  # type: ignore[assignment]
         _need(all(abs(w - 1) <= 0.001 for w in weight.values()), "WEIGHTS_DO_NOT_SUM_TO_ONE")  # fmt: skip
+        held = _rows(path.with_name("dashboard_Volatis_Strategy_holdings.csv"))
+        last = {r["symbol"] for r in rows if r["date"] == max(weight)}
+        now = {r["symbol"] for r in held if not r["symbol"].startswith("$")}
+        _need(last == now, "HOLDINGS_DIFFER_FROM_LAST_REBALANCE")
     else:
         held = _rows(path.with_name("dashboard_Volatis_Strategy_holdings.csv"))
         if path.name != "account_activity.csv":
@@ -279,6 +373,10 @@ def _quantbase(path: Path, root: Path, kind: str) -> None:
         for r in _rows(path.with_name("account_activity.csv")):
             if r["activity_type"] == "order" and r["filled_at"]:
                 orders[r["symbol"]] += _n(r["quantity"])  # type: ignore[assignment]
+        listed = {r["symbol"] for r in held}
+        _need(
+            all(abs(n) <= 0.01 for s, n in orders.items() if s not in listed), "SHARES_DIFFER_FROM_TRADES"
+        )  # fmt: skip
         for r in held:
             if not r["symbol"].startswith("$"):
                 _need(abs(orders[r["symbol"]] - _n(r["quantity"])) <= 0.01, "SHARES_DIFFER_FROM_TRADES")  # fmt: skip
@@ -286,7 +384,14 @@ def _quantbase(path: Path, root: Path, kind: str) -> None:
 
 def _turingtrader(path: Path, root: Path, kind: str) -> None:
     if path.suffix == ".zip":
-        return  # the archive's own reader already opened it to find its newest week
+        import portfolio_strategy_history as history
+
+        ends = history.qsi_archive_week_ends(path)
+        gaps = (b - a for a, b in zip(ends, ends[1:], strict=False))
+        _need(
+            all(g.days <= 8 for g in gaps), "WEEK_MISSING"
+        )  # a holiday moves an end by a day
+        return
     if kind == "returns":
         data = _json(path)["data"]
         days = [datetime.strptime(r[0], "%m/%d/%Y").date() for r in data]
@@ -300,6 +405,8 @@ def _turingtrader(path: Path, root: Path, kind: str) -> None:
         weights = [sum(0.0 if r[2] == "---" else _n(r[2]) for r in rows)]
     else:
         weights = [sum(_n(w) for w in re.findall(r"=(-?[\d.]+)%", r[1])) for r in rows]
+    if kind == "holdings":  # cash is a fund, so the list is the whole portfolio
+        _need(weights and 95 <= sum(weights) <= 105, "WEIGHTS_DO_NOT_SUM_TO_ONE")
     _need(max(weights) > 0 and all(0 <= w <= 125 for w in weights), "WEIGHTS_DO_NOT_SUM_TO_ONE")  # fmt: skip
 
 
@@ -318,13 +425,36 @@ def _yahoo(path: Path, root: Path, kind: str) -> None:
         _trading_days(days, foreign="." in ticker)
         ends.add(max(days))
     _need(len(ends) == 1, "TICKERS_END_ON_DIFFERENT_DAYS")
+    if path.name == "yahoo-tt-daily-history.json":
+        first = min(date.fromisoformat(s[:10]) for s in bars["SPY"])
+        runs = root.parents[1] / "tt_qsi_series"
+        files = list(runs.rglob("tt-*__holdings-history.json"))
+        _need(bool(files), "CAPTURE_TURINGTRADER_FIRST")
+        for file in files:
+            for day, weights in _json(file)[1:]:
+                if datetime.strptime(day.split()[0], "%m/%d/%Y").date() >= first:
+                    held = {t.replace(".", "-") for t, w in re.findall(r"([\w.^-]+)=(-?[\d.]+)%", weights) if _n(w)}  # fmt: skip
+                    _need(held <= set(bars), "TICKER_MISSING")
 
 
 def _prices(path: Path, root: Path, kind: str) -> None:
     pulls = [sorted((r["symbol"], r["date"], r["close"]) for r in _rows(path.with_name(f"prices-{x}.csv"))) for x in "ab"]  # fmt: skip
     _need(pulls[0] == pulls[1], "TWO_PULLS_DIFFER")
-    for symbol in {r[0] for r in pulls[0]}:
-        _trading_days(date.fromisoformat(d) for s, d, _c in pulls[0] if s == symbol)
+    if path.suffix == ".json":
+        bars = _json(path)["chart"]["result"][0]
+        closes = Counter(f"{c:.4f}" for c in bars["indicators"]["quote"][0]["close"] if c is not None)  # fmt: skip
+        _need(Counter(r[2] for r in pulls[0]) <= closes, "TWO_PULLS_DIFFER")
+    symbols = {r[0] for r in pulls[0]}
+    fx = symbols == {"EURUSD=X"}
+    _need(symbols == ({"EURUSD=X"} if "eurusd" in str(root.parent.name) else {"TQQQ", "SHV"}), "TICKER_MISSING")  # fmt: skip
+    for symbol in symbols:
+        _trading_days((date.fromisoformat(d) for s, d, _c in pulls[0] if s == symbol), foreign=fx)  # fmt: skip
+
+
+def _robuxio(path: Path, root: Path, kind: str) -> None:
+    rows = _json(path)["performance"]["cumulative"]
+    _every_day([date.fromisoformat(r["date"]) for r in rows])
+    _need(all(_n(r["Robuxio High Vol"]) > -1 for r in rows), "NOT_A_NUMBER")
 
 
 def _french(path: Path, root: Path, kind: str) -> None:
@@ -344,7 +474,7 @@ def _audit(path: Path, root: Path, kind: str) -> None:
 
 
 def _grizzly(path: Path, root: Path, kind: str) -> None:
-    from quant_engine.web_contracts.grizzlybulls import parse_trade_history_csv
+    from quant_engine.web_contracts import parse_trade_history_csv
 
     ends = set()
     for name in (
@@ -371,6 +501,8 @@ CHECKS: dict[str, Callable[[Path, Path, str], None]] = {
     "tt_qsi_series": _turingtrader,
     "yahoo_market_data": _yahoo,
     "governed_price_tqqq_shv": _prices,
+    "governed_price_eurusd": _prices,
+    "robuxio_track_record": _robuxio,
     "french_factors": _french,
     "model_vs_actual_audit_input": _audit,
     "grizzlybulls_signals": _grizzly,
@@ -380,7 +512,11 @@ CHECKS: dict[str, Callable[[Path, Path, str], None]] = {
 def problem(source_id: str, item: cp.Item, path: Path, root: Path) -> str | None:
     """The stable code of what is wrong with ``path``, or None. ``root`` is the recorded run that holds it."""
     if source_id == "p123_model_live" and item.ends_on and item.kind != "returns":
-        return None  # a stopped simulation: the provider serves its trades and holdings empty
+        # a stopped simulation: the site serves "no rows" and the starting cash, nothing else will do
+        text = path.read_text(encoding="utf-8-sig").replace('"', "")
+        empty = "no rows" if item.kind == "holdings" else "Date,Symbol,Type"
+        whole = item.kind == "holdings" or ",CASH," in text
+        return None if text.startswith(empty) and whole else "UNREADABLE"
     try:
         CHECKS[source_id](path, root, item.kind)
     except Bad as exc:
