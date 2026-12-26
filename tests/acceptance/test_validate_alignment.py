@@ -55,7 +55,6 @@ from test_validate_generation import (
     START,
     Spec,
     _manifest_row,
-    _policy_fixture,
     _twr_row,
     build,
 )
@@ -236,7 +235,7 @@ def _run(
         cutoff_source="test",
         expected=expected,
     )
-    context.repo_root = _policy_fixture(
+    context.repo_root = (
         repo_root if repo_root is not None else gen_dir.parent / "test-authority"
     )
     return checks.run_checks(context)
@@ -1025,7 +1024,7 @@ def test_the_strategy_level_mwr_recompute_skips_a_confirmed_blocked_row(
         cutoff_source="test",
         expected=[row("0.09")],
     )
-    context.repo_root = _policy_fixture(repo)
+    context.repo_root = repo
     recomputed = checks.recompute_metric(
         context, "mwr.strategy", "beta", (None, checks.to_date(CUTOFF)), None
     )
@@ -1118,7 +1117,7 @@ def test_the_strategy_level_twr_recompute_does_not_skip_a_confirmed_blocked_row(
         cutoff_source="test",
         expected=[row("0.1")],
     )
-    context.repo_root = _policy_fixture(repo)
+    context.repo_root = repo
     assert checks.blocked_epochs(context).skips_report_row(blocked_row)
     recomputed = checks.recompute_metric(
         context, "twr.strategy", "beta", (None, checks.to_date(CUTOFF)), None

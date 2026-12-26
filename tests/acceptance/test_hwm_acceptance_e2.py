@@ -19,7 +19,7 @@ from acceptance.validate import checks
 from acceptance.validate.generation import load_generation
 from acceptance.validate.hwm_acceptance import verify_acceptance
 
-from test_validate_generation import CUTOFF, _policy_fixture, build
+from test_validate_generation import CUTOFF, build
 
 PATH = [
     {"as_of": "2026-01-23", "index": "100"},
@@ -197,9 +197,9 @@ def test_a_duplicated_or_absent_bound_leaves_e2_firing():
 
 def _context(tmp_path: Path, *, accepted: bool, rec: Any = None, bnd: Any = None):
     gen_dir = build(tmp_path / "g")
-    root = _policy_fixture(tmp_path / "authority")
+    root = tmp_path / "authority"
     contracts = root / "contracts"
-    contracts.mkdir(exist_ok=True)
+    contracts.mkdir(parents=True, exist_ok=True)
     if rec is not False:
         (contracts / "portfolio-hwm-owner-acceptance-v1.json").write_text(
             json.dumps(rec if rec is not None else record())

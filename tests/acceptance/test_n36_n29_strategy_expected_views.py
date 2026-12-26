@@ -32,7 +32,7 @@ from test_validate_alignment import (
     _assignment,
     _write_census,
 )
-from test_validate_generation import CUTOFF, Spec, _policy_fixture, build
+from test_validate_generation import CUTOFF, Spec, build
 
 from acceptance.validate import checks
 from quant_engine.portfolio_ledger.returns import xirr
@@ -108,7 +108,7 @@ def _context(
         cutoff_source="test",
         expected=expected,
     )
-    context.repo_root = _policy_fixture(repo_root)
+    context.repo_root = repo_root
     return context
 
 
