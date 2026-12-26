@@ -209,6 +209,13 @@ def _fail() -> NoReturn:
     ) from None
 
 
+def _pool_count(disposition_counts: Mapping[str, int]) -> dict[str, int]:
+    """Idle-cash pool rows, reported only when there are any."""
+
+    count = disposition_counts["CURRENT_POOL_ONLY"]
+    return {"current_pool_assignment_count": count} if count else {}
+
+
 def _require_snapshot(value: object) -> InputSnapshot:
     if type(value) is not InputSnapshot:
         _fail()
@@ -293,7 +300,7 @@ def _independently_validate_current_epoch_crosswalk(
         if not isinstance(assignment_id, str) or assignment_id in mapped:
             _fail()
         mapped[assignment_id] = assignment
-    if len(mapped) != 15 or len(rows) != 15:
+    if len(mapped) != 17 or len(rows) != 17:
         _fail()
     seen: set[str] = set()
     composite_keys: set[tuple[object, object, object, object]] = set()
@@ -391,7 +398,7 @@ def _independently_validate_current_epoch_crosswalk(
         for (_, previous_end), (current_start, _) in zip(intervals, intervals[1:]):
             if previous_end is None or current_start <= previous_end:
                 _fail()
-    if len(included) != 13:
+    if len(included) != 15:
         _fail()
     included.sort(key=lambda row: str(row["assignment_id"]))
     return included
@@ -627,7 +634,7 @@ class IndependentVerifierInputs:
         if optional[0] is not None:
             if self.current_epoch_crosswalk is None:
                 _fail()
-            if not 1 <= len(normalized) <= 15 or any(
+            if not 1 <= len(normalized) <= 17 or any(
                 receipt_id.casefold() == _REPORT_PATH.casefold()
                 for receipt_id in normalized
             ):
@@ -740,7 +747,7 @@ def _normalize_subject_payloads(
 def _mixed_subject_paths(selected: IndependentVerifierInputs) -> tuple[str, ...]:
     if type(selected) is not IndependentVerifierInputs or not selected._is_mixed:
         _fail()
-    if not 1 <= len(selected.retrieval_receipts) <= 15:
+    if not 1 <= len(selected.retrieval_receipts) <= 17:
         _fail()
     if selected.current_epoch_crosswalk is None:
         _fail()
@@ -3241,6 +3248,7 @@ def _validate_interval_rows(assignments: object) -> None:
         disposition = assignment.get("strategy_mapping_disposition")
         if disposition not in {
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         }:
@@ -3471,6 +3479,7 @@ def _perimeter_identity(
         disposition = assignment.get("strategy_mapping_disposition")
         if disposition not in {
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         }:
@@ -3876,14 +3885,17 @@ def _perimeter_identity(
         "account_count": len(intervals),
         "assignment_count": len(rows),
         "partition_counts": {
-            disposition: sum(
-                row["strategy_mapping_disposition"] == disposition for row in rows
-            )
+            disposition: count
             for disposition in (
                 "STRATEGY_MAPPED",
+                "CURRENT_POOL_ONLY",
                 "HISTORICAL_POOL_ONLY",
                 "RESERVE_NOT_APPLICABLE",
             )
+            for count in [
+                sum(row["strategy_mapping_disposition"] == disposition for row in rows)
+            ]
+            if disposition != "CURRENT_POOL_ONLY" or count
         },
         "fact_bijection_status": (
             "BLOCKED_UNASSIGNED_FACTS" if unassigned_facts else "ONE_TO_ONE_VERIFIED"
@@ -4727,6 +4739,7 @@ def _derive_c4b3_2b2_fragments(
         )
         for disposition in (
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         )
@@ -4865,6 +4878,7 @@ def _derive_c4b3_2b2_fragments(
         "mapped_assignment_count": disposition_counts["STRATEGY_MAPPED"],
         "historical_assignment_count": disposition_counts["HISTORICAL_POOL_ONLY"],
         "reserve_assignment_count": disposition_counts["RESERVE_NOT_APPLICABLE"],
+        **_pool_count(disposition_counts),
         **_derive_independent_population_counts(selected, subject_payloads),
         "calculation_input_row_count": len(calc_rows),
         "coverage_row_count": len(coverage_rows),
@@ -8199,6 +8213,7 @@ def _verify_mixed_output_and_state(
         )
         for disposition in (
             "STRATEGY_MAPPED",
+            "CURRENT_POOL_ONLY",
             "HISTORICAL_POOL_ONLY",
             "RESERVE_NOT_APPLICABLE",
         )
@@ -8211,6 +8226,7 @@ def _verify_mixed_output_and_state(
         "mapped_assignment_count": disposition_counts["STRATEGY_MAPPED"],
         "historical_assignment_count": disposition_counts["HISTORICAL_POOL_ONLY"],
         "reserve_assignment_count": disposition_counts["RESERVE_NOT_APPLICABLE"],
+        **_pool_count(disposition_counts),
         "current_product_epoch_count": len(mapped),
         **_derive_independent_population_counts(selected, normalized),
         "calculation_input_row_count": len(bridge["payload"]["rows"]),
@@ -8384,7 +8400,8 @@ def _validate_retained_candidate_state(
     invariants = state.get("invariants")
     if (
         type(counts_object) is not dict
-        or set(counts_object) != _RETAINED_D2A_COUNT_KEYS
+        or set(counts_object) - {"current_pool_assignment_count"}
+        != _RETAINED_D2A_COUNT_KEYS
         or any(type(value) is not int or value < 0 for value in counts_object.values())
         or type(invariants) is not dict
         or invariants != _RETAINED_D2A_INVARIANTS
@@ -8398,6 +8415,7 @@ def _validate_retained_candidate_state(
         != counts_object["mapped_assignment_count"]
         + counts_object["historical_assignment_count"]
         + counts_object["reserve_assignment_count"]
+        + counts_object.get("current_pool_assignment_count", 0)
         or counts_object["classified_event_count"]
         != counts_object["classified_event_classified_count"]
         + counts_object["classified_event_blocked_count"]
@@ -8664,7 +8682,7 @@ def _validate_mixed_candidate_state(state: Mapping[str, object]) -> None:
     numeric = state.get("numeric_verification")
     if (
         type(counts) is not dict
-        or set(counts) != _MIXED_COUNT_KEYS
+        or set(counts) - {"current_pool_assignment_count"} != _MIXED_COUNT_KEYS
         or any(type(value) is not int or value < 0 for value in counts.values())
         or state.get("invariants") != _RETAINED_D2A_INVARIANTS
         or type(chains) is not list
@@ -8698,6 +8716,7 @@ def _validate_mixed_candidate_state(state: Mapping[str, object]) -> None:
         != counts["mapped_assignment_count"]
         + counts["historical_assignment_count"]
         + counts["reserve_assignment_count"]
+        + counts.get("current_pool_assignment_count", 0)
         or counts["classified_event_count"]
         != counts["classified_event_classified_count"]
         + counts["classified_event_blocked_count"]

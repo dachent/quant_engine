@@ -17,7 +17,6 @@ from test_validate_generation import (
     CASES,
     CUTOFF,
     Spec,
-    _policy_fixture,
     _set,
     build,
 )
@@ -69,7 +68,7 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             cutoff=checks.date(2026, 9, 17),
             cutoff_source="test",
             expected=[],
-            repo_root=_policy_fixture(gen_dir.parent / "auth"),
+            repo_root=(gen_dir.parent / "auth"),
         )
         for name, check in checks.CHECKS:
             emitted.setdefault(name, set()).update(f.check_id for f in check(context))

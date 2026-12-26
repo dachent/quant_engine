@@ -30,7 +30,6 @@ from test_validate_generation import (
     CUTOFF,
     Spec,
     _append,
-    _policy_fixture,
     build,
 )
 
@@ -56,7 +55,7 @@ def _generation_findings(
         cutoff_source="test",
         expected=expected,
         expected_not_derivable=not_derivable or [],
-        repo_root=_policy_fixture(gen_dir.parent / "test-authority"),
+        repo_root=(gen_dir.parent / "test-authority"),
     )
     return checks.run_checks(context)
 

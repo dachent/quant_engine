@@ -246,7 +246,9 @@ def test_the_check_names_the_old_schema_file() -> None:
 def _context(facts: dict[str, Any], sources: Any) -> checks.Context:
     panel = {"strategies": [{"strategy_id": synth.DECLARED}], "account_summary": []}
     return checks.Context(
-        gen=SimpleNamespace(panel=panel, report={}),  # type: ignore[arg-type]
+        gen=SimpleNamespace(  # type: ignore[arg-type]
+            panel=panel, report={}, external=SimpleNamespace(crosswalk=None)
+        ),
         cutoff=date(2026, 2, 6),
         cutoff_source="test",
         strategy_basis={synth.DECLARED: "SLEEVE_EPOCH"},

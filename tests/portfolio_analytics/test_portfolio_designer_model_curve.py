@@ -248,3 +248,21 @@ def test_refuses_a_level_path_that_reaches_zero(tmp_path: Path) -> None:
 
     with pytest.raises(DesignerModelCurveError, match="positive wealth index"):
         _stage(capture, tmp_path / "store")
+
+
+def test_stages_only_the_days_through_the_cutoff(tmp_path: Path) -> None:
+    capture = _capture(tmp_path)
+
+    result = designer.stage_candidate(
+        capture,
+        tmp_path / "store",
+        MODEL_RELATIVE,
+        PERFORMANCE_RELATIVE,
+        AS_OF,
+        date(2024, 1, 6),
+    )
+
+    assert result["series"]["observed_end"] == "2024-01-06"
+    assert result["series"]["cut_through"] == "2024-01-06"
+    assert result["series"]["provider_observed_end"] == "2024-01-08"
+    assert result["series"]["level_observations"] == 6

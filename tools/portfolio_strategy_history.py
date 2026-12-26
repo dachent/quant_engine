@@ -3505,6 +3505,16 @@ def write_qsi_refresh_bundle(
     With ``eu_designer_model_generation`` the EU model-live layer is also extended from
     that newer designer generation, in the same single bundle.
     """
+    # Checked on write only: reading an accepted bundle must keep replaying its own sources.
+    last_week = max(
+        item["end"]
+        for item in _qsi_current_archive_weeks(qsi_current_subscription_archive)[0]
+    )
+    if date.fromisoformat(as_of_date) - last_week >= timedelta(days=7):
+        raise StrategyHistoryError(
+            f"QSI current subscription archive ends {last_week}, a week or more before "
+            f"{as_of_date}: use the newer archive"
+        )
     returns_content, manifest_content = _build_qsi_refresh_bundle(
         retained_manifest_path=retained_manifest_path,
         retained_returns_path=retained_returns_path,

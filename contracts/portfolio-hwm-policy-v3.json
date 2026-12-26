@@ -52,6 +52,18 @@
         "classification": "EXCLUDED_DE_MINIMIS",
         "effective_date": "2025-05-07",
         "reason": "Retired history-only record: its derived epoch closed on 2025-05-06, so retain it only as historical evidence and exclude it from every later systematic HWM period; its own epoch stays in the composite."
+      },
+      {
+        "strategy_id": "grizzlybears-vtma",
+        "classification": "EXCLUDED_DE_MINIMIS",
+        "effective_date": "2026-12-05",
+        "reason": "Owner-confirmed shutdown: its account moved to cash on 2026-12-04, so retain it only as historical evidence and exclude it from every later systematic HWM period; its own epoch stays in the composite."
+      },
+      {
+        "strategy_id": "tt-portfolio",
+        "classification": "EXCLUDED_DE_MINIMIS",
+        "effective_date": "2026-12-07",
+        "reason": "Owner-confirmed shutdown: its accounts were sold to cash or moved to QSI by 2026-12-07, so retain it only as historical evidence and exclude it from every later systematic HWM period; its own epoch stays in the composite."
       }
     ]
   },

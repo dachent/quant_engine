@@ -69,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--config", required=True)
     run = commands.add_parser("run", help="governed live capture")
     run.add_argument("--config", required=True)
-    run.add_argument("--governance-evidence", required=True)
+    run.add_argument("--governance-evidence", help="optional")
     run.add_argument("--receipt-root", required=True)
     run.add_argument("--staging-root", required=True)
     run.add_argument("--run-id")

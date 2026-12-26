@@ -17,7 +17,8 @@ What it adds on top of the adapter:
   ``resolved_ticker``, which needs ``CONFIRMED`` status and evidence.  Candidates are
   only ever fetched by ``probe``, whose output is labelled ``CANDIDATE_NOT_ADMITTED``;
 * an injectable transport (tests inject synthetic responses; nothing here touches the
-  network unless the CLI is given governance evidence);
+  network unless the CLI runs ``fetch`` or ``probe``; ``--governance`` evidence is optional
+  (owner removed the requirement, 2026-12-23) and is still checked when given);
 * create-only raw staging with sha256, a hash-bound run manifest written last, an
   explicit per-symbol coverage report, and fail-closed rules on empty, short, early,
   late and post-cutoff data;
@@ -114,6 +115,10 @@ MANIFEST_NAME = "MANIFEST.json"
 
 class DriverError(ValueError):
     """Any refusal: bad config, failed rule, failed verification."""
+
+
+#: request cap of a live read run without governance evidence
+UNGOVERNED_REQUEST_BUDGET = 500
 
 
 class GovernanceError(DriverError):
@@ -3161,7 +3166,7 @@ def _parser() -> argparse.ArgumentParser:
         cmd.add_argument("--config", type=Path, required=True)
         cmd.add_argument("--stage-root", type=Path, required=True)
         cmd.add_argument("--run-id", required=True)
-        cmd.add_argument("--governance", type=Path, required=name == "fetch")
+        cmd.add_argument("--governance", type=Path, default=None)
         cmd.add_argument(
             "--cutoff", default=None, help="override config cutoff (ISO date)"
         )
@@ -3510,18 +3515,20 @@ def _dry_run_live(args: argparse.Namespace) -> int:  # pragma: no cover - live o
 def _live(args: argparse.Namespace) -> int:  # pragma: no cover - live only
     raw = _config_bytes(args.config)
     config = _load_config(args)
-    if args.governance is None:
-        raise DriverError("a live read needs --governance evidence")
     now = datetime.now(timezone.utc)
     if args.command == "fetch":
         preflight(config, allow_unresolved=args.allow_unresolved)
         require_closed_days(config, now)
-    budget = authorize_live(
-        args.governance.read_bytes(),
-        config=config,
-        run_id=args.run_id,
-        stage_root=args.stage_root,
-        now=now,
+    budget = (
+        UNGOVERNED_REQUEST_BUDGET
+        if args.governance is None
+        else authorize_live(
+            args.governance.read_bytes(),
+            config=config,
+            run_id=args.run_id,
+            stage_root=args.stage_root,
+            now=now,
+        )
     )
     if args.command == "probe":
         path = run_probe(

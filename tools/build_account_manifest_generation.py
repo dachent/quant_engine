@@ -64,6 +64,7 @@ _CODE_SOURCE_ARTIFACT_IDS = {
 }
 _DISPOSITIONS = (
     "STRATEGY_MAPPED",
+    "CURRENT_POOL_ONLY",
     "HISTORICAL_POOL_ONLY",
     "RESERVE_NOT_APPLICABLE",
 )
@@ -225,7 +226,7 @@ def _validate_current_epoch_crosswalk(
         if isinstance(item, Mapping)
         and item.get("strategy_mapping_disposition") == "STRATEGY_MAPPED"
     }
-    if len(mapped) != 15 or len(rows) != 15 or len(set(mapped)) != 15:
+    if len(mapped) != 17 or len(rows) != 17 or len(set(mapped)) != 17:
         raise AccountAssignmentPerimeterError(
             "current epoch crosswalk rows are invalid"
         )
@@ -347,7 +348,7 @@ def _validate_current_epoch_crosswalk(
     for row in by_assignment.values():
         if row["product_epoch_disposition"] == "INCLUDED_PRODUCT_EPOCH":
             included.append(dict(mapped[str(row["assignment_id"])]))
-    if len(included) != 13:
+    if len(included) != 15:
         raise AccountAssignmentPerimeterError(
             "current epoch crosswalk product counts are invalid"
         )
@@ -1740,7 +1741,10 @@ def _expected_payload(
         "account_count": len(providers),
         "assignment_count": len(rows),
         "partition_counts": {
-            disposition: partition_counts[disposition] for disposition in _DISPOSITIONS
+            disposition: partition_counts[disposition]
+            for disposition in _DISPOSITIONS
+            # absent when unused, so earlier perimeters stay byte-identical
+            if disposition != "CURRENT_POOL_ONLY" or partition_counts[disposition]
         },
         "fact_bijection_status": (
             "BLOCKED_UNASSIGNED_FACTS" if unassigned_facts else "ONE_TO_ONE_VERIFIED"
@@ -3060,9 +3064,9 @@ def _validate_mixed_receipt_cardinality(
 ) -> None:
     """Enforce the closed mixed route-table population boundary."""
 
-    if not isinstance(receipts, Mapping) or not 1 <= len(receipts) <= 15:
+    if not isinstance(receipts, Mapping) or not 1 <= len(receipts) <= 17:
         raise AccountAssignmentPerimeterError(
-            "mixed composition requires between 1 and 15 receipts"
+            "mixed composition requires between 1 and 17 receipts"
         )
 
 

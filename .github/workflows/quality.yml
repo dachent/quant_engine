@@ -117,6 +117,7 @@ jobs:
           tools/schwab_generation.py
           tools/statement_nav_generation.py
           tools/quantbase_generation.py
+          tools/portfolio_ended_series.py
           tools/portfolio_provenance.py
           tools/provider_ledger.py
           tools/portfolio_baseline.py
@@ -189,6 +190,7 @@ jobs:
           tools/merge_readiness.py
           tools/portfolio_adverse_loss.py
           tools/portfolio_attribution.py
+          tools/attribution_reference_inputs.py
           tools/portfolio_attribution_returns.py
           tools/portfolio_current_dependence.py
           tools/portfolio_decomposition_evidence_modes.py
@@ -224,7 +226,6 @@ jobs:
           acceptance/derive_a
           acceptance/validate
           tools/release_measurements.py
-          tools/capture_fidelity_intake.py
           tools/capture_quantbase_har.py
           tools/schwab_capture_driver.py
           tools/quantbase_har_to_csv.py

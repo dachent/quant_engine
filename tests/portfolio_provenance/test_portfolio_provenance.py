@@ -736,3 +736,39 @@ def test_cli_reports_sanitized_counts_only(
     assert parsed["strategy_count"] == 15
     assert str(spec["roots"]["synthetic-root"]) not in output
     assert "Synthetic Strategy" not in output
+
+
+@pytest.mark.parametrize(
+    ("label", "pool", "disposition"),
+    [
+        ("Unallocated systematic", "systematic-capital", "CURRENT_POOL_ONLY"),
+        ("General", "reserve-capital", "RESERVE_NOT_APPLICABLE"),
+    ],
+)
+def test_current_unallocated_systematic_cash_is_not_reserve(
+    tmp_path: Path, label: str, pool: str, disposition: str
+) -> None:
+    """Owner ruling: cash not yet reallocated stays systematic, not reserve."""
+    spec_path, spec = _spec(tmp_path)
+    assignments = tmp_path / "private-source" / "assignments.csv"
+    with assignments.open("a", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerow(
+            ["SYNTHETIC BROKER", "SYNTHETIC ACCOUNT C", label, "2026-05-01", "", "x"]
+        )
+    spec["tracker_imports"]["unmapped_labels"].append("Unallocated systematic")
+    spec["source_groups"][0]["expected_hashes"]["assignments.csv"] = hashlib.sha256(
+        assignments.read_bytes()
+    ).hexdigest()
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+
+    catalog = provenance.build_catalog(spec_path)[0]
+    [row] = [
+        item
+        for item in catalog["assignments"]
+        if item["observed_label"] == label and item["effective_start"] == "2026-05-01"
+    ]
+    assert (row["pool_id"], row["strategy_mapping_disposition"]) == (pool, disposition)
+    [account] = [
+        item for item in catalog["accounts"] if item["account_id"] == row["account_id"]
+    ]
+    assert account["current_pool_id"] == pool

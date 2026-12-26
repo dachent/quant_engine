@@ -203,7 +203,7 @@ CURRENT_EXCLUDED_STRATEGY_IDS: Final = frozenset(
 CURRENT_PRODUCT_STRATEGY_IDS: Final = (
     CURRENT_REQUIRED_STRATEGY_IDS | CURRENT_EXCLUDED_STRATEGY_IDS
 )
-CURRENT_PRODUCT_EPOCH_COUNT: Final = 13
+CURRENT_PRODUCT_EPOCH_COUNT: Final = 15
 MANIFEST_AUTHORITY_FINANCIAL: Final = "INDEPENDENT_EXACT_REBUILD"
 MANIFEST_AUTHORITY_INTERNAL: Final = "INTERNAL_VALIDATION_ONLY_NON_RELEASEABLE"
 MANIFEST_AUTHORITY_ABSENT: Final = "NOT_SUPPLIED_NON_RELEASEABLE"
@@ -406,6 +406,7 @@ VIEWS: Final = (
     "attribution",
     "dependence",
     "weekly",
+    "monthly",
     "candidates",
     "data",
 )
@@ -3296,7 +3297,7 @@ def _validate_current_product_account_manifest(
 def _current_epoch_crosswalk_included_tuples(
     crosswalk: Mapping[str, Any],
 ) -> set[tuple[object, object, object, object]]:
-    """Validate the schema-9 crosswalk and return its 13 included epochs."""
+    """Validate the schema-9 crosswalk and return its 15 included epochs."""
     if not isinstance(crosswalk, dict) or not all(
         isinstance(key, str) for key in crosswalk
     ):
@@ -3403,8 +3404,8 @@ def _current_epoch_crosswalk_included_tuples(
         if parsed.isoformat() != value:
             raise ControlPanelValidationError("current crosswalk dates are invalid")
     rows = _objects(crosswalk.get("rows"), "current crosswalk.rows")
-    if len(rows) != 15:
-        raise ControlPanelValidationError("current crosswalk must contain 15 rows")
+    if len(rows) != 17:
+        raise ControlPanelValidationError("current crosswalk must contain 17 rows")
     required_row_keys = {
         "account_id",
         "account_label",
@@ -3487,7 +3488,7 @@ def _current_epoch_crosswalk_included_tuples(
     expected_counts = {
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
         "EXCLUDED_IMMATERIAL": 1,
-        "INCLUDED_PRODUCT_EPOCH": 13,
+        "INCLUDED_PRODUCT_EPOCH": 15,
     }
     if (
         crosswalk.get("disposition_counts") != expected_counts
@@ -3681,7 +3682,7 @@ def _validate_current_product_epoch_surface(
 
     # Synthetic panel fixtures intentionally use a private strategy namespace;
     # production/verified controls are the only authority to which the exact
-    # thirteen-row current epoch rule applies.
+    # fifteen-row current epoch rule applies.
     if not set(strategy_product_controls) & CURRENT_REQUIRED_STRATEGY_IDS:
         return set()
 
@@ -3738,10 +3739,10 @@ def _validate_current_product_epoch_surface(
     )
     if len(manifest_rows) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ControlPanelValidationError(
-            "current account manifest must contain exactly 13 rows"
+            "current account manifest must contain exactly 15 rows"
         )
     # The pair alone is not a sufficient identity: it allows a forged
-    # thirteen-row surface to move an account/strategy mapping across epochs.
+    # fifteen-row surface to move an account/strategy mapping across epochs.
     # Only effective dates are part of that shared identity. Manifest
     # calculation intervals (start/end) and report observation intervals
     # (observed_start/observed_end) are intentionally different concepts and
@@ -3794,7 +3795,7 @@ def _validate_current_product_epoch_surface(
 
     if len(performance_rows) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ControlPanelValidationError(
-            "current performance must contain exactly 13 rows"
+            "current performance must contain exactly 15 rows"
         )
     actual: set[tuple[str, str]] = set()
     actual_full: set[tuple[object, ...]] = set()
@@ -4236,8 +4237,14 @@ def _current_product_account_summary_rows(
 ) -> list[dict[str, Any]]:
     """Build the browser-facing account selector from baseline membership."""
 
-    current_account_ids = _current_product_account_ids_from_baseline(
-        baseline_catalog, strategy_product_controls
+    import portfolio_ended_series
+
+    # An ended strategy's account stays selectable for the period it was active.
+    current_account_ids = (
+        _current_product_account_ids_from_baseline(
+            baseline_catalog, strategy_product_controls
+        )
+        | portfolio_ended_series.admitted_account_ids()
     )
     return [
         dict(row)
@@ -4341,6 +4348,11 @@ def _capital_summary(
         capital[key] = value
         status[key] = state
         as_of[key] = day
+    cash = summary.get("Unallocated systematic cash")
+    if cash is not None and cash.get("value") is not None:
+        capital["unallocated_systematic"] = _text(
+            cash["value"], "portfolio_summary.Unallocated systematic cash"
+        )
     return {"capital": capital, "capital_as_of": as_of, "capital_status": status}
 
 
@@ -4380,7 +4392,13 @@ def _capital_identity_problems(data: Mapping[str, Any]) -> list[str]:
     ]
     if strategy_values and all(item is not None for item in strategy_values):
         strategy_total = _exact_capital_sum(
-            [Decimal(str(item)) for item in strategy_values]
+            [
+                Decimal(str(item))
+                for item in (
+                    *strategy_values,
+                    capital.get("unallocated_systematic") or 0,
+                )
+            ]
         )
         if values["systematic"] is None:
             problems.append(
@@ -4439,9 +4457,14 @@ def _reconcile_capital_with_baseline(
             )
 
 
-def _dependence_weight_authority() -> dict[str, str]:
-    """The authority of the policy weights behind the dependence components."""
+def _dependence_weight_label(correlation_one: Mapping[str, Any]) -> dict[str, Any]:
+    """Which weights the dependence components carry, as the generation itself states it."""
 
+    current: dict[str, Any] | None = _strategy_basis_module().current_weight_label(
+        correlation_one
+    )
+    if current is not None:
+        return current
     policy = _load_json(DEPENDENCE_POLICY, "dependence policy")
     if policy.get("policy_id") != DEPENDENCE_POLICY_ID:
         raise ControlPanelValidationError("dependence policy identity differs")
@@ -4454,9 +4477,12 @@ def _dependence_weight_authority() -> dict[str, str]:
             "dependence authority as_of_date must be an ISO date"
         ) from exc
     return {
-        "as_of_date": day,
-        "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
-        "policy_id": DEPENDENCE_POLICY_ID,
+        "weight_authority": {
+            "as_of_date": day,
+            "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
+            "policy_id": DEPENDENCE_POLICY_ID,
+        },
+        "weight_basis": WEIGHT_BASIS_POLICY,
     }
 
 
@@ -4465,9 +4491,9 @@ def _policy_constant_sensitivity(
     strategies: Sequence[Mapping[str, Any]],
     series_names: set[str],
 ) -> dict[str, Any] | None:
-    """Beside the owner-approved dependence weights, what the restated weights would give.
+    """Beside policy-pinned dependence weights, what the restated weights would give.
 
-    The PORT-DEPENDENCE-1 allocation weights are static owner inputs and are never
+    ``None`` when the components already carry the current weights.  The PORT-DEPENDENCE-1 allocation weights are static owner inputs and are never
     restated; the adverse loss fractions are computed by the audit rule from the governed
     series at each cutoff.  When a strategy is on its sleeve basis the
     payload says so and shows, from data, the central-case and adverse-loss-bound losses
@@ -4492,11 +4518,13 @@ def _policy_constant_sensitivity(
     )
     if not restated:
         return None
+    bound = _object(dependence.get("correlation_one"), "dependence.correlation_one")
+    if "current_weights" in bound:
+        return None
     central = _object(dependence.get("central_case"), "dependence.central_case")
     components = _objects(central.get("components"), "central_case.components")
     matrix = _object(central.get("dependence_matrix"), "central_case.dependence_matrix")
     values = matrix.get("values")
-    bound = _object(dependence.get("correlation_one"), "dependence.correlation_one")
     bound_components = {
         _text(item.get("series_id"), "correlation_one series"): item
         for item in _objects(bound.get("components"), "correlation_one.components")
@@ -4753,7 +4781,16 @@ def _effective_hwm_policy_for_current_strategies(
         for row in strategies
     }
     policy_excluded_strategy_ids = set(policy["excluded_strategy_ids"])
-    required_policy_exclusions = policy_excluded_strategy_ids & current_strategy_ids
+    # a shut-down strategy holds no capital, so the policy may exclude it
+    zero_capital_ids = {
+        str(row.get("strategy_id"))
+        for row in strategies
+        if row.get("current_value_usd") is not None
+        and Decimal(str(row["current_value_usd"])) == 0
+    }
+    required_policy_exclusions = (
+        policy_excluded_strategy_ids & current_strategy_ids - zero_capital_ids
+    )
     if required_policy_exclusions:
         raise ControlPanelValidationError(
             "HWM policy excludes a required current-product strategy"
@@ -7434,6 +7471,63 @@ def _weekly_return_analysis(
             raise ControlPanelValidationError(
                 "weekly market value and metadata weeks differ"
             )
+    # Calendar month and year returns are additive: an earlier generation without them
+    # still loads and the panel names the tab unavailable.  Where present they must be
+    # complete for every series, with values and metadata over the same periods.
+    axes = weekly.get("period_axes")
+    if axes is not None:
+        axes = _object(axes, "weekly period_axes")
+        if set(axes) != {"month", "year"}:
+            raise ControlPanelValidationError("weekly period axes differ")
+        for period, axis in axes.items():
+            axis = _object(axis, f"weekly {period} axis")
+            if not isinstance(axis.get("periods"), list) or not isinstance(
+                axis.get("current_period"), dict
+            ):
+                raise ControlPanelValidationError(f"weekly {period} axis is malformed")
+            current_start = axis["current_period"].get("period_start")
+            if current_start not in axis["periods"]:
+                raise ControlPanelValidationError(
+                    f"weekly {period} current period is not on the axis"
+                )
+            for row in rows:
+                block = _object(
+                    _object(row.get("period_returns"), "weekly period_returns").get(
+                        period
+                    ),
+                    f"weekly {period} returns",
+                )
+                if row.get("primary_group") == "STRATEGY":
+                    pairs = [
+                        (
+                            _object(
+                                block.get("values_by_mode", {}).get(mode), "values"
+                            ),
+                            _object(
+                                block.get("observation_meta_by_mode", {}).get(mode),
+                                "metadata",
+                            ),
+                        )
+                        for mode in (
+                            STRATEGY_EVIDENCE_MODES
+                            if include_hybrid
+                            else ("LIVE_ONLY",)
+                        )
+                    ]
+                else:
+                    pairs = [
+                        (
+                            _object(block.get("values"), "values"),
+                            _object(block.get("observation_meta"), "metadata"),
+                        )
+                    ]
+                for values, meta in pairs:
+                    if set(values) != set(meta) or not set(values) <= set(
+                        axis["periods"]
+                    ):
+                        raise ControlPanelValidationError(
+                            f"weekly {period} value and metadata periods differ"
+                        )
     accepted_weekly = dict(weekly)
     if not include_hybrid:
         accepted_rows: list[dict[str, Any]] = []
@@ -7449,6 +7543,10 @@ def _weekly_return_analysis(
                     value = row.get(field)
                     if isinstance(value, dict) and "LIVE_ONLY" in value:
                         row[field] = {"LIVE_ONLY": value["LIVE_ONLY"]}
+                for block in (row.get("period_returns") or {}).values():
+                    for field, value in list(block.items()):
+                        if isinstance(value, dict) and "LIVE_ONLY" in value:
+                            block[field] = {"LIVE_ONLY": value["LIVE_ONLY"]}
             accepted_rows.append(row)
         accepted_weekly["series"] = accepted_rows
         accepted_weekly["strategy_evidence_modes"] = ["LIVE_ONLY"]
@@ -8526,10 +8624,7 @@ def _dependence_analysis(
         "series_ids": series_ids,
         "series_composition": series_composition,
         "source_sha256": identity["sha256"],
-        # The components' allocation weights are the owner-approved
-        # PORT-DEPENDENCE-1 policy weights, not the cutoff capital weights.
-        "weight_authority": _dependence_weight_authority(),
-        "weight_basis": WEIGHT_BASIS_POLICY,
+        **_dependence_weight_label(correlation_one),
     }
 
 
@@ -10149,10 +10244,11 @@ def _strategy_underwriting(
                 cluster.get("observed_pair_correlation_maximum") if cluster else None
             ),
             "strategy_systematic_weight": strategy.get("systematic_weight"),
-            # The two weights come from two sets: the strategy's current cutoff weight
-            # and the policy weights behind the cluster budget.
+            # Two sets when the dependence generation carries policy-pinned weights.
             "strategy_weight_basis": strategy.get("weight_basis"),
-            "cluster_weight_basis": WEIGHT_BASIS_POLICY if cluster else None,
+            "cluster_weight_basis": (
+                dependence.get("weight_basis", WEIGHT_BASIS_POLICY) if cluster else None
+            ),
             "strategy_correlation_one_loss_contribution": (
                 _number_text(loss_contribution)
                 if loss_contribution is not None
@@ -12859,7 +12955,7 @@ def _epoch_manifest_report_attestation(
         receipt_paths = tuple(
             sorted(actual_subject_paths - set(fixed_paths), key=str.casefold)
         )
-        if not 1 <= len(receipt_paths) <= 15:
+        if not 1 <= len(receipt_paths) <= 17:
             raise ControlPanelValidationError(
                 "independent verification report receipt subject count differs"
             )

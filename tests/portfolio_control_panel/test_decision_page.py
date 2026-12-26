@@ -8,6 +8,8 @@ checked too when ``QE_DECISION_REAL_PAYLOAD`` points at it (or the default scrat
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import copy
 import hashlib
 import json
@@ -616,3 +618,21 @@ def test_the_producer_omits_the_block_for_a_partial_payload_and_builds_it_for_a_
             json.loads(PANEL_SCHEMA.read_bytes())["properties"]["decision"]
         ).iter_errors(block)
     )
+
+
+def test_cash_takes_its_share_and_an_ended_strategy_gets_no_target() -> None:
+    data = _payload()
+    ended = data["strategies"][0]
+    cash = Decimal(ended["current_value_usd"])
+    ended["systematic_weight"], ended["current_value_usd"] = "0", "0"
+    data["capital"]["unallocated_systematic"] = str(cash)
+    block = _build(data)
+    row = _row(block, ended["strategy_id"])
+    assert Decimal(row["target"]) == 0
+    assert row["action"] is None
+    assert abs(sum(Decimal(r["target"]) for r in block["strategies"]) - 1) < Decimal(
+        "0.0001"
+    )
+    del data["capital"]["unallocated_systematic"]
+    with pytest.raises(pd.DecisionError, match="weights do not sum"):
+        _build(data)

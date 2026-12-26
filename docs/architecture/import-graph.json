@@ -19,7 +19,7 @@
     [
       "fidelity",
       "core",
-      3
+      2
     ],
     [
       "fidelity",
@@ -44,7 +44,7 @@
     [
       "portfolio123",
       "core",
-      4
+      3
     ],
     [
       "portfolio123",
@@ -73,6 +73,16 @@
     ]
   ],
   "tools_edges": [
+    [
+      "attribution_reference_inputs",
+      "portfolio_provider_track_record",
+      1
+    ],
+    [
+      "attribution_reference_inputs",
+      "portfolio_provider_track_record_union",
+      1
+    ],
     [
       "base_bundle_builder",
       "base_proxy_factors",
@@ -280,6 +290,11 @@
     ],
     [
       "portfolio_attribution",
+      "build_sleeve_account_facts",
+      1
+    ],
+    [
+      "portfolio_attribution",
       "portfolio_current_dependence",
       1
     ],
@@ -345,6 +360,11 @@
     ],
     [
       "portfolio_control_panel",
+      "portfolio_ended_series",
+      1
+    ],
+    [
+      "portfolio_control_panel",
       "portfolio_invested_capital",
       1
     ],
@@ -399,6 +419,16 @@
       1
     ],
     [
+      "portfolio_correlation",
+      "portfolio_ended_series",
+      1
+    ],
+    [
+      "portfolio_current_decomposition_plan",
+      "portfolio_ended_series",
+      1
+    ],
+    [
       "portfolio_current_decomposition_plan",
       "strategy_basis_disclosure",
       1
@@ -406,6 +436,11 @@
     [
       "portfolio_current_dependence",
       "portfolio_adverse_loss",
+      1
+    ],
+    [
+      "portfolio_current_dependence",
+      "portfolio_ended_series",
       1
     ],
     [
@@ -466,6 +501,11 @@
     [
       "portfolio_financial_outcomes",
       "portfolio_report",
+      1
+    ],
+    [
+      "portfolio_freshness",
+      "portfolio_ended_series",
       1
     ],
     [
@@ -544,8 +584,18 @@
       1
     ],
     [
+      "portfolio_model_vs_actual",
+      "portfolio_ended_series",
+      1
+    ],
+    [
       "portfolio_model_vs_actual_derive",
       "portfolio_model_vs_actual",
+      1
+    ],
+    [
+      "portfolio_performance_tab",
+      "portfolio_ended_series",
       1
     ],
     [
@@ -671,6 +721,11 @@
     [
       "portfolio_report",
       "portfolio_control_panel",
+      1
+    ],
+    [
+      "portfolio_report",
+      "portfolio_ended_series",
       1
     ],
     [
@@ -976,6 +1031,11 @@
     [
       "release_preflight_g1b",
       "portfolio_decomposition",
+      1
+    ],
+    [
+      "release_preflight_g1b",
+      "portfolio_public_decomposition_sources",
       1
     ],
     [

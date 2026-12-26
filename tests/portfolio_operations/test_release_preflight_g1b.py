@@ -24,7 +24,12 @@ import release_preflight as pf  # noqa: E402
 from test_release_driver import world  # noqa: E402,F401
 from test_release_preflight import gworld  # noqa: E402,F401
 
-G1B = ("g1:attribution-contract", "g1:factor-freshness")
+G1B = (
+    "g1:attribution-contract",
+    "g1:factor-freshness",
+    "g1:public-factor-month",
+    "g1:comparison-dates",
+)
 
 
 def _load(name: str, relative: str) -> Any:
@@ -128,6 +133,72 @@ def _attribution(path: Path, p123_bridge: dict[str, Any] | None = None) -> None:
     )
 
 
+def _references(
+    state: dict[str, Any],
+    *,
+    factor_end: str = "2026-10-30",
+    reference_end: str = "2026-12-18",
+    observed_end: str = "2026-12-18",
+) -> None:
+    """The factor bundle and the comparison spec of a 2026-12-18 run."""
+
+    config = json.loads(state["config"].read_text(encoding="utf-8"))
+    config.update({"requested_as_of": "2026-12-18", "factors_bundle_id": "b1"})
+    state["config"].write_text(json.dumps(config), encoding="utf-8")
+    cycle = driver.load_run(state["config"], state["graph"]).cycle
+    root = state["config"].parent / "public-factors"
+    source = root / "b1" / "source-manifest.json"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    # the bundle calls itself CURRENT whatever the cutoff is: the row must not trust it
+    source.write_text(
+        json.dumps(
+            {
+                "outputs": [
+                    {
+                        "path": "us_factors_daily.csv",
+                        "last_date": factor_end,
+                        "freshness": {"state": "CURRENT"},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    returns = root / "returns-manifest.json"
+    returns.write_text(
+        json.dumps(
+            {"series": [{"series_id": "benchmark:x", "last_date": reference_end}]}
+        ),
+        encoding="utf-8",
+    )
+    cycle.mkdir(parents=True, exist_ok=True)
+    (cycle / "resolved-cycle.json").write_text(
+        json.dumps({"public_bundles": {"factors": str(root)}}), encoding="utf-8"
+    )
+    (cycle / "attribution-spec.json").write_text(
+        json.dumps(
+            {
+                "return_source": {"source_manifest_path": str(returns)},
+                "benchmark_comparisons": [
+                    {
+                        "strategy_id": "s",
+                        "reference_series_id": "benchmark:x",
+                        "observed_end": observed_end,
+                    }
+                ],
+                "comparisons": [
+                    {
+                        "strategy_id": "s",
+                        "reference_series_id": None,
+                        "observed_end": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 @pytest.fixture
 def g1(gworld: dict[str, Any], tmp_path: Path) -> dict[str, Any]:  # noqa: F811
     attribution = tmp_path / "implementation-return-attribution.json"
@@ -145,6 +216,7 @@ def g1(gworld: dict[str, Any], tmp_path: Path) -> dict[str, Any]:  # noqa: F811
     )
     gworld["config"].write_text(json.dumps(config), encoding="utf-8")
     gworld.update({"attribution": attribution, "source": source, "dspec": spec})
+    _references(gworld)
     return gworld
 
 
@@ -213,3 +285,28 @@ def test_an_unconfigured_freshness_input_is_fail(g1: dict[str, Any]) -> None:
     del config["base_decomposition_spec"]
     g1["config"].write_text(json.dumps(config), encoding="utf-8")
     assert "lacks 'base_decomposition_spec'" in _statuses(g1)["g1:factor-freshness"]
+
+
+def test_a_factor_bundle_carried_from_the_previous_release_is_refused(
+    g1: dict[str, Any],
+) -> None:
+    """2026-12-18: September factors, though October was published ten days before the cutoff."""
+
+    _references(g1, factor_end="2026-09-30")
+    found = _statuses(g1)
+    assert "lack published month 2026-10" in found["g1:public-factor-month"]
+    assert found["g1:comparison-dates"] == "PASS"
+
+
+def test_a_benchmark_series_that_was_not_refreshed_is_refused(
+    g1: dict[str, Any],
+) -> None:
+    _references(g1, reference_end="2026-11-06", observed_end="2026-11-06")
+    found = _statuses(g1)
+    assert "s: benchmark:x ends 2026-11-06" in found["g1:comparison-dates"]
+    assert found["g1:public-factor-month"] == "PASS"
+
+
+def test_a_closed_account_does_not_make_its_benchmark_stale(g1: dict[str, Any]) -> None:
+    _references(g1, reference_end="2026-12-18", observed_end="2026-12-04")
+    assert _statuses(g1)["g1:comparison-dates"] == "PASS"

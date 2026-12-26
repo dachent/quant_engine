@@ -116,7 +116,7 @@ def test_selected_account_source_projects_history_from_the_same_daily_navs(tmp_p
     with pytest.raises(manifest_module.ManifestError, match="trace link count"):
         manifest_module.validate_manifest_schema(incomplete)
     assert len(generation["memberships"]) == 7
-    assert len(manifest["rows"]) == 13
+    assert len(manifest["rows"]) == 15
     ledger = source["ledger"]
     assert {row["strategy_id"] for row in ledger["strategy_returns"]} == set(
         fixture.REQUIRED_STRATEGIES
@@ -170,7 +170,7 @@ def test_synthetic_source_builds_native_history_and_capital_numerically(
     )
     assert result["authority_profile"] == "SYNTHETIC"
     assert Decimal(result["current_aggregate_usd"]) == expected
-    assert len(result["required_epochs"]) == 13
+    assert len(result["required_epochs"]) == 15
     assert len(result["required_strategy_ids"]) == 7
     assert (
         len(
@@ -180,5 +180,5 @@ def test_synthetic_source_builds_native_history_and_capital_numerically(
                 if row["classification"] == "PREDECESSOR_TRANSITION"
             ]
         )
-        == 4
+        == 8
     )

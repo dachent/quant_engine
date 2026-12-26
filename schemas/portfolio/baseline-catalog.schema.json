@@ -662,6 +662,35 @@
         }
       ]
     },
+    "unallocated_systematic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["as_of_date", "components", "current_value", "members", "reason", "status"],
+      "properties": {
+        "as_of_date": {"$ref": "#/$defs/nullable_date"},
+        "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "current_value": {"$ref": "#/$defs/usd_amount"},
+        "reason": {"type": ["string", "null"]},
+        "status": {"$ref": "#/$defs/capital_status"},
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["account_id", "as_of_date", "nav_record_id", "provider", "status", "value"],
+            "properties": {
+              "account_id": {"type": "string", "minLength": 1},
+              "as_of_date": {"$ref": "#/$defs/nullable_date"},
+              "nav_record_id": {"type": ["string", "null"]},
+              "provider": {"type": ["string", "null"]},
+              "status": {"$ref": "#/$defs/capital_status"},
+              "value": {"$ref": "#/$defs/usd_amount"}
+            }
+          }
+        }
+      }
+    },
     "reserve_member": {
       "type": "object",
       "additionalProperties": false,
@@ -738,9 +767,12 @@
             "properties": {
               "as_of_date": {"type": "string"},
               "current_value": {"properties": {"status": {"const": "AVAILABLE"}}},
-              "members": {"minItems": 1},
               "reason": {"type": "null"}
-            }
+            },
+            "anyOf": [
+              {"properties": {"members": {"minItems": 1}}},
+              {"properties": {"current_value": {"properties": {"value": {"const": "0"}}}}}
+            ]
           }
         },
         {
@@ -833,6 +865,7 @@
         },
         "strategies": {"type": "array", "items": {"$ref": "#/$defs/current_strategy"}},
         "systematic": {"$ref": "#/$defs/current_aggregate"},
+        "unallocated_systematic": {"$ref": "#/$defs/unallocated_systematic"},
         "total_liquid": {"$ref": "#/$defs/current_aggregate"},
         "valuation_date": {"type": "string", "format": "date"},
         "weight_basis": {"const": "CURRENT_CUTOFF"}

@@ -52,7 +52,10 @@ The JSON specification enumerates every requested series and every conceptual
 pair. It also fixes minimum samples, rolling window, downside minimum, tail
 quantile, posterior observation cap, PSD floor, stress uplift/cap, optional
 instrument/provider/venue mappings, and correlation-one component losses.
-Correlation-one weights must sum to 100%, and the calculated conservative loss
+Correlation-one weights are the current shares of systematic capital at the
+cutoff. Systematic cash that no strategy holds is stated beside them in
+`current_weights` as a zero-loss share, and is never spread over the strategies.
+Weights and cash must sum to 100%, and the calculated conservative loss
 must reconcile to the specification's declared loss within tolerance. The
 legacy input key remains `expected_loss` for replay compatibility; the output
 does not represent it as an expectation.

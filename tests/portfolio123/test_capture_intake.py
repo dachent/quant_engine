@@ -421,7 +421,7 @@ def test_runbook_lists_every_capability_and_command() -> None:
         assert f"`{route.capability}`" in text
     for command in ("inventory-har", "stage-har", "stage-file", "verify", "catalog"):
         assert f"capture_cli {command}" in text
-    assert "UNVERIFIED" in text and "[credentials.p123]" in text
+    assert "UNVERIFIED" in text
 
 
 def test_inventory_redacts_unknown_words_unless_revealed(

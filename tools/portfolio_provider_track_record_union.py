@@ -256,7 +256,7 @@ def _member_closure(
     return rows, checks
 
 
-def _convert(
+def convert_returns(
     member_id: str,
     rows: list[dict[str, str]],
     level_start: date,
@@ -415,7 +415,7 @@ def _build(
             level_start = _day(
                 source["catalog"]["series"].get("observed_start"), "level start"
             )
-            content, report = _convert(
+            content, report = convert_returns(
                 member_id,
                 rows,
                 level_start,

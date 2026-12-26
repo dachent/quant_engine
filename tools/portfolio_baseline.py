@@ -3601,13 +3601,52 @@ def _reserve_accounts(
     return sorted(accounts)
 
 
-def _closed_weights(values: Mapping[str, Decimal]) -> dict[str, Decimal]:
+_UNALLOCATED_OWNER: Final = "unallocated-systematic"
+
+
+def _unallocated_systematic_accounts(
+    assignments: Sequence[Mapping[str, Any]], valuation_date: date
+) -> list[str]:
+    """Accounts holding systematic-pool cash that no strategy currently owns."""
+
+    owned = {
+        item.account_id
+        for item in _mapped_memberships(assignments)
+        if _in_window(valuation_date, item.start, item.end)
+    }
+    return sorted(
+        {
+            _text(item.get("account_id"), "assignment.account_id")
+            for item in assignments
+            if item.get("strategy_mapping_disposition") == "CURRENT_POOL_ONLY"
+            and item.get("pool_id") == "systematic-capital"
+            and _in_window(
+                valuation_date,
+                _optional_date(
+                    item.get("effective_start"), "assignment.effective_start"
+                ),
+                _optional_date(item.get("effective_end"), "assignment.effective_end"),
+            )
+        }
+        - owned
+    )
+
+
+def _closed_weights(
+    values: Mapping[str, Decimal], unallocated: Decimal = Decimal(0)
+) -> dict[str, Decimal]:
     """Shares of the total at precision 34, with the residual on the last row.
 
     The last share is ``1 - sum(others)`` computed exactly, so the published
-    weights sum to exactly one whatever the division rounded.
+    weights sum to exactly one whatever the division rounded.  Unallocated
+    systematic cash is part of the total and takes the residual, so with cash
+    the strategy weights sum to one less its share.
     """
 
+    if unallocated:
+        shares = _closed_weights({**values, "~cash": unallocated})
+        del shares["~cash"]
+        return shares
     ids = sorted(values)
     total = _exact_sum(values.values())
     weights: dict[str, Decimal] = {}
@@ -4038,6 +4077,9 @@ def _build_current_capital(
                 raise BaselineValidationError(
                     "account is a current member of more than one strategy"
                 )
+    unallocated = _unallocated_systematic_accounts(assignments, valuation_date)
+    # A retired strategy no longer retains an account whose cash is now unallocated.
+    current_owner.update(dict.fromkeys(unallocated, _UNALLOCATED_OWNER))
     latest = _latest_usd_navs(nav, valuation_date)
     vd = valuation_date.isoformat()
 
@@ -4072,6 +4114,26 @@ def _build_current_capital(
         by_account = _strategy_members(
             strategy_id, scope, valuation_date, memberships, current_owner
         )
+        if (
+            scope == _SCOPE_RETAINED_EXCLUDED
+            and not by_account
+            and any(item.strategy_id == strategy_id for item in memberships)
+        ):
+            # Every account it held is now another strategy's or unallocated: it is
+            # still reported, as a current systematic zero with no account behind it.
+            rows.append(
+                {
+                    "as_of_date": vd,
+                    "current_value": _capital_amount(Decimal(0)),
+                    "current_weight": None,
+                    "members": [],
+                    "reason": None,
+                    "scope": _SCOPE_SYSTEMATIC,
+                    "status": _CAPITAL_AVAILABLE,
+                    "strategy_id": strategy_id,
+                }
+            )
+            continue
         members: list[dict[str, Any]] = []
         values: list[Decimal] = []
         days: list[date] = []
@@ -4176,6 +4238,24 @@ def _build_current_capital(
         ]
         return min(days) if days else None
 
+    providers = {str(a.get("account_id")): a.get("provider") for a in accounts}
+    cash_members = []
+    for account_id in unallocated:
+        point = latest.get(account_id)
+        cash_members.append(
+            {
+                "account_id": account_id,
+                "as_of_date": point.day.isoformat() if point else None,
+                "nav_record_id": point.record_id if point else None,
+                "provider": providers.get(account_id),
+                "status": _CAPITAL_AVAILABLE if point else _CAPITAL_NOT_READY,
+                "value": _capital_amount(point.value if point else None),
+            }
+        )
+    cash_missing = [a for a in unallocated if a not in latest]
+    cash_total = _exact_sum(latest[a].value for a in unallocated if a in latest)
+    cash_days = [latest[a].day for a in unallocated if a in latest]
+
     required = component(_SCOPE_SYSTEMATIC)
     required_ids = [row["strategy_id"] for row in required]
     not_ready_required = [
@@ -4189,16 +4269,21 @@ def _build_current_capital(
             "required strategies without a current value: "
             + ", ".join(not_ready_required),
         )
+    elif cash_missing:
+        systematic = _not_ready(
+            required_ids,
+            "unallocated systematic accounts without a current value: "
+            + ", ".join(cash_missing),
+        )
     elif total_of(required) <= 0:
         systematic = _not_ready(
             required_ids, "systematic total is not positive; weights are undefined"
         )
     else:
-        systematic_total = total_of(required)
         systematic = _aggregate(
             _CAPITAL_AVAILABLE,
-            systematic_total,
-            oldest(required),
+            _exact_sum([total_of(required), cash_total]),
+            min(day for day in (oldest(required), *cash_days) if day is not None),
             required_ids,
             None,
         )
@@ -4209,7 +4294,8 @@ def _build_current_capital(
                 )
                 or Decimal(0)
                 for row in required
-            }
+            },
+            cash_total,
         )
         for row in required:
             row["current_weight"] = decimal_text(weights[row["strategy_id"]])
@@ -4284,6 +4370,13 @@ def _build_current_capital(
                 {"as_of_date": systematic["as_of_date"], "part": "systematic"},
                 *(
                     {
+                        "as_of_date": member["as_of_date"],
+                        "part": f"unallocated_systematic:{member['account_id']}",
+                    }
+                    for member in cash_members
+                ),
+                *(
+                    {
                         "as_of_date": row["as_of_date"],
                         "part": f"retained_excluded:{row['strategy_id']}",
                     }
@@ -4303,8 +4396,24 @@ def _build_current_capital(
             key=lambda item: (str(item["as_of_date"]), item["part"]),
         )
 
+    cash_block: dict[str, Any] = {}
+    if cash_members:
+        part = (
+            _not_ready(
+                unallocated,
+                "unallocated systematic accounts without a current value: "
+                + ", ".join(cash_missing),
+            )
+            if cash_missing
+            else _aggregate(
+                _CAPITAL_AVAILABLE, cash_total, min(cash_days), unallocated, None
+            )
+        )
+        cash_block["unallocated_systematic"] = {**part, "members": cash_members}
+
     return {
         **({"custody_authority": dict(custody_authority)} if custody_authority else {}),
+        **cash_block,
         "basis": _CURRENT_CAPITAL_BASIS,
         "currency": "USD",
         "retained_excluded": retained,
@@ -4364,6 +4473,12 @@ def _current_reserve(
         point = authoritative.get(account_id)
         provider = provider_by_account.get(account_id)
         label = str(provider) if provider is not None else account_id
+        newest = latest.get(account_id)
+        if point is not None and newest is not None and newest.day > point.day:
+            raise BaselineValidationError(
+                f"reserve account {account_id} is admitted only through {point.day} but "
+                f"the ledger values it on {newest.day}: extend its declared reserve window"
+            )
         if point is not None:
             authority = "AUTHORITATIVE"
             values.append(point.value)
@@ -4456,8 +4571,21 @@ def _recompute_strategy_capital(
                 raise BaselineValidationError(
                     "account is a current member of more than one strategy"
                 )
+    for account_id in _unallocated_systematic_accounts(assignments, valuation_date):
+        owner[account_id] = _UNALLOCATED_OWNER
+    # A strategy with no row must be released: every account it held now belongs
+    # to another strategy or is unallocated.
+    holding = {
+        member.strategy_id
+        for member in mapped
+        if owner.get(member.account_id, member.strategy_id) == member.strategy_id
+    }
+    emptied = {member.strategy_id for member in mapped} - holding
+    released = emptied - set(scopes)
     accounts_of: dict[str, set[str]] = {strategy_id: set() for strategy_id in scopes}
     for member in mapped:
+        if member.strategy_id in released:
+            continue
         scope = scopes.get(member.strategy_id)
         if scope is None:
             raise BaselineValidationError(
@@ -4477,6 +4605,9 @@ def _recompute_strategy_capital(
     result: dict[str, tuple[Decimal | None, date | None, tuple[str, ...]]] = {}
     for strategy_id, members in accounts_of.items():
         ordered = tuple(sorted(members))
+        if strategy_id in emptied and scopes[strategy_id] == _SCOPE_SYSTEMATIC:
+            result[strategy_id] = (Decimal(0), valuation_date, ordered)
+            continue
         if not ordered or any(account not in best for account in ordered):
             result[strategy_id] = (None, None, ordered)
             continue
@@ -4664,7 +4795,10 @@ def _reconcile_current_capital(
                 recomputed[strategy_id] = (value, day, accounts)
     elif any(row.get("derived_cash") or row.get("account_cash_lines") for row in rows):
         raise BaselineValidationError("custody cash lacks selected authority")
-    capital_check = _strategy_capital_check(rows, scopes, recomputed, valuation_date)
+    unallocated = _recompute_unallocated(assignments, nav, valuation_date)
+    capital_check = _strategy_capital_check(
+        rows, scopes, recomputed, valuation_date, unallocated[0]
+    )
     identity_check = _capital_identity_check(
         current_capital,
         rows,
@@ -4678,6 +4812,7 @@ def _reconcile_current_capital(
         ),
         valuation_date,
         statement_excluded,
+        unallocated,
     )
     return [capital_check, identity_check]
 
@@ -4687,6 +4822,7 @@ def _strategy_capital_check(
     scopes: Mapping[str, str],
     recomputed: Mapping[str, tuple[Decimal | None, date | None, tuple[str, ...]]],
     valuation_date: date,
+    unallocated: Decimal | None = Decimal(0),
 ) -> dict[str, Any]:
     mismatches: list[dict[str, Any]] = []
     not_ready_ids: list[str] = []
@@ -4753,11 +4889,32 @@ def _strategy_capital_check(
         for strategy_id in recomputed
         if scopes[strategy_id] == _SCOPE_SYSTEMATIC
     ]
-    if check["status"] == "PASS" and required:  # no row is dated before the cutoff
+    # no row is dated before the cutoff, and any unallocated cash is valued
+    if check["status"] == "PASS" and required and unallocated is not None:
         check["systematic_total_usd"] = decimal_text(
-            _exact_sum(value for value in required if value is not None)
+            _exact_sum([unallocated, *(v for v in required if v is not None)])
         )
     return check
+
+
+def _recompute_unallocated(
+    assignments: Sequence[Mapping[str, Any]],
+    nav: Sequence[Mapping[str, Any]],
+    valuation_date: date,
+) -> tuple[Decimal | None, date | None, tuple[str, ...]]:
+    """Unallocated systematic cash from ``nav`` x ``assignments`` alone."""
+
+    accounts = tuple(_unallocated_systematic_accounts(assignments, valuation_date))
+    latest = _latest_usd_navs(nav, valuation_date)
+    if not accounts:
+        return Decimal(0), None, accounts
+    if any(account not in latest for account in accounts):
+        return None, None, accounts
+    return (
+        _exact_sum(latest[account].value for account in accounts),
+        min(latest[account].day for account in accounts),
+        accounts,
+    )
 
 
 def _expected_aggregates(
@@ -4765,6 +4922,11 @@ def _expected_aggregates(
     recomputed: Mapping[str, tuple[Decimal | None, date | None, tuple[str, ...]]],
     reserve: tuple[Decimal | None, date | None, tuple[str, ...]],
     statement_excluded: Sequence[Mapping[str, Any]] = (),
+    unallocated: tuple[Decimal | None, date | None, tuple[str, ...]] = (
+        Decimal(0),
+        None,
+        (),
+    ),
 ) -> dict[str, tuple[Decimal | None, date | None]]:
     """What each aggregate must be, given the recomputed members."""
 
@@ -4785,7 +4947,7 @@ def _expected_aggregates(
         )
 
     required = settled(_SCOPE_SYSTEMATIC)
-    systematic = total(required) if required else (None, None)
+    systematic = total([*required, unallocated]) if required else (None, None)
     if systematic[0] is not None and systematic[0] <= 0:
         systematic = (None, None)
     expected: dict[str, tuple[Decimal | None, date | None]] = {
@@ -4814,8 +4976,15 @@ def _capital_identity_check(
     reserve: tuple[Decimal | None, date | None, tuple[str, ...]],
     valuation_date: date,
     statement_excluded: Sequence[Mapping[str, Any]] = (),
+    unallocated: tuple[Decimal | None, date | None, tuple[str, ...]] = (
+        Decimal(0),
+        None,
+        (),
+    ),
 ) -> dict[str, Any]:
-    expected = _expected_aggregates(scopes, recomputed, reserve, statement_excluded)
+    expected = _expected_aggregates(
+        scopes, recomputed, reserve, statement_excluded, unallocated
+    )
     mismatches: list[dict[str, Any]] = []
     statuses: dict[str, str] = {}
     for name in (*_AGGREGATE_COMPONENTS, "total_liquid"):
@@ -4847,6 +5016,21 @@ def _capital_identity_check(
                     "recomputed_usd": decimal_text(want) if want is not None else None,
                 }
             )
+    block = current_capital.get("unallocated_systematic")
+    published_cash = (
+        sorted(
+            _text(member.get("account_id"), "member.account_id")
+            for member in _objects(block.get("members"), "unallocated members")
+        )
+        if isinstance(block, Mapping)
+        else []
+    )
+    if published_cash != list(unallocated[2]) or (
+        isinstance(block, Mapping)
+        and _published_amount(block.get("current_value"), "unallocated.current_value")
+        != unallocated[0]
+    ):
+        mismatches.append({"component": "unallocated_systematic"})
     # Shares: every required strategy's value over the systematic total, closing
     # to exactly one; none while the systematic total is not current.
     published_weights = {
@@ -4861,7 +5045,8 @@ def _capital_identity_check(
                 strategy_id: value
                 for strategy_id, (value, _, _) in recomputed.items()
                 if scopes[strategy_id] == _SCOPE_SYSTEMATIC and value is not None
-            }
+            },
+            unallocated[0] or Decimal(0),
         ).items():
             wanted[strategy_id] = decimal_text(share)
     else:
@@ -6406,6 +6591,9 @@ def _retained_excluded_accounts(
         if item.strategy_id not in excluded
         and _in_window(valuation_date, item.start, item.end)
     }
+    owned_elsewhere |= set(
+        _unallocated_systematic_accounts(assignments, valuation_date)
+    )
     return {
         item.account_id
         for item in memberships
@@ -7418,7 +7606,11 @@ def build_catalog(
             securities,
             as_of,
             retained_excluded_accounts=_retained_excluded_accounts(assignments, as_of),
-            reserve_nav_accounts=set(_reserve_accounts(assignments, as_of)),
+            # reserve accounts, and shut-down strategies' cash not yet reallocated
+            reserve_nav_accounts={
+                *_reserve_accounts(assignments, as_of),
+                *_unallocated_systematic_accounts(assignments, as_of),
+            },
         )
         provider_admissions = _objects(
             provider_catalog.get("admissions"), "provider-ledger.admissions"

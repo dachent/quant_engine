@@ -32,12 +32,12 @@ def _load_runner() -> Any:
 
 def _rows() -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
-    for index in range(15):
+    for index in range(17):
         disposition = (
             "INCLUDED_PRODUCT_EPOCH"
-            if index < 13
+            if index < 15
             else "EXCLUDED_DEPRECATED_HISTORY_ONLY"
-            if index == 13
+            if index == 15
             else "EXCLUDED_IMMATERIAL"
         )
         rows.append(
@@ -91,7 +91,7 @@ def _template(rows: list[dict[str, object]]) -> dict[str, object]:
         "as_of_date": "2026-08-16",
         "calculation_cutoff_date": "2026-08-13",
         "disposition_counts": {
-            "INCLUDED_PRODUCT_EPOCH": 13,
+            "INCLUDED_PRODUCT_EPOCH": 15,
             "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
             "EXCLUDED_IMMATERIAL": 1,
         },
@@ -178,10 +178,10 @@ def test_rebinds_only_baseline_derived_fields_from_exact_staged_generation(
         "owner_reason": "OWNER_CHOICE_00",
     }
     assert (
-        rebound["rows"][13]["product_epoch_disposition"]
+        rebound["rows"][15]["product_epoch_disposition"]
         == "EXCLUDED_DEPRECATED_HISTORY_ONLY"
     )
-    assert rebound["rows"][14]["owner_reason"] == "OWNER_CHOICE_14"
+    assert rebound["rows"][16]["owner_reason"] == "OWNER_CHOICE_16"
 
 
 def test_rebind_honors_selected_cutoff_without_mutating_old_template(

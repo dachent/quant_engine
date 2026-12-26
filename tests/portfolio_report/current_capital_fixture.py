@@ -1219,7 +1219,7 @@ def cr2_custody_native_recipe(
     if epoch_perimeter:
         # Authored synthetic assignment metadata only: no historical NAV, flows,
         # anchors or retrieval coverage is asserted for these blocked intervals.
-        historical_count = 4 if complete_perimeter else 8
+        historical_count = 6 if complete_perimeter else 10
         for index in range(historical_count + 2):
             historical = index < historical_count
             excluded_number = index - historical_count + 1

@@ -155,7 +155,7 @@ def test_crosswalk_rejects_cutoff_after_selected_baseline() -> None:
             ROOT / "contracts/account-strategy-current-epoch-crosswalk-v1.json"
         ).read_bytes()
     )
-    crosswalk["calculation_cutoff_date"] = "2026-09-05"
+    crosswalk["calculation_cutoff_date"] = "2026-12-19"
     with pytest.raises(reporter.ReportValidationError, match="cutoff"):
         reporter._validate_current_epoch_crosswalk(crosswalk)
 

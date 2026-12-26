@@ -332,6 +332,51 @@ def test_a_missing_last_week_makes_the_mode_unavailable_not_zero() -> None:
     assert mode["reason"].startswith("LAST_WEEK_MISSING:strategy:A one")
 
 
+def test_an_ended_strategy_stops_at_its_end_and_leaves_the_average(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import portfolio_ended_series
+
+    panel = _panel()
+    del panel["weekly_returns"]["series"][0]["values_by_mode"]["LIVE_ONLY"][WEEKS[7]]
+    end = (date.fromisoformat(WEEKS[6]) + timedelta(days=4)).isoformat()
+    monkeypatch.setattr(
+        portfolio_ended_series, "_ended_windows", lambda: {"A one": (end, end)}
+    )
+
+    block = tab.build_performance_tab(panel)
+    mode = block["modes"]["LIVE_ONLY"]
+
+    assert mode["status"] == "AVAILABLE"
+    assert mode["dates"][-1] == WEEKS[7]
+    ended = _line(block, "LIVE_ONLY", "strategy:A one")
+    assert ended["last_index"] == len(mode["dates"]) - 2
+    assert ended["tri"][-1] is None
+    assert "strategy:A one" not in {
+        gap["series_id"] for gap in mode["gaps_before_common_start"]
+    }
+    tab.verify_performance_tab(block, panel)
+    average = _line(block, "LIVE_ONLY", tab.EW_SERIES_ID)
+    others = [
+        Decimal(row["values_by_mode"]["LIVE_ONLY"][WEEKS[7]])
+        for row in panel["weekly_returns"]["series"][1:]
+        if WEEKS[7] in (row.get("values_by_mode") or {}).get("LIVE_ONLY", {})
+    ]
+    step = Decimal(str(average["tri"][-1])) / Decimal(str(average["tri"][-2])) - 1
+    assert abs(step - sum(others) / len(others)) < Decimal("1e-6")
+
+    # Short of its own end it is still a missing week.
+    monkeypatch.setattr(
+        portfolio_ended_series,
+        "_ended_windows",
+        lambda: {"A one": (WEEKS[7], WEEKS[7])},
+    )
+    with pytest.raises(tab.PerformanceTabError, match="lacks the last week"):
+        tab.verify_performance_tab(block, panel)
+    short = tab.build_performance_tab(panel)["modes"]["LIVE_ONLY"]
+    assert short["reason"].startswith("LAST_WEEK_MISSING:strategy:A one")
+
+
 def test_no_weekly_series_is_explicitly_unavailable() -> None:
     panel = _panel()
     panel["weekly_returns"] = {"as_of_date": "2026-03-05", "series": []}

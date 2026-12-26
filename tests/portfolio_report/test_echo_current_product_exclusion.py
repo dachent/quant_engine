@@ -1036,6 +1036,41 @@ def test_report_account_manifest_requires_exact_admitted_thirteen_row_set() -> N
             )
 
 
+def test_report_account_manifest_keeps_an_ended_account_and_rejects_others() -> None:
+    """An admitted account with no current assignment is known; a stranger is not."""
+
+    controls, _ = reporter._report_product_controls(_real_baseline_catalog())
+    crosswalk = json.loads(
+        (
+            ROOT / "contracts" / "account-strategy-current-epoch-crosswalk-v1.json"
+        ).read_text(encoding="utf-8")
+    )
+    fields = ("account_id", "strategy_id", "effective_start", "effective_end")
+    rows = [
+        {key: row[key] for key in fields}
+        for row in crosswalk["rows"]
+        if row["product_epoch_disposition"] == "INCLUDED_PRODUCT_EPOCH"
+    ]
+    current = {row["account_id"] for row in rows if row["effective_end"] is None}
+    assert current != {row["account_id"] for row in rows}
+
+    assert len(
+        reporter._validate_report_account_manifest(
+            {"rows": rows},
+            controls,
+            current_account_ids=current,
+            crosswalk=crosswalk,
+        )
+    ) == len(rows)
+    with pytest.raises(reporter.ReportValidationError, match="account is unknown"):
+        reporter._validate_report_account_manifest(
+            {"rows": [*rows[:-1], {**rows[-1], "account_id": "unknown"}]},
+            controls,
+            current_account_ids=current,
+            crosswalk=crosswalk,
+        )
+
+
 def test_report_account_manifest_rejects_date_mutation_and_requires_full_epoch_tuple() -> (
     None
 ):

@@ -665,6 +665,7 @@
     attribution: "Factors & alpha",
     dependence: "Dependence",
     weekly: "Weekly returns",
+    monthly: "Monthly & annual returns",
     performance: "Performance charts",
     modelvsactual: "Model vs actual",
     concepts: "Strategy concepts",
@@ -830,7 +831,7 @@
         <p class="dec-note">Measure: ${safe(p.measure_acceptance.ruling)}, accepted ${safe(formatDate(p.measure_acceptance.accepted_on))}. Worst drawdown on record ${dp(p.worst_drawdown)}.</p></section>
       <section class="dec-block"><h3>Actions this week</h3>${execute ? `<ul class="dec-list">${execute}</ul>` : '<p class="dec-none">No action.</p>'}${held ? `<h4>Held back by the rules</h4><ul class="dec-list">${held}</ul>` : ""}</section>
       <section class="dec-block"><h3>Data dates</h3><ul class="dec-sources">${sources}</ul><p class="dec-note">Evaluated on ${safe(formatDate(block.evaluated_on))}; panel cutoff ${safe(formatDate(block.as_of))}.</p></section>
-      <section class="dec-block"><h3>Stress loss</h3><p class="dec-big">${dp(p.stress_loss)} of capital, about ${usd(p.stress_loss_usd)}</p><p class="dec-note">${safe(p.stress_rule)} The policy constant published earlier reads ${dp(p.published_policy_constant_stress)}.</p><ul class="dec-list">${clusters}</ul></section>
+      <section class="dec-block"><h3>Stress loss</h3><p class="dec-big">${dp(p.stress_loss)} of capital, about ${usd(p.stress_loss_usd)}</p><p class="dec-note">${safe(p.stress_rule)}</p><ul class="dec-list">${clusters}</ul></section>
       <section class="dec-block"><h3>Strategies</h3><div class="dec-cards">${cards}</div></section>
       <section class="dec-block"><h3>Changes since the previous run</h3><ul class="dec-list">${changes}</ul></section>
       ${placeholders}
@@ -1172,7 +1173,7 @@
   // excluded strategies.  Text only, "" when no member is derived.
   const capitalAggregateText = (key) => {
     const custody = data.custody_current_capital || {};
-    const systematic = strategyMembers(custody.systematic?.components || []);
+    const systematic = [...strategyMembers(custody.systematic?.components || []), ...(custody.unallocated_systematic?.members || [])];
     const members = key === "systematic" ? systematic
       : key === "reserve" ? custody.reserve?.members || []
       : key === "total_liquid" ? [...(custody.reserve?.members || []), ...strategyMembers(custody.retained_excluded?.components || []), ...systematic]
@@ -1251,6 +1252,16 @@
     ]);
   }
 
+  // Idle cash that is systematic but assigned to no strategy: part of the systematic total,
+  // listed under it with the accounts holding it.  Nothing is shown when the report carries none.
+  const unallocatedSystematicRow = () => {
+    const value = data.capital?.unallocated_systematic;
+    if (!number(value)) return [];
+    const members = data.custody_current_capital?.unallocated_systematic?.members || [];
+    const holders = members.map((member) => `${accountLabel(member.account_id)} ${currency(member.value)}`).join("; ");
+    return [`<tr><td><span class="cell-primary">Unallocated systematic cash</span><span class="cell-secondary">${safe(holders)}</span></td><td>Cash</td><td class="numeric">${currency(value)}</td><td class="numeric">—</td><td colspan="3">In systematic capital, assigned to no strategy</td></tr>`];
+  };
+
   function renderCapital() {
     renderCapitalKpis();
     renderAllocationTable();
@@ -1263,7 +1274,7 @@
       const navStatus = performanceLineageMismatch ? "UNAVAILABLE_SOURCE_LINEAGE_MISMATCH" : row.nav_status;
       return `<tr><td><span class="cell-primary">${safe(row.strategy_name)}</span><span class="cell-secondary">${safe(row.strategy_id)} · version ${statusText(row.version_disposition || "UNRESOLVED")}</span>${scopeNote(row)}</td><td>${safe(row.economic_family)}</td><td class="numeric">${currency(row.current_value_usd)}${aggregateBasisNote([row.strategy_id])}</td><td class="numeric">${pct(row.systematic_weight)}</td><td><span class="cell-primary">Evidence ${statusText(navStatus)}</span><span class="cell-secondary">HWM ${statusText(qualification.status)} · ${safe(qualification.note)}</span><span class="cell-secondary">Design ${statusText(row.design_status)} · backtest ${statusText(row.backtest_status)} · live boundary ${statusText(row.live_boundary_status)}</span>${row.provider_evidence ? `<span class="cell-secondary">${safe(evidenceCoverage(row))}</span>` : ""}</td><td>${costDisclosure(row)}</td><td>${exactComparison(row)}<span class="cell-secondary">Version compatibility ${statusText(row.version_compatibility_status)}</span>${benchmarkDisclosure(row)}</td></tr>`;
     });
-    $("#strategy-table").innerHTML = tableMarkup([["Strategy / identity"], ["Economic family"], ["Value", "numeric"], ["Weight", "numeric"], ["NAV and evidence coverage"], ["Cost"], ["Provider/model comparison"]], rows, evidenceCaption("Current strategy evidence"));
+    $("#strategy-table").innerHTML = tableMarkup([["Strategy / identity"], ["Economic family"], ["Value", "numeric"], ["Weight", "numeric"], ["NAV and evidence coverage"], ["Cost"], ["Provider/model comparison"]], [...rows, ...unallocatedSystematicRow()], evidenceCaption("Current strategy evidence"));
     renderLifecycleTable();
     renderStrategyBasisDisclosure();
     renderPolicyConstantSensitivity();
@@ -2891,11 +2902,13 @@
     $("#correlation-one-summary").innerHTML = `<div class="metric-block"><div class="metric-label">Correlation-one stress bound (not an expectation)</div><div class="metric-value">${pct(corrOne.loss)}</div><div class="metric-note">Governs readiness · ${safe(humanStatus(corrOne.method || corrOne.status))} · 1.25x prior / 1.5x live max drawdown, +5pp where live history is missing or platform-only; all strategies lose simultaneously; not a statistical confidence bound</div></div><div class="metric-block"><div class="metric-label">Systematic limit</div><div class="metric-value">${pct(clusterBudget.systematic_loss_limit)}</div><div class="metric-note">Breach ${pct(clusterBudget.limit_breach)}</div></div><div class="metric-block"><div class="metric-label">Central case</div><div class="metric-value">${centralLoss}</div><div class="metric-note">Descriptive only · ${safe(centralCase.status)}</div></div><div class="metric-block"><div class="metric-label">Reconciliation</div><div class="metric-value">${safe(smallDecimal(corrOne.reconciliation_difference))}</div><div class="metric-note">${safe(humanStatus(corrOne.status))}</div></div>`;
     const componentRows = corrOne.components.map((row) => `<tr><td>${safe(row.series_id)}</td><td class="numeric">${pct(row.allocation_weight)}</td><td class="numeric">${pct(row.conservative_loss_fraction ?? row.adverse_loss_fraction)}</td><td class="numeric">${row.adverse_loss_basis ? pct(row.adverse_loss_basis.audit_adverse_loss_fraction) : "—"}</td><td class="numeric">${pct(row.loss_contribution)}</td></tr>`);
     // F20: weight and contribution add across the components shown; the adverse loss fraction does not.
-    const componentWeights = corrOne.components.map((row) => number(row.allocation_weight)).filter((value) => value != null);
+    const cashWeight = corrOne.current_weights?.unallocated_cash_weight ?? null;
+    if (componentRows.length && cashWeight != null) componentRows.push(`<tr><td>Unallocated cash</td><td class="numeric">${pct(cashWeight)}</td><td class="numeric">${pct(0)}</td><td class="numeric">—</td><td class="numeric">${pct(0)}</td></tr>`);
+    const componentWeights = corrOne.components.map((row) => number(row.allocation_weight)).concat(number(cashWeight)).filter((value) => value != null);
     const componentLosses = corrOne.components.map((row) => number(row.loss_contribution)).filter((value) => value != null);
     const componentFooter = componentRows.length ? `<tr><th scope="row">Total</th><td class="numeric">${componentWeights.length ? pct(sumOf(componentWeights)) : "—"}</td><td class="numeric"></td><td class="numeric"></td><td class="numeric">${componentLosses.length ? pct(sumOf(componentLosses)) : "—"}</td></tr>` : "";
     $("#correlation-one-table").innerHTML = tableMarkup([["Strategy"], ["Weight", "numeric"], ["Adverse loss (rule)", "numeric"], ["Aug-2026 audit constant", "numeric"], ["Contribution", "numeric"]], componentRows.length ? componentRows : [emptyRow(5, "No component detail in this accepted fixture")], null, componentFooter);
-    $("#economic-cluster-summary").innerHTML = `<strong>${statusText(clusterBudget.status)}</strong> · ${safe(humanStatus(clusterBudget.budget_rule))}. The frozen audit reference was ${pct(clusterBudget.historical_audit_reference.full_systematic_loss)} and ${pct(clusterBudget.historical_audit_reference.after_rejected_sleeves_loss)} after rejected sleeves; the operative control above is recomputed from the accepted components at the correlation specification's governed allocation weights, which may differ from the latest NAV weights shown on Capital.`;
+    $("#economic-cluster-summary").innerHTML = `<strong>${statusText(clusterBudget.status)}</strong> · ${safe(humanStatus(clusterBudget.budget_rule))}. The frozen audit reference was ${pct(clusterBudget.historical_audit_reference.full_systematic_loss)} and ${pct(clusterBudget.historical_audit_reference.after_rejected_sleeves_loss)} after rejected sleeves; the operative control above is recomputed from the accepted components. Weights: ${safe(stressWeightLabel())}.`;
     const clusterRows = clusterBudget.clusters.map((cluster) => `<tr><td><span class="cell-primary">${safe(cluster.label)}</span><span class="cell-secondary">${safe(cluster.cluster_id)}</span></td><td>${safe(cluster.members.map(shortSeries).join(" · "))}</td><td class="numeric">${pct(cluster.allocation_weight)}</td><td class="numeric">${pct(cluster.loss_contribution)}</td><td>${cluster.observed_pair_correlation_minimum == null ? "—" : `${decimal(cluster.observed_pair_correlation_minimum)}–${decimal(cluster.observed_pair_correlation_maximum)}`}</td><td>${statusText(cluster.budget_status)}<span class="cell-secondary">${safe(cluster.rationale)}</span></td></tr>`);
     const clusterWeights = clusterBudget.clusters.map((cluster) => number(cluster.allocation_weight)).filter((value) => value != null);
     const clusterLosses = clusterBudget.clusters.map((cluster) => number(cluster.loss_contribution)).filter((value) => value != null);
@@ -3053,6 +3066,153 @@
       button.setAttribute("aria-pressed", String(active));
     });
     renderWeeklyTable();
+  }
+
+  // Monthly and annual returns: the weekly tab's series, modes, groups and bases, bucketed by calendar month or year
+  // by the producer (data.weekly_returns.period_returns); nothing is derived from the weekly values here.
+  const periodAxes = weekly?.period_axes;
+  const periodLabels = { month: { noun: "month", plural: "months", title: "Monthly", windows: ["12", "24", "36", "full"], intensity: 0.15, page: 36 }, year: { noun: "year", plural: "years", title: "Annual", windows: ["3", "5", "full"], intensity: 0.5, page: 20 } };
+  let selectedPeriod = "month";
+  let selectedPeriodMode = weekly?.default_evidence_mode || "LIVE_ONLY";
+  let selectedPeriodGroup = "STRATEGY";
+  let selectedPeriodWindow = "12";
+  let periodPage = 0;
+  let periodSearch = "";
+  let includeCurrentPeriod = true;
+  let selectedPeriodCell = null;
+
+  function periodBlock(row) { return row.period_returns?.[selectedPeriod]; }
+
+  function periodValue(row, key) {
+    if (performanceLineageMismatch && row.primary_group === "STRATEGY") return null;
+    const block = periodBlock(row);
+    if (row.primary_group === "STRATEGY") return block?.values_by_mode?.[selectedPeriodMode]?.[key] ?? null;
+    return block?.values?.[key] ?? null;
+  }
+
+  function periodMeta(row, key) {
+    const block = periodBlock(row);
+    const raw = row.primary_group === "STRATEGY" ? block?.observation_meta_by_mode?.[selectedPeriodMode]?.[key] : block?.observation_meta?.[key];
+    if (!Array.isArray(raw) || raw.length !== 5) return null;
+    return { dailyCount: raw[0], actualStart: raw[1], actualEnd: raw[2], coverageStatus: raw[3], boundaryReasons: raw[4] || [] };
+  }
+
+  function periodHeading(key) {
+    return selectedPeriod === "year" ? key.slice(0, 4) : key.slice(0, 7);
+  }
+
+  function periodVisibleKeys() {
+    const axis = periodAxes[selectedPeriod];
+    const all = (axis.periods || []).filter((key) => includeCurrentPeriod || key !== axis.current_period?.period_start);
+    if (selectedPeriodWindow !== "full") return all.slice(-Number(selectedPeriodWindow));
+    const pageSize = periodLabels[selectedPeriod].page;
+    const end = Math.max(0, all.length - periodPage * pageSize);
+    return all.slice(Math.max(0, end - pageSize), end);
+  }
+
+  function renderPeriodDetail() {
+    const labels = periodLabels[selectedPeriod];
+    if (!selectedPeriodCell) {
+      $("#monthly-detail-title").textContent = "Choose a period cell";
+      $("#monthly-detail").innerHTML = `<div class="callout callout-neutral">A selected cell discloses its canonical series, source, return basis, evidence mode, ${labels.noun} boundary, and explicit availability state.</div>`;
+      return;
+    }
+    const row = weekly.series.find((item) => item.series_id === selectedPeriodCell.seriesId);
+    if (!row) return;
+    const key = selectedPeriodCell.key;
+    $("#monthly-detail-title").textContent = `${row.display_name} · ${labels.noun} of ${periodHeading(key)}`;
+    if (performanceLineageMismatch && row.primary_group === "STRATEGY") {
+      $("#monthly-detail").innerHTML = `<div class="validation-card"><div><strong>${labels.title} return withheld</strong><span>— UNAVAILABLE_SOURCE_LINEAGE_MISMATCH · ${safe(performanceLineageReason)}</span></div><div class="validation-score">UNAVAILABLE_SOURCE_LINEAGE_MISMATCH</div></div>`;
+      return;
+    }
+    const value = periodValue(row, key);
+    const meta = periodMeta(row, key);
+    const reasons = meta?.boundaryReasons?.length ? meta.boundaryReasons.map(humanStatus).join(", ") : "None";
+    $("#monthly-detail").innerHTML = `<div class="validation-card"><div><strong>${labels.title} return</strong><span>${value == null ? `No accepted observation in this ${labels.noun}` : "Compounded from accepted daily returns"}</span></div><div class="validation-score">${value == null ? "UNAVAILABLE" : pct(value, 2)}</div></div><div class="validation-card"><div><strong>Series</strong><span>${safe(row.series_id)} · ${safe(humanStatus(row.return_basis))} · ${safe(row.source_key || "")}</span></div><div class="validation-score">${safe(humanStatus(row.primary_group))}</div></div><div class="validation-card"><div><strong>Observed days</strong><span>${meta ? `${safe(meta.actualStart)} to ${safe(meta.actualEnd)}` : "No observation"} · boundary: ${safe(reasons)}</span></div><div class="validation-score">${meta ? safe(meta.dailyCount) : "—"}</div></div>`;
+  }
+
+  function renderPeriodTable() {
+    const labels = periodLabels[selectedPeriod];
+    if (!periodAxes || !weekly?.series?.length || !weekly.series.every((row) => row.period_returns)) {
+      $("#monthly-table").innerHTML = `<div class="callout callout-danger">Monthly and annual returns are unavailable in this snapshot: the governed weekly generation predates calendar-period returns.</div>`;
+      renderKpis("#monthly-kpis", [["Status", "UNAVAILABLE", "No calendar-period returns in this generation", "danger"]]);
+      return;
+    }
+    const axis = periodAxes[selectedPeriod];
+    const query = periodSearch.toLowerCase();
+    const queryMatch = (row) => !query || `${row.display_name} ${row.series_id} ${row.source_key}`.toLowerCase().includes(query);
+    const groupRows = weekly.series.filter((row) => (selectedPeriodGroup === "ALL" || row.display_groups.includes(selectedPeriodGroup)) && queryMatch(row));
+    const pinnedIds = new Set(Array.isArray(data.performance_tab?.benchmarks) ? data.performance_tab.benchmarks.map((item) => item.series_id) : []);
+    const pinnedRows = selectedPeriodGroup === "STRATEGY" ? weekly.series.filter((row) => pinnedIds.has(row.series_id) && !groupRows.includes(row) && queryMatch(row)) : [];
+    const pinnedSet = new Set(pinnedRows);
+    const rows = [...groupRows, ...pinnedRows];
+    const keys = periodVisibleKeys();
+    const missingCells = rows.reduce((count, row) => count + keys.filter((key) => periodValue(row, key) == null).length, 0);
+    renderKpis("#monthly-kpis", [
+      ["Visible series", String(rows.length), `${weeklyGroupLabels[selectedPeriodGroup] || selectedPeriodGroup}${pinnedRows.length ? ` + ${pinnedRows.length} pinned benchmark${pinnedRows.length === 1 ? "" : "s"}` : ""}`],
+      [`Displayed ${labels.plural}`, String(keys.length), selectedPeriodWindow === "full" ? `Full-history page ${periodPage + 1}` : `Latest ${selectedPeriodWindow}`],
+      ["Unavailable cells", String(missingCells), "Missing is never zero", missingCells ? "warning" : "positive"],
+      performanceLineageMismatch && selectedPeriodGroup === "STRATEGY"
+        ? ["Strategy evidence", "—", `UNAVAILABLE_SOURCE_LINEAGE_MISMATCH · ${performanceLineageReason}`, "danger"]
+        : ["Strategy evidence", humanStatus(selectedPeriodMode), selectedPeriodMode === "LIVE_ONLY" ? "Authoritative default" : "Version-matched pre-live backtest", selectedPeriodMode === "LIVE_ONLY" ? "positive" : "warning"],
+    ]);
+    const header = `<thead><tr><th scope="col">Series / basis</th>${keys.map((key) => `<th scope="col"><span class="weekly-date">${safe(periodHeading(key))}</span></th>`).join("")}</tr></thead>`;
+    const body = rows.map((row) => `<tr><th scope="row"><span class="cell-primary">${safe(row.display_name)}</span><span class="cell-secondary">${safe(humanStatus(row.return_basis))}${pinnedSet.has(row) ? " · pinned benchmark" : ""}</span></th>${keys.map((key) => {
+      const value = periodValue(row, key);
+      const meta = periodMeta(row, key);
+      const numeric = value == null ? null : Number(value);
+      const intensity = numeric == null ? 0 : Math.min(1, Math.abs(numeric) / labels.intensity);
+      const partial = meta?.coverageStatus === "PARTIAL_BOUNDARY";
+      return `<td><button type="button" class="weekly-cell ${numeric == null ? "is-unavailable" : numeric < 0 ? "is-negative" : "is-positive"} ${partial ? "is-partial" : ""}" style="--weekly-intensity:${intensity}" data-monthly-series="${safe(row.series_id)}" data-monthly-key="${safe(key)}" aria-label="${safe(row.display_name)} ${safe(periodHeading(key))} ${numeric == null ? "unavailable" : pct(value, 2)}${partial ? " partial boundary" : ""}">${numeric == null ? "—" : pct(value, 1)}</button></td>`;
+    }).join("")}</tr>`).join("");
+    const current = axis.current_period || {};
+    const currentVisible = keys.includes(current.period_start);
+    const currentCellPartial = currentVisible && rows.some((row) => periodMeta(row, current.period_start)?.coverageStatus === "PARTIAL_BOUNDARY");
+    const partialLabel = currentVisible && (current.is_partial === true || currentCellPartial) ? ` · PARTIAL · data through ${safe(current.data_through_date || "unavailable")}` : "";
+    $("#monthly-table").innerHTML = `<table class="weekly-table"><caption>${labels.title} returns${partialLabel}; absent cells are unavailable, not zero</caption>${header}<tbody>${body || `<tr><td colspan="${keys.length + 1}">No series match the current filter.</td></tr>`}</tbody></table>`;
+    prepareScrollableTableRegions();
+    $("#monthly-table-title").textContent = `${selectedPeriodWindow === "full" ? `Full history · page ${periodPage + 1}` : `Latest ${selectedPeriodWindow} ${labels.plural}`}${partialLabel}`;
+    $("#monthly-page-older").disabled = selectedPeriodWindow !== "full" || keys[0] === (axis.periods || [])[0];
+    $("#monthly-page-newer").disabled = selectedPeriodWindow !== "full" || periodPage === 0;
+    $$('[data-monthly-series]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodCell = { seriesId: button.dataset.monthlySeries, key: button.dataset.monthlyKey };
+      renderPeriodDetail();
+    }));
+    renderPeriodDetail();
+  }
+
+  function renderMonthly() {
+    const labels = periodLabels[selectedPeriod];
+    $("#monthly-current-toggle").checked = includeCurrentPeriod;
+    const groups = ["ALL", ...(weekly?.display_groups || [])];
+    $("#monthly-group-selector").innerHTML = groups.map((group) => `<button type="button" class="segment ${group === selectedPeriodGroup ? "is-active" : ""}" data-monthly-group="${safe(group)}" aria-pressed="${group === selectedPeriodGroup}">${safe(weeklyGroupLabels[group] || group)}</button>`).join("");
+    $$('[data-monthly-group]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodGroup = button.dataset.monthlyGroup;
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $("#monthly-window-selector").innerHTML = labels.windows.map((window) => `<button type="button" class="segment ${window === selectedPeriodWindow ? "is-active" : ""}" data-monthly-window="${window}" aria-pressed="${window === selectedPeriodWindow}">${window === "full" ? "Full" : `${window} ${labels.plural}`}</button>`).join("");
+    $$('[data-monthly-window]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodWindow = button.dataset.monthlyWindow;
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $$('[data-monthly-period]').forEach((button) => {
+      const active = button.dataset.monthlyPeriod === selectedPeriod;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    $$('[data-monthly-mode]').forEach((button) => {
+      const available = (weekly?.strategy_evidence_modes || []).includes(button.dataset.monthlyMode);
+      button.disabled = !available;
+      const active = button.dataset.monthlyMode === selectedPeriodMode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+      if (!available) button.title = button.dataset.monthlyMode === "LIVE_PLUS_BACKTEST" ? weekly.hybrid_mode_reason : "This accepted weekly generation has no requested mode";
+    });
+    renderPeriodTable();
   }
 
   let tierFilter = "all";
@@ -4189,6 +4349,7 @@
     attribution: renderAttribution,
     dependence: renderDependence,
     weekly: renderWeekly,
+    monthly: renderMonthly,
     performance: renderPerformance,
     modelvsactual: renderModelVsActual,
     concepts: renderConcepts,
@@ -4391,6 +4552,31 @@
     });
     $("#weekly-page-older").addEventListener("click", () => { weeklyPage += 1; selectedWeeklyCell = null; renderWeeklyTable(); });
     $("#weekly-page-newer").addEventListener("click", () => { weeklyPage = Math.max(0, weeklyPage - 1); selectedWeeklyCell = null; renderWeeklyTable(); });
+    $$('[data-monthly-period]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriod = button.dataset.monthlyPeriod;
+      selectedPeriodWindow = periodLabels[selectedPeriod].windows[0];
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $$('[data-monthly-mode]').forEach((button) => button.addEventListener("click", () => {
+      selectedPeriodMode = button.dataset.monthlyMode;
+      selectedPeriodCell = null;
+      renderMonthly();
+    }));
+    $("#monthly-current-toggle").addEventListener("change", (event) => {
+      includeCurrentPeriod = event.target.checked;
+      periodPage = 0;
+      selectedPeriodCell = null;
+      renderMonthly();
+    });
+    $("#monthly-search").addEventListener("input", (event) => {
+      periodSearch = event.target.value.trim();
+      selectedPeriodCell = null;
+      renderPeriodTable();
+    });
+    $("#monthly-page-older").addEventListener("click", () => { periodPage += 1; selectedPeriodCell = null; renderPeriodTable(); });
+    $("#monthly-page-newer").addEventListener("click", () => { periodPage = Math.max(0, periodPage - 1); selectedPeriodCell = null; renderPeriodTable(); });
     $$('[data-matrix]').forEach((button) => button.addEventListener("click", () => {
       selectedMatrix = button.dataset.matrix;
       if (selectedMatrix !== "observed_pearson") selectedCorrelationWindow = "full";

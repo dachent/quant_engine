@@ -38,6 +38,7 @@ from quant_engine.portfolio_ledger.value_basis_bounds import (
     derive_value_basis_bounds,
     ValueBasisBoundError,
 )
+from build_sleeve_account_facts import NO_STATEMENT_WEEKDAYS
 import strategy_basis
 from portfolio_report import (
     ReportValidationError,
@@ -779,6 +780,25 @@ def _cumulative(values: Sequence[Decimal]) -> Decimal:
     return wealth - Decimal(1)
 
 
+def _carry_no_statement_days(
+    account: Mapping[date, Decimal], reference: Mapping[date, Decimal]
+) -> dict[date, Decimal]:
+    """The reference on the account's own spans across a day with no broker statement.
+
+    The account's next return covers both days, so the reference return of the listed
+    day is compounded into that next day instead of being dropped from the pairing.
+    """
+
+    carried = dict(reference)
+    for day in sorted(NO_STATEMENT_WEEKDAYS):
+        if day not in carried or day in account:
+            continue
+        following = min((item for item in account if item > day), default=None)
+        if following in carried and any(item < day for item in account):
+            carried[following] = _cumulative([carried.pop(day), carried[following]])
+    return carried
+
+
 def _comparison_metrics(
     account: Mapping[date, Decimal],
     reference: Mapping[date, Decimal],
@@ -1012,6 +1032,9 @@ def _accepted_comparison(
                 for day, value in account_full_series.items()
                 if (start is None or day >= start) and (end is None or day <= end)
             }
+            reference_window = _carry_no_statement_days(
+                account_window, reference_window
+            )
         complete_cumulative = None
         receipt = epoch_receipts.get(strategy_id)
         if receipt is not None and periods_per_year >= DAILY_PERIODS_PER_YEAR:
@@ -1254,6 +1277,7 @@ def _closure(
             for day, value in sleeve.series.items()
             if (first is None or day >= first) and (last is None or day <= last)
         }
+        window_reference = _carry_no_statement_days(paired, window_reference)
     else:
         paired = _compound_to_reference_periods(
             sleeve.series, reference, window_reference
@@ -1294,7 +1318,7 @@ def _closure(
                 + ", ".join(day.isoformat() for day in unpaired_reference)
             )
     subset = [
-        {"date": day.isoformat(), "return": _decimal_text(reference[day])}
+        {"date": day.isoformat(), "return": _decimal_text(window_reference[day])}
         for day in common
     ]
     return {

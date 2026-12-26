@@ -57,7 +57,7 @@ RETAINED_STRATEGY_MANIFEST_PATH = (
 
 
 def _current_manifest_rows() -> list[dict[str, object]]:
-    """Project the explicit seven-strategy account authority into 13 epochs."""
+    """Project the explicit seven-strategy account authority into 15 epochs."""
 
     if RETAINED_STRATEGY_MANIFEST_PATH is None:
         pytest.skip(
@@ -161,7 +161,7 @@ def _schema9_epoch_fixture() -> tuple[
         "disposition_counts": {
             "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
             "EXCLUDED_IMMATERIAL": 1,
-            "INCLUDED_PRODUCT_EPOCH": 13,
+            "INCLUDED_PRODUCT_EPOCH": 15,
         },
         "rows": crosswalk_rows,
         "schema_version": 1,
@@ -219,8 +219,8 @@ def test_panel_rejects_arbitrary_strategy_id_substitution_even_when_counts_match
         panel._financial_mvp_product_controls(json.dumps(contract).encode("utf-8"))
 
 
-@pytest.mark.parametrize("count", [0, 12, 14])
-def test_panel_requires_exact_thirteen_current_manifest_performance_rows(
+@pytest.mark.parametrize("count", [0, 14, 16])
+def test_panel_requires_exact_fifteen_current_manifest_performance_rows(
     count: int,
 ) -> None:
     controls = panel._financial_mvp_product_controls()
@@ -231,16 +231,14 @@ def test_panel_requires_exact_thirteen_current_manifest_performance_rows(
 
     with pytest.raises(
         panel.ControlPanelValidationError,
-        match="current performance must contain exactly 13 rows",
+        match="current performance must contain exactly 15 rows",
     ):
         panel._validate_current_product_epoch_surface(
             {"rows": manifest_rows}, performance_rows, controls
         )
 
 
-def test_panel_accepts_the_authoritative_thirteen_row_manifest_performance_set() -> (
-    None
-):
+def test_panel_accepts_the_authoritative_fifteen_row_manifest_performance_set() -> None:
     controls = panel._financial_mvp_product_controls()
     manifest_rows = _current_manifest_rows()
 
@@ -267,8 +265,8 @@ def test_panel_rejects_a_future_synthetic_performance_row() -> None:
         )
 
 
-def test_panel_rejects_thirteen_rows_when_strategy_set_is_qsi_only() -> None:
-    """A thirteen-row count cannot substitute for the exact seven strategies."""
+def test_panel_rejects_fifteen_rows_when_strategy_set_is_qsi_only() -> None:
+    """A fifteen-row count cannot substitute for the exact seven strategies."""
 
     controls = panel._financial_mvp_product_controls()
     rows = [
@@ -277,7 +275,7 @@ def test_panel_rejects_thirteen_rows_when_strategy_set_is_qsi_only() -> None:
             "strategy_id": "qsi",
             "as_of_date": "2026-08-13",
         }
-        for index in range(13)
+        for index in range(15)
     ]
 
     with pytest.raises(
@@ -356,7 +354,7 @@ def test_panel_distinguishes_calculation_and_observation_intervals() -> None:
         current_epoch_crosswalk=crosswalk,
     )
 
-    assert len(identities) == 13
+    assert len(identities) == 15
 
 
 def test_schema9_epoch_rejects_observation_after_calculation_cutoff() -> None:
@@ -590,7 +588,7 @@ def test_mismatched_ledger_lineage_suppresses_all_report_performance() -> None:
         )
         for row in suppressed
     } == expected_identity
-    assert len(suppressed) == 13
+    assert len(suppressed) == 15
     unavailable_fields = {
         "flow_count",
         "flow_timing",

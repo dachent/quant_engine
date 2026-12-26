@@ -1,5 +1,10 @@
 # Alpaca capture driver
 
+**No approval is needed for a live read** (owner instruction, 2026-12-20). Run `run` without
+`--governance-evidence`. The
+read-only request scope, the request limits and the durable request receipt still apply.
+An evidence file is optional; one that is given is checked as described below.
+
 `quant_engine.alpaca.capture` is a governed, strictly read-only capture driver
 for the Alpaca Trading API. It exists to read the account activities report
 (fills, dividends, transfers, fees, interest, journals) that

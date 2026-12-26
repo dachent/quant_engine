@@ -22,7 +22,6 @@ from test_validate_generation import (
     Spec,
     _append,
     _crosswalk,
-    _policy_fixture,
     build,
 )
 
@@ -82,7 +81,7 @@ def _source_clock(
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        repo_root=_policy_fixture(gen_dir.parent / "test-authority"),
+        repo_root=(gen_dir.parent / "test-authority"),
         provider_receipt=receipt,
     )
     return [
@@ -225,7 +224,7 @@ def _findings(
         cutoff_source="test",
         expected=copy.deepcopy(expected),
         expected_not_derivable=copy.deepcopy(not_derivable),
-        repo_root=_policy_fixture(gen_dir.parent / "test-authority"),
+        repo_root=(gen_dir.parent / "test-authority"),
     )
     return [f for f in checks.run_checks(context) if f.check_id.startswith("expected.")]
 

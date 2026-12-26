@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from test_validate_generation import Spec, _policy_fixture, build, run
+from test_validate_generation import Spec, build, run
 
 from acceptance.validate import checks
 
@@ -46,7 +46,7 @@ def _lens_end(as_of: str, source_keys: list[str]):
 
 def _findings(tmp_path: Path, as_of: str, keys: list[str], plan: bool = True):
     gen_dir = build(tmp_path, Spec(report=[_lens_end(as_of, keys)]))
-    root = _policy_fixture(gen_dir.parent / "test-authority")
+    root = gen_dir.parent / "test-authority"
     if plan:
         target = (
             root / "docs" / "analytics" / "current-strategy-decomposition-plan.json"

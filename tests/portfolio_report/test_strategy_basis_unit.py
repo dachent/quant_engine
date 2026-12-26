@@ -341,3 +341,23 @@ def test_the_cost_rate_note_is_absent_without_a_published_rate() -> None:
     )
     only_sleeve = strategy_basis.cost_rate_basis_note(_cost_row(), None)
     assert only_sleeve is not None and "whole-account value" not in only_sleeve
+
+
+def test_restated_capital_keeps_unallocated_systematic_cash() -> None:
+    block = _block()
+    block["unallocated_systematic"] = {"current_value": {"value": "40"}}
+
+    restated = strategy_basis.restate_current_capital(
+        block, {SLEEVE_STRATEGY: _restatement()}
+    )
+
+    assert restated["systematic"]["current_value"]["value"] == "1040.98"
+    weight_sum = sum(Decimal(row["current_weight"]) for row in restated["strategies"])
+    assert abs(weight_sum - (1 - Decimal("40") / Decimal("1040.98"))) < Decimal("1e-9")
+
+
+def test_strategy_weights_are_shares_of_all_systematic_capital_including_cash() -> None:
+    weights = strategy_basis.closed_weights(
+        {"a": Decimal("30"), "b": Decimal("20")}, Decimal("50")
+    )
+    assert weights == {"a": Decimal("0.3"), "b": Decimal("0.2")}

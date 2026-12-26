@@ -425,3 +425,38 @@ def test_body_equality_is_type_aware_and_error_hint_is_keys_only() -> None:
         {"message": "Hi John AAPL $12.34", "ErrorCode": "x", "a b": 1}
     )
     assert "John" not in hint and "12.34" not in hint and "ErrorCode" in hint
+
+
+def test_a_capture_needs_no_approval_and_keeps_its_read_only_limits(
+    tmp_path: Path,
+) -> None:
+    def limits(body: dict[str, object]) -> driver.ValidatedEvidence:
+        return driver.capture_limits(
+            cutoff=driver.parse_cutoff("2031-06-13"),
+            account_count=3,
+            holdings_body=body,
+            run_id="run-a",
+        )
+
+    governance = driver.open_receipt(limits(dict(BODY)), tmp_path / "receipts")
+    assert {item.capability for item in governance.requests} == {
+        entry.capability for entry in driver.catalog()
+    }
+    assert governance.request_for("holdings.v2").body == BODY
+    governance.reserve("POST", driver.HOLDINGS_V2_PATH)
+    assert json.loads(governance.receipt_path.read_bytes())["used_requests"] == 1
+    with pytest.raises(driver.GovernanceError, match="not approved"):
+        governance.reserve("POST", "/api/orders/place")
+    # a second capture is not blocked by the first one's receipt
+    driver.open_receipt(limits(dict(BODY)), tmp_path / "receipts")
+    with pytest.raises(driver.GovernanceError, match="outside the reviewed keys"):
+        limits({"someOtherKey": 1})
+
+
+def test_the_capture_command_does_not_ask_for_evidence() -> None:
+    args = driver._parser().parse_args(
+        ["capture", "--receipt-root", "r", "--cdp-url", "u", "--crosswalk", "c"]
+        + ["--selected-source-root", "s", "--staging-root", "g", "--run-id", "i"]
+        + ["--cutoff", "2031-06-13"]
+    )
+    assert args.evidence is None and args.exception_label is None

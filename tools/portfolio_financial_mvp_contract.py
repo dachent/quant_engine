@@ -173,7 +173,7 @@ _PRIVATE_ACCOUNT_RE: Final = re.compile(r"(?i)\baccount[-_ ]?(?:id[-_: ]*)?[0-9]
 _OWNER_RECEIPT_MARKER: Final = "<!-- financial-mvp-owner-decision-receipts-v1 -->"
 _JSON_FENCE_RE: Final = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
 _GITHUB_COMMENT_API: Final = "repos/dachent/quant_engine/issues/comments/{comment_id}"
-_CENSUS_OWNER_COMMENT_ID: Final = 5350132900
+_CENSUS_OWNER_COMMENT_ID: Final = 7959304988
 # The census assignment authority of an epoch derived from a nested-strategy tag
 # map (R2, #567): the epoch exists only in the account manifest, never in the
 # baseline crosswalk perimeter, and is not part of the owner perimeter decision.
@@ -2512,9 +2512,9 @@ def reconcile_census_owner_evidence(
     record = _object(decision, "census owner decision")
     if (
         record.get("decision_id")
-        != "DATA-CENSUS-001-OWNER-PERIMETER-AND-MEMBERSHIP-2026-08-19"
+        != "DATA-CENSUS-001-OWNER-PERIMETER-AND-MEMBERSHIP-2026-12-22"
         or record.get("authority_issue") != 302
-        or record.get("approved_on") != "2026-08-19"
+        or record.get("approved_on") != "2026-12-22"
     ):
         raise FinancialMvpContractError("census owner decision identity differs")
     actual_digest = hashlib.sha256(canonical_json_bytes(record)).hexdigest()
@@ -3346,7 +3346,7 @@ def census_owner_decision_projection(
         raise FinancialMvpContractError("TT census invents a July exit or re-entry")
 
     return {
-        "decision_id": ("DATA-CENSUS-001-OWNER-PERIMETER-AND-MEMBERSHIP-2026-08-19"),
+        "decision_id": ("DATA-CENSUS-001-OWNER-PERIMETER-AND-MEMBERSHIP-2026-12-22"),
         "authority_issue": census.get("authority_issue"),
         "approved_on": census.get("decision_approved_on"),
         "perimeter": perimeter,
@@ -3366,6 +3366,38 @@ def census_owner_decision_projection(
         ],
         "explicit_non_decisions": list(_CENSUS_OWNER_NON_DECISIONS),
     }
+
+
+def current_required_strategy_ids(strategies: Sequence[Mapping[str, Any]]) -> set[str]:
+    """REQUIRED strategies still funded.  One with a membership end date is retired:
+    it stays REQUIRED (its history is reported) but is not a current strategy."""
+
+    return {
+        str(row["strategy_id"])
+        for row in strategies
+        if row["product_requirement"] == "REQUIRED"
+        and row["funded_membership"].get("effective_end") is None
+    }
+
+
+def _validate_retired_memberships(
+    sleeves: Sequence[Mapping[str, Any]],
+    strategy_by_id: Mapping[str, Mapping[str, Any]],
+    retired: set[str],
+) -> None:
+    for strategy_id in sorted(retired):
+        ends = [
+            row["effective_end"]
+            for sleeve in sleeves
+            for row in sleeve["assignments"]
+            if row["strategy_id"] == strategy_id
+            and row["status"] == "FUNDED_MEMBERSHIP"
+        ]
+        ended = strategy_by_id[strategy_id]["funded_membership"]["effective_end"]
+        if not ends or None in ends or max(ends) != ended:
+            raise FinancialMvpContractError(
+                f"retired strategy assignments differ from its end date: {strategy_id}"
+            )
 
 
 def _validate_current_census(
@@ -3399,7 +3431,7 @@ def _validate_current_census(
         census["decision_evidence_url"], "current_census.decision_evidence_url"
     )
     if evidence_url != (
-        "https://github.com/dachent/quant_engine/issues/302#issuecomment-5350132900"
+        "https://github.com/dachent/quant_engine/issues/302#issuecomment-7959304988"
     ):
         raise FinancialMvpContractError("current census decision evidence differs")
     _hash(
@@ -3775,11 +3807,15 @@ def _validate_current_census(
         for strategy_id, row in strategy_by_id.items()
         if row["product_requirement"] == "REQUIRED"
     }
-    if set(current_counts) != required_strategies:
+    current_strategies = current_required_strategy_ids(strategies)
+    _validate_retired_memberships(
+        sleeves, strategy_by_id, required_strategies - current_strategies
+    )
+    if set(current_counts) != current_strategies:
         raise FinancialMvpContractError(
             "current census active strategy set differs: "
-            f"missing={sorted(required_strategies - set(current_counts))} "
-            f"extra={sorted(set(current_counts) - required_strategies)}"
+            f"missing={sorted(current_strategies - set(current_counts))} "
+            f"extra={sorted(set(current_counts) - current_strategies)}"
         )
     for strategy_id in required_strategies:
         membership = _object(

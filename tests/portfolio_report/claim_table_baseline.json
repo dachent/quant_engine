@@ -1413,15 +1413,6 @@
   {
    "file": "tools/portfolio_performance_tab.py",
    "kinds": [
-    "universal",
-    "epoch",
-    "coverage"
-   ],
-   "text": "A week missing for any strategy makes the mode UNAVAILABLE;"
-  },
-  {
-   "file": "tools/portfolio_performance_tab.py",
-   "kinds": [
     "universal"
    ],
    "text": "B(t) = sum over flow days d <= t of F(d) * TRI(t) / TRI(d): every dollar the slices received on day d is invested in the benchmark at TRI(d) and held."

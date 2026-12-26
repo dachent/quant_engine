@@ -183,18 +183,6 @@ def test_transport_cannot_be_created_without_consumed_governance_evidence() -> N
         ReadOnlyTransport(ApiCredentials("access-key-canary", "secret-key-canary"))
 
 
-def test_programmatic_extraction_refuses_to_create_a_live_transport_without_evidence(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(ExtractionError, match="governance"):
-        MatrixportExtractor(
-            tmp_path,
-            mode="full",
-            credentials=ApiCredentials("access-key-canary", "secret-key-canary"),
-        )
-    assert not (tmp_path / "output").exists()
-
-
 @pytest.mark.parametrize(
     ("kwargs", "operation", "match"),
     [
@@ -289,14 +277,13 @@ def test_governance_blocks_a_request_outside_the_metered_allowance(
     "argv",
     [
         ["auth-test"],
-        ["extract", "--full"],
-        ["run", "--full"],
+        ["extract", "--full", "--cutoff", "2026-12-18"],
+        ["run", "--full", "--cutoff", "2026-12-18"],
     ],
 )
-def test_live_cli_commands_require_a_governance_evidence_path(argv: list[str]) -> None:
-    with pytest.raises(SystemExit) as raised:
-        cli.main(argv)
-    assert raised.value.code == 2
+def test_live_cli_commands_do_not_ask_for_evidence(argv: list[str]) -> None:
+    # parsed only: running one here would be a real read
+    assert cli._parser().parse_args(argv).governance_evidence is None
 
 
 def test_run_reuses_the_exact_credentials_that_signed_live_requests(
@@ -441,3 +428,26 @@ def test_review_reference_must_be_a_quant_engine_issue_comment(tmp_path: Path) -
 
     with pytest.raises(GovernanceError, match="issue comment"):
         authorize_live_read(evidence, operation="auth-test", mode=None)
+
+
+def test_a_read_needs_no_approval_and_keeps_its_limits(
+    canonical_governance_root: Path,
+) -> None:
+    first = authorize_live_read(operation="auth-test", mode=None)
+    second = authorize_live_read(operation="auth-test", mode=None)
+    assert first.receipt_path != second.receipt_path
+    balance = get_endpoint("/mapi/v1/wallet/balance")
+    first.reserve_request(balance)
+    with pytest.raises(GovernanceError, match="budget is exhausted"):
+        first.reserve_request(balance)
+    full = authorize_live_read(operation="run", mode="full", run_label="r")
+    assert balance.path in {key.split(" ", 1)[1] for key in full.approved_endpoints}
+    assert all(key.startswith("GET ") for key in full.approved_endpoints)
+
+
+def test_an_unapproved_extraction_still_needs_a_cutoff(tmp_path: Path) -> None:
+    with pytest.raises(ExtractionError, match="requires --cutoff"):
+        MatrixportExtractor(
+            tmp_path, mode="full", credentials=ApiCredentials("canary-a", "canary-b")
+        )
+    assert not (tmp_path / "output").exists()

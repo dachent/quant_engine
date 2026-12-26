@@ -171,3 +171,27 @@ def test_the_spec_pins_the_declaration_the_windows_come_from(tmp_path: Any) -> N
     }
     with pytest.raises(ledger.ProviderLedgerError, match="identity differs"):
         ledger._reserve_nav_windows({**ref, "sha256": "0" * 64})
+
+
+def test_unallocated_systematic_cash_nav_is_authoritative_from_its_release() -> None:
+    """A shut-down strategy's cash stays current capital after the assignment ends."""
+
+    rows = [_nav("2026-01-02"), _nav("2026-01-03"), _nav("2026-03-05")]
+    admissions = ledger._admissions(
+        {"nav_observations": rows},
+        [],
+        unallocated_since={RESERVE: date(2026, 1, 3)},
+    )
+
+    assert [
+        (
+            a.effective_start.isoformat(),
+            a.effective_end.isoformat(),
+            a.disposition.value,
+        )
+        for a in admissions
+        if a.fact_type == "nav_observations"
+    ] == [
+        ("2026-01-02", "2026-03-05", "REFERENCE_ONLY"),
+        ("2026-01-03", "2026-03-05", "AUTHORITATIVE"),
+    ]

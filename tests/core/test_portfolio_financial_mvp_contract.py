@@ -935,9 +935,9 @@ def _github_comment(comment_id: int, body: str = "") -> dict[str, object]:
 
 def _census_owner_comment() -> dict[str, object]:
     record = {
-        "decision_id": ("DATA-CENSUS-001-OWNER-PERIMETER-AND-MEMBERSHIP-2026-08-19"),
+        "decision_id": ("DATA-CENSUS-001-OWNER-PERIMETER-AND-MEMBERSHIP-2026-12-22"),
         "authority_issue": 302,
-        "approved_on": "2026-08-19",
+        "approved_on": "2026-12-22",
         "perimeter": [
             {
                 "strategy_id": "composer-holy-grail",
@@ -957,7 +957,7 @@ def _census_owner_comment() -> dict[str, object]:
             {
                 "strategy_id": "grizzlybears-vtma",
                 "effective_start": "2026-01-02",
-                "effective_end": None,
+                "effective_end": "2026-12-04",
             },
             {
                 "strategy_id": "qsi",
@@ -967,7 +967,7 @@ def _census_owner_comment() -> dict[str, object]:
             {
                 "strategy_id": "tt-portfolio",
                 "effective_start": "2025-11-25",
-                "effective_end": None,
+                "effective_end": "2026-12-06",
             },
         ],
         "transitions": [
@@ -1075,7 +1075,7 @@ def test_contract_is_valid_and_has_stable_identity() -> None:
     # became a governed generation, and the strategy-backtests generation was
     # restaged from the bundle carrying its 4,208 pre-launch returns.
     assert contract_tool.contract_digest(contract) == (
-        "061eef573f313e9c1f226133728d2b48e866b6224843e0349f58937e1c60a27e"
+        "a8cf7de82453578afe2515742ed41f4ae7b67e770120d06d9ea75dee1c1931f9"
     )
 
 
@@ -1592,12 +1592,10 @@ def test_current_census_binds_redacted_sleeves_memberships_and_transition() -> N
             if assignment["transition_group_id"] is not None:
                 transition_rows.append(assignment)
     assert current_counts == {
-        "grizzlybears-vtma": 1,
         "p123-ai-factor": 1,
         "p123-eu": 1,
-        "qsi": 2,
+        "qsi": 4,
         "robuxio-crypto": 1,
-        "tt-portfolio": 4,
         "volatis-strategy": 1,
     }
     assert len(transition_rows) == 4
@@ -1616,13 +1614,13 @@ def test_current_census_binds_redacted_sleeves_memberships_and_transition() -> N
         and assignment["status"] == "FUNDED_MEMBERSHIP"
     ]
     assert tt_funded
-    # Open memberships, plus the closed funded epochs the owner ruled on (#539):
+    # The memberships ended on 2026-12-06 (#302), plus the closed funded epochs the owner ruled on (#539):
     # the two accounts later assigned to QSI (to 2026-01-04).
     assert sorted(str(row["effective_end"]) for row in tt_funded) == sorted(
-        ["None"] * 4 + ["2026-01-04", "2026-01-04"]
+        ["2026-12-06"] * 4 + ["2026-01-04", "2026-01-04"]
     )
     assert {
-        row["authority"] for row in tt_funded if row["effective_end"] is not None
+        row["authority"] for row in tt_funded if row["effective_end"] == "2026-01-04"
     } == {"OWNER_539_TT_PREDECESSOR_EPOCH_FUNDED"}
 
 
@@ -1671,7 +1669,7 @@ def test_census_owner_digest_and_generated_views_are_one_authority() -> None:
         row["sleeve_alias"] for row in census["account_sleeves"]
     }
     assert b"Current provider/account census" in rendered.summary_markdown
-    assert b"Owner decision approved: `2026-08-19`" in rendered.summary_markdown
+    assert b"Owner decision approved: `2026-12-22`" in rendered.summary_markdown
     assert census["decision_payload_sha256"].encode() in rendered.summary_markdown
 
     tampered = _census_owner_comment()
@@ -4466,7 +4464,7 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
     # source identities, including the four verified source-class bindings;
     # financial facts and admission membership stay unchanged.
     assert hashlib.sha256(historical_bytes).hexdigest() == (
-        "b0f7c12581e0923a7d1957eba78c1d6889c4d6105781addcf067222ab4541039"
+        "8f7bd902310e7710fbf11492b6cc9c3934d4adc7456ccc90a881c509fb007345"
     )
 
     legacy_views = contract_tool.render_views(legacy_contract)
@@ -4503,7 +4501,7 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
             + b"\n"
         )
     ).hexdigest() == (
-        "b0f7c12581e0923a7d1957eba78c1d6889c4d6105781addcf067222ab4541039"
+        "8f7bd902310e7710fbf11492b6cc9c3934d4adc7456ccc90a881c509fb007345"
     )
     augmented_matrix = json.loads(
         contract_tool.render_views(augmented_contract).source_matrix_json
@@ -4964,3 +4962,84 @@ def test_materialized_identities_follow_the_model_live_split() -> None:
     assert model_live["evidence_layer"] == "MODEL_LIVE"
     assert model_live["mode_admission"] == "INCLUDE_MODEL_LIVE_RESEARCH"
     assert "p123-ai-factor:model-live" not in identities
+
+
+def test_owner_approved_december_fx_generation_is_the_admitted_one() -> None:
+    source = _source(_contract(), "portfolio-fx-rates")
+    assert source["current_generation"] == {
+        "generation_id": (
+            "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789"
+        ),
+        "sha256": "481e2490022be8eaf20c5771b3dedd3f561343d18b87c09b4fb3867e9f14a144",
+        "as_of": "2026-12-18",
+    }
+    assert source["interval"]["observed_end"] == "2026-12-18"
+
+
+@pytest.mark.parametrize(
+    ("strategy_id", "effective"),
+    [("grizzlybears-vtma", "2026-12-05"), ("tt-portfolio", "2026-12-07")],
+)
+def test_hwm_policy_retires_vtma_and_tt_the_day_after_they_end(
+    strategy_id: str, effective: str
+) -> None:
+    policy = json.loads(
+        (ROOT / "contracts/portfolio-hwm-policy-v3.json").read_text(encoding="utf-8")
+    )
+    [entry] = [
+        row
+        for row in policy["material_perimeter"]["exclusions"]
+        if row["strategy_id"] == strategy_id
+    ]
+    assert entry["effective_date"] == effective
+
+
+_RETIRED_AT = {"grizzlybears-vtma": "2026-12-04", "tt-portfolio": "2026-12-06"}
+
+
+def _retired_contract() -> dict:
+    return copy.deepcopy(_contract())
+
+
+def _repin_census(contract: dict) -> None:
+    census = contract["current_census"]
+    projection = contract_tool.census_owner_decision_projection(
+        census, contract["strategies"]
+    )
+    census["decision_payload_sha256"] = hashlib.sha256(
+        canonical_json_bytes(projection)
+    ).hexdigest()
+
+
+def test_census_accepts_retired_strategies_that_keep_their_history() -> None:
+    contract = contract_tool.validate_contract(
+        _retired_contract(), registry=_registry()
+    )
+    rows = {row["strategy_id"]: row for row in contract["strategies"]}
+    for strategy_id, ended in _RETIRED_AT.items():
+        # history half: still a required history strategy, bounded at its end date
+        assert rows[strategy_id]["product_requirement"] == "REQUIRED"
+        assert rows[strategy_id]["funded_membership"]["effective_end"] == ended
+    # current half: not a current strategy
+    assert contract_tool.current_required_strategy_ids(contract["strategies"]) == (
+        set(rows)
+        - set(_RETIRED_AT)
+        - {key for key, row in rows.items() if row["product_requirement"] != "REQUIRED"}
+    )
+
+
+@pytest.mark.parametrize("break_it", ["open_assignment", "end_differs"])
+def test_census_rejects_a_retirement_the_sleeves_do_not_match(break_it: str) -> None:
+    contract = _retired_contract()
+    sleeve = next(
+        row
+        for row in contract["current_census"]["account_sleeves"]
+        if row["sleeve_alias"] == "schwab-grizzly-01"
+    )
+    if break_it == "open_assignment":
+        sleeve["assignments"][-1]["effective_end"] = None
+    else:
+        sleeve["assignments"][-1]["effective_end"] = "2026-12-03"
+    _repin_census(contract)
+    with pytest.raises(contract_tool.FinancialMvpContractError, match="retired"):
+        contract_tool.validate_contract(contract, registry=_registry())

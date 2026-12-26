@@ -341,8 +341,12 @@ def build_portfolio_mwr(
     terminal_value_usd: Decimal | None,
     cutoff: str,
     perimeter_mismatch: Mapping[str, Decimal] | None = None,
+    unallocated_cash_usd: Decimal = Decimal(0),
 ) -> dict[str, Any]:
     """One XIRR over the governed external flows and the governed perimeter value.
+
+    Systematic cash no strategy holds is still the owner's money: closing a strategy is
+    not a withdrawal, so that cash is part of the terminal value.
 
     ``perimeter_mismatch`` carries the governed perimeter value and the current value of
     the open epochs when they differ: the XIRR is then refused for that named reason (the
@@ -373,6 +377,7 @@ def build_portfolio_mwr(
                 flows[_day(event.get("date"), "event date")] -= _decimal(
                     event.get("invested_capital_effect_usd"), "event effect"
                 )
+        terminal_value_usd += unallocated_cash_usd
         end = _day(cutoff, "calculation cutoff date")
         flows = defaultdict(Decimal, {k: v for k, v in flows.items() if v != 0})
         if not flows:
@@ -392,6 +397,11 @@ def build_portfolio_mwr(
             "window_days": days,
             "flow_count": len(flows),
             "terminal_value_usd": _text(terminal_value_usd),
+            **(
+                {"unallocated_systematic_usd": _text(unallocated_cash_usd)}
+                if unallocated_cash_usd
+                else {}
+            ),
         }
         if result["status"] != "AVAILABLE":
             return {
@@ -875,6 +885,13 @@ def build_capital_reconciliation(
         }
 
 
+def _unallocated_cash(custody: Mapping[str, Any] | None) -> Decimal:
+    block = (custody or {}).get("unallocated_systematic")
+    if not isinstance(block, Mapping):
+        return Decimal(0)
+    return _decimal(block["current_value"]["value"], "unallocated systematic cash")
+
+
 def build_portfolio_totals(
     *,
     rows: Sequence[Mapping[str, Any]],
@@ -920,7 +937,11 @@ def build_portfolio_totals(
     return {
         "portfolio_twr_cumulative": build_portfolio_twr(governed_hwm_proof, rows),
         "portfolio_mwr_annualised": build_portfolio_mwr(
-            invested_capital, terminal, calculation_cutoff_date, mismatch
+            invested_capital,
+            terminal,
+            calculation_cutoff_date,
+            mismatch,
+            _unallocated_cash(custody_current_capital),
         ),
         "capital_reconciliation": build_capital_reconciliation(
             rows,

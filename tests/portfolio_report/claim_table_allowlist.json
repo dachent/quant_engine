@@ -185,6 +185,26 @@
    "file": "apps/portfolio-control-panel/app.js",
    "pattern": "^factor data through [{][}], [{][}] days before the [{][}] cutoff;",
    "justification": "lens-header note composed from the lens's own as_of_date and the portfolio cutoff, printed only when the lens ends more than 10 days before it; the figures are the same two dates the header already shows and their difference (factor-model audit D1, stale lens labelling)"
+  },
+  {
+   "file": "apps/portfolio-control-panel/app.js",
+   "pattern": "^In systematic capital, assigned to no strategy$",
+   "justification": "fixed description of the unallocated-cash row, printed only when the report carries that line; the capital identity check (systematic equals strategy rows plus unallocated cash) refuses the panel otherwise"
+  },
+  {
+   "file": "apps/portfolio-control-panel/app.js",
+   "pattern": "^(Monthly and annual returns are unavailable in this snapshot|No calendar-period returns in this generation)",
+   "justification": "empty-state text printed when the payload carries no calendar-period returns; it reports a gap, so it makes no completeness claim to test"
+  },
+  {
+   "file": "apps/portfolio-control-panel/index.html",
+   "pattern": "^(Every series on the weekly tab is compounded from the same accepted daily returns|The current month and year are shown by default|it is never built from weekly returns)",
+   "justification": "static method description of the monthly tab; the calendar-period construction from daily returns and the partial marking are enforced by the calendar-period producer tests, not by a payload value"
+  },
+  {
+   "file": "tools/portfolio_performance_tab.py",
+   "pattern": "^(An ended strategy leaves the average after its last week;|any other missing last week makes the mode UNAVAILABLE;)",
+   "justification": "method description of the equal-weight line; the week an ended strategy leaves and the refusal on a missing last week are recomputed by the performance-tab verifier and its ended-strategy tests, not by a payload value"
   }
  ]
 }

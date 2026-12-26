@@ -163,6 +163,12 @@ def _adverse_loss_module() -> Any:
     return portfolio_adverse_loss
 
 
+def _bounding(dates_by_key: Mapping[str, set[str]]) -> list[str]:
+    import portfolio_ended_series
+
+    return portfolio_ended_series.bounding_keys(dates_by_key)
+
+
 def _restated_policy(
     policy: Mapping[str, Any],
     projection: Sequence[Mapping[str, str]],
@@ -743,11 +749,11 @@ def _verified_history(
         dict(expected_by_id[str(identity["segment_id"])])
         for identity in (*prehistory_identities, *model_live_identities)
     )
+    live_dates = {
+        item: {row["date"] for row in live_by_strategy[item]} for item in required_ids
+    }
     common_dates = set.intersection(
-        *(
-            {row["date"] for row in live_by_strategy[strategy_id]}
-            for strategy_id in required_ids
-        )
+        *(live_dates[item] for item in _bounding(live_dates))
     )
     if not common_dates:
         raise CurrentDependenceError("required histories have no common complete date")
@@ -882,6 +888,61 @@ def _selected_history(
     )
 
 
+def _current_weights(
+    catalog: Mapping[str, Any],
+    evaluated_on: date,
+    required_ids: Sequence[str],
+    history_manifest: Mapping[str, Any],
+) -> tuple[dict[str, str], str]:
+    """Each strategy's share of all systematic capital at the cutoff, and that cutoff.
+
+    The shares come from the baseline's own current-capital block, with a restated
+    strategy valued as its sleeve, as the report and the panel value it.  Systematic cash
+    that no strategy holds stays in the denominator, so the shares sum to one minus it.
+    """
+
+    capital = _object(catalog.get("current_capital"), "baseline current capital")
+    valued_on = _day(capital.get("valuation_date"), "current capital valuation_date")
+    if valued_on > evaluated_on:
+        raise CurrentDependenceError("current capital exceeds the evaluation date")
+    restated = _history_restatement(history_manifest)
+    if restated:
+        basis = _strategy_basis_module()
+        facts = _text(
+            _object(
+                history_manifest.get(STRATEGY_BASIS_BLOCK), "history restatement"
+            ).get("sleeve_facts"),
+            "history sleeve facts",
+        ).encode("utf-8")
+        try:
+            capital = basis.restate_current_capital(
+                capital,
+                {
+                    strategy_id: basis.restatement_from_sleeve_facts(facts, strategy_id)
+                    for strategy_id in restated
+                },
+            )
+        except basis.StrategyBasisError as exc:
+            raise CurrentDependenceError(str(exc)) from exc
+    weights: dict[str, str] = {}
+    for row in _objects(capital.get("strategies"), "current capital strategies"):
+        if row.get("scope") != "SYSTEMATIC":
+            continue
+        strategy_id = _text(row.get("strategy_id"), "current capital strategy_id")
+        if strategy_id in weights:
+            raise CurrentDependenceError("allocation strategy is duplicated")
+        weight = _text(row.get("current_weight"), "current systematic weight")
+        if not 0 <= Decimal(weight) <= 1:
+            raise CurrentDependenceError("systematic allocation weight is invalid")
+        weights[strategy_id] = weight
+    # a strategy missing here would otherwise be read as cash
+    if set(weights) != set(required_ids):
+        raise CurrentDependenceError(
+            "current systematic strategies differ from the dependence perimeter"
+        )
+    return weights, valued_on.isoformat()
+
+
 def _verified_allocations(
     generation_root: Path,
     policy: Mapping[str, Any],
@@ -889,6 +950,7 @@ def _verified_allocations(
     evaluated_on: date,
     *,
     selected_input_authority: Mapping[str, Any] | None = None,
+    history_manifest: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
     root = generation_root.resolve()
     if (
@@ -945,7 +1007,12 @@ def _verified_allocations(
     ) != (_sha256(catalog_content), len(catalog_content)):
         raise CurrentDependenceError("allocation catalog is not manifest-bound")
     catalog = _json_bytes(catalog_content, "allocation catalog")
-    allocations = _objects(catalog.get("allocations"), "allocation catalog allocations")
+    result = {
+        "as_of_date": manifest.as_of_date.isoformat(),
+        "catalog_sha256": _sha256(catalog_content),
+        "generation_id": manifest.generation_id,
+        "manifest_sha256": _sha256(manifest_content),
+    }
     if selected_input_authority is not None:
         expected_ledger = {
             "generation-manifest": selected_input_authority[
@@ -964,8 +1031,12 @@ def _verified_allocations(
         }
         if actual_ledger != expected_ledger:
             raise CurrentDependenceError("allocation provider ledger identity differs")
+        current, valued_on = _current_weights(
+            catalog, evaluated_on, required_ids, history_manifest or {}
+        )
+        return current, {**result, "allocation_valuation_date": valued_on}
     weights: dict[str, str] = {}
-    for row in allocations:
+    for row in _objects(catalog.get("allocations"), "allocation catalog allocations"):
         strategy_id = row.get("strategy_id")
         if row.get("scope") != "SYSTEMATIC" or strategy_id not in required_ids:
             continue
@@ -976,20 +1047,8 @@ def _verified_allocations(
         if parsed < 0 or parsed > 1:
             raise CurrentDependenceError("systematic allocation weight is invalid")
         weights[str(strategy_id)] = weight
-        if selected_input_authority is not None and row.get(
-            "valuation_date"
-        ) != authority.get("as_of_date"):
-            raise CurrentDependenceError("allocation valuation date differs")
     if set(weights) != set(required_ids):
         raise CurrentDependenceError("allocation catalog lacks the required perimeter")
-    result = {
-        "as_of_date": manifest.as_of_date.isoformat(),
-        "catalog_sha256": _sha256(catalog_content),
-        "generation_id": manifest.generation_id,
-        "manifest_sha256": _sha256(manifest_content),
-    }
-    if selected_input_authority is not None:
-        result["allocation_valuation_date"] = authority["as_of_date"]
     return weights, result
 
 
@@ -1092,6 +1151,16 @@ def _provider_mappings(
         if strategy_id in providers and sleeve.get("role") == "ACTIVE_STRATEGY":
             providers[str(strategy_id)].add(
                 _text(sleeve.get("provider_id"), "provider_id")
+            )
+    # A shut-down strategy stays in the series at 0% weight; its lane is the
+    # provider of the account whose membership in it has ended.
+    for strategy_id, values in providers.items():
+        if not values:
+            values.update(
+                _text(sleeve.get("provider_id"), "provider_id")
+                for sleeve in sleeves
+                for row in sleeve.get("assignments") or ()
+                if row.get("strategy_id") == strategy_id and row.get("effective_end")
             )
     if any(not values for values in providers.values()):
         raise CurrentDependenceError("required strategy lacks an active provider lane")
@@ -1358,8 +1427,11 @@ def _packaged_projection(
             )
         model_live_by_strategy[strategy_id] = model_live_rows
 
+    live_dates = {
+        item: {row["date"] for row in live_by_strategy[item]} for item in required_ids
+    }
     common_dates = set.intersection(
-        *({row["date"] for row in live_by_strategy[item]} for item in required_ids)
+        *(live_dates[item] for item in _bounding(live_dates))
     )
     if not common_dates:
         raise CurrentDependenceError("required histories have no common complete date")
@@ -1630,7 +1702,10 @@ def build_source(
             + unknown_restated[0]
         )
     allocation_args = (
-        {"selected_input_authority": selected_authority}
+        {
+            "selected_input_authority": selected_authority,
+            "history_manifest": history_manifest,
+        }
         if selected_authority is not None
         else {}
     )
@@ -1644,7 +1719,7 @@ def build_source(
     policy_weights = {
         str(row["strategy_id"]): str(row["allocation_weight"]) for row in policy_series
     }
-    if weights != policy_weights:
+    if selected_authority is None and weights != policy_weights:
         raise CurrentDependenceError(
             "dependence policy allocation weights differ from the governed snapshot"
         )
@@ -1674,10 +1749,17 @@ def build_source(
             raise CurrentDependenceError(
                 "required dependence allocation perimeter is invalid"
             )
-        normalized_weights = {
-            item: format(Decimal(weights[item]) / required_weight, "f")
-            for item in required_ids
-        }
+        # Current weights are already shares of all systematic capital; the remainder is
+        # systematic cash and is never spread over the strategies.
+        normalized_weights = (
+            weights
+            if selected_authority is not None
+            else {
+                item: format(Decimal(weights[item]) / required_weight, "f")
+                for item in required_ids
+            }
+        )
+        cash_weight = format(Decimal("1") - required_weight, "f")
         expected_loss = sum(
             Decimal(normalized_weights[item]) * adverse[item] for item in required_ids
         )
@@ -1716,6 +1798,16 @@ def build_source(
                 }
                 for row in policy_series
             ],
+            **(
+                {
+                    "current_weights": {
+                        "as_of_date": allocation_identity["allocation_valuation_date"],
+                        "unallocated_cash_weight": cash_weight,
+                    }
+                }
+                if selected_authority is not None
+                else {}
+            ),
             "expected_loss": format(expected_loss, "f"),
             "tolerance": str(parameters["correlation_one_tolerance"]),
         },
@@ -1803,11 +1895,18 @@ def build_source(
     source_identity = {
         "age_evidence": age_evidence,
         "allocation_authority": allocation_identity,
-        "allocation_scope": {
-            "excluded_weight": format(Decimal("1") - required_weight, "f"),
-            "normalization": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER",
-            "required_weight_before_normalization": format(required_weight, "f"),
-        },
+        "allocation_scope": (
+            {
+                "normalization": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH",
+                "unallocated_cash_weight": cash_weight,
+            }
+            if selected_authority is not None
+            else {
+                "excluded_weight": cash_weight,
+                "normalization": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER",
+                "required_weight_before_normalization": format(required_weight, "f"),
+            }
+        ),
         "builder": BUILDER,
         "builder_version": BUILDER_VERSION,
         "calculation_age_days": age_evidence["calculation_age_days"],

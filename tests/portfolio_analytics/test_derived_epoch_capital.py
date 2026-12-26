@@ -30,7 +30,7 @@ REPO = Path(__file__).parents[2]
 CONTRACT_PATH = REPO / "contracts" / "portfolio-financial-mvp-source-v1.json"
 REGISTRY_PATH = REPO / "docs" / "analytics" / "current-strategy-decomposition-plan.json"
 BUILDER = REPO / "ops" / "mvp2-release" / "scripts" / "build_capital_input.py"
-CUTOFF = "2026-09-17"
+CUTOFF = "2026-12-18"
 GENERATION = "c" * 64
 PARENT = "ibkr-p123-ai-01"
 RETAINED = "p123-conn-1911998-andreas-sc-ai-mq-live"
@@ -501,7 +501,7 @@ def test_a_world_without_sleeves_is_unchanged(tmp_path, monkeypatch):
     }
     result = _result(world)
     assert PARENT in {row["account_id"] for row in result["required_epochs"]}
-    assert len(result["required_epochs"]) == 13
+    assert len(result["required_epochs"]) == 15
 
 
 @pytest.mark.parametrize(

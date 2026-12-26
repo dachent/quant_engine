@@ -1575,6 +1575,16 @@ class Universe:
     excluded_accounts: dict[str, str]
     excluded_strategies: dict[str, str]
     known_accounts: frozenset[str]
+    # Included product strategies whose every epoch has ended, with the last end: still
+    # reported with their history, at a current value of exactly zero.
+    ended_strategies: dict[str, date] = field(default_factory=dict)
+    # Accounts whose included epochs have all ended: their cash is systematic capital
+    # that no strategy holds.
+    released_accounts: dict[str, date] = field(default_factory=dict)
+
+    @property
+    def reported_strategies(self) -> frozenset[str]:
+        return self.active_strategies | frozenset(self.ended_strategies)
 
 
 def _epoch_covers_cutoff(row: Mapping[str, Any], cutoff: date) -> bool:
@@ -1614,6 +1624,50 @@ def _interval_covers_cutoff(row: Mapping[str, Any], cutoff: date) -> bool:
     return end is None or end >= cutoff
 
 
+def _ended_by(
+    crosswalk_rows: Sequence[Mapping[str, Any]], key: str, cutoff: date
+) -> dict[str, date]:
+    """Ids whose every crosswalk row is an included epoch that ended before the cutoff.
+
+    One open, future, excluded or unreadable row keeps the id out (fails closed).
+    """
+
+    ends: dict[str, list[date | None]] = {}
+    for row in crosswalk_rows:
+        start, end = (
+            to_date(row.get("effective_start")),
+            to_date(row.get("effective_end")),
+        )
+        ended = (
+            row.get("product_epoch_disposition") == "INCLUDED_PRODUCT_EPOCH"
+            and start is not None
+            and end is not None
+            and start <= end < cutoff
+        )
+        ends.setdefault(str(row.get(key)), []).append(end if ended else None)
+    out: dict[str, date] = {}
+    for name, values in ends.items():
+        days = [value for value in values if value is not None]
+        if len(days) == len(values):
+            out[name] = max(days)
+    return out
+
+
+def released_cash(ctx: Context) -> Decimal:
+    """Systematic cash in accounts whose strategy has ended (the owner's rule)."""
+
+    reference = universe(ctx)
+    released = reference.released_accounts if reference else {}
+    return sum(
+        (
+            to_decimal(row.get("latest_value_usd")) or Decimal(0)
+            for row in rows(ctx.report, "account_summary")
+            if str(row.get("account_id")) in released
+        ),
+        Decimal(0),
+    )
+
+
 def universe(ctx: Context) -> Universe | None:
     """The active universe from the authoritative epoch crosswalk, or ``None``.
 
@@ -1640,11 +1694,13 @@ def universe(ctx: Context) -> Universe | None:
             if _epoch_covers_cutoff(row, ctx.cutoff):
                 active_strategies.add(str(row.get("strategy_id")))
                 active_accounts.add(account)
+        ended_strategies = _ended_by(crosswalk_rows, "strategy_id", ctx.cutoff)
+        released_accounts = _ended_by(crosswalk_rows, "account_id", ctx.cutoff)
         for row in crosswalk_rows:
             account = str(row.get("account_id"))
             strategy = str(row.get("strategy_id"))
             disposition = str(row.get("product_epoch_disposition"))
-            if account not in active_accounts:
+            if account not in active_accounts and account not in released_accounts:
                 if disposition != "INCLUDED_PRODUCT_EPOCH":
                     excluded_accounts[account] = disposition
                 else:
@@ -1657,7 +1713,7 @@ def universe(ctx: Context) -> Universe | None:
                         excluded_accounts[account] = (
                             f"EPOCH_ENDED_{row.get('effective_end')}"
                         )
-            if strategy not in active_strategies:
+            if strategy not in active_strategies and strategy not in ended_strategies:
                 excluded_strategies[strategy] = disposition
         if active_strategies:
             result = Universe(
@@ -1667,6 +1723,8 @@ def universe(ctx: Context) -> Universe | None:
                 excluded_accounts=excluded_accounts,
                 excluded_strategies=excluded_strategies,
                 known_accounts=frozenset(known),
+                ended_strategies=ended_strategies,
+                released_accounts=released_accounts,
             )
     ctx._cache["universe"] = result
     return result
@@ -2926,22 +2984,28 @@ def check_allocation_sum(ctx: Context) -> Iterator[Finding]:
     if not rows(ctx.report, "allocation_history"):
         return
     _allocation_systematic, reserve, _ = _allocation_totals(ctx, current_only=True)
-    systematic = sum(_current_capital_values(ctx).values(), Decimal(0))
+    systematic = sum(_current_capital_values(ctx).values(), released_cash(ctx))
     for expected in ctx.expected or []:
         if expected.get("metric_id") == "capital.portfolio.systematic.cutoff":
             amount = to_decimal(expected.get("expected"))
             if amount is not None:
                 systematic = amount
-    for file, path, value in (
-        (PANEL, "$.capital.systematic", node(ctx.panel, "capital", "systematic")),
+    for file, path, value, outside in (
+        (
+            PANEL,
+            "$.capital.systematic",
+            node(ctx.panel, "capital", "systematic"),
+            Decimal(0),
+        ),
         (
             REPORT,
             "$.hwm_summary.governed_perimeter_value_usd",
             node(ctx.report, "hwm_summary", "governed_perimeter_value_usd"),
+            released_cash(ctx),  # the perimeter is the capital strategies hold
         ),
     ):
         amount = to_decimal(value)
-        if amount is not None and abs(amount - systematic) > USD_TOLERANCE:
+        if amount is not None and abs(amount + outside - systematic) > USD_TOLERANCE:
             yield _finding(
                 "capital.allocation_sum",
                 BLOCKER_INVARIANT,
@@ -3044,7 +3108,9 @@ def _itemized_candidates(
     systematic, reserve, _ = _allocation_totals(ctx)
     reserve_value = reserve or Decimal(0)
     cutoff = cutoff_capital_by_strategy(ctx)
-    cutoff_systematic = sum((amount for amount, _ in cutoff.values()), Decimal(0))
+    cutoff_systematic = sum(
+        (amount for amount, _ in cutoff.values()), released_cash(ctx)
+    )
     account_lane = _account_lane_totals(ctx, cutoff_systematic)
     allocation = {
         "sum(allocation_history SYSTEMATIC)": systematic,
@@ -4968,7 +5034,10 @@ def check_sleeve_basis(ctx: Context) -> Iterator[Finding]:
         return
     try:
         used, oracle = _other_strategy_capitals(ctx, declared)
-        perimeter, weights = sleeve_basis.perimeter_and_weights(figures, used)
+        cash = released_cash(ctx)
+        perimeter, weights = sleeve_basis.perimeter_and_weights(
+            figures, {**used, "~released cash": cash} if cash else used
+        )
     except sleeve_basis.Refusal as exc:
         yield _finding(
             "returns.sleeve_basis",
@@ -5103,6 +5172,10 @@ def cutoff_capital_by_strategy(ctx: Context) -> dict[str, tuple[Decimal, list[st
                 counted.add(holder)
                 amount += values.get(holder) or Decimal(0)
         totals[strategy] = (amount, sorted(accounts))
+    reference = universe(ctx)
+    for strategy in reference.ended_strategies if reference else {}:
+        # it holds no account any more, so any capital shown for it is wrong
+        totals.setdefault(strategy, (Decimal(0), []))
     return totals
 
 
@@ -5131,7 +5204,9 @@ def check_strategy_vs_cutoff_accounts(ctx: Context) -> Iterator[Finding]:
             )
     systematic = to_decimal(node(ctx.panel, "capital", "systematic"))
     if systematic is not None and totals:
-        cutoff_total = sum(amount for amount, _ in totals.values())
+        cutoff_total = sum(
+            (amount for amount, _ in totals.values()), released_cash(ctx)
+        )
         if abs(systematic - cutoff_total) > USD_TOLERANCE:
             yield _finding(
                 "capital.strategy_vs_cutoff_accounts",
@@ -5460,7 +5535,7 @@ def check_active_universe(ctx: Context) -> Iterator[Finding]:
     reference = universe(ctx)
     if reference is None:
         return
-    active = reference.active_strategies
+    active = reference.reported_strategies
     for label, file, path, key in _STRATEGY_VIEWS:
         ids = _view_ids(ctx, file, path, key)
         if ids is None:
@@ -5558,7 +5633,7 @@ def check_hardcoded_count_text(ctx: Context) -> Iterator[Finding]:
     reference = universe(ctx)
     if reference is None:
         return
-    active = len(reference.active_strategies)
+    active = len(reference.reported_strategies)
     for count in rendered_strategy_counts(ctx):
         if count.number != active:
             yield _finding(
@@ -5585,7 +5660,7 @@ def check_retired_strategies(ctx: Context) -> Iterator[Finding]:
         ids = _view_ids(ctx, file, path, key)
         if ids is None:
             continue
-        extra = sorted(set(ids) - reference.active_strategies - {"None"})
+        extra = sorted(set(ids) - reference.reported_strategies - {"None"})
         if extra:
             yield _finding(
                 "universe.retired_strategies_in_current",
@@ -5595,7 +5670,7 @@ def check_retired_strategies(ctx: Context) -> Iterator[Finding]:
                     strategy: reference.excluded_strategies.get(strategy, "NOT_ACTIVE")
                     for strategy in extra
                 },
-                sorted(reference.active_strategies),
+                sorted(reference.reported_strategies),
                 file,
                 "$." + ".".join(str(part) for part in path),
                 ("D5",),
@@ -5642,6 +5717,7 @@ def check_inactive_accounts(ctx: Context) -> Iterator[Finding]:
     for label, file, path, key in _ACCOUNT_VIEWS:
         allowed = (
             set(reference.active_accounts)
+            | set(reference.released_accounts)
             | reserve_accounts(ctx, label)
             | derived_product
         )
@@ -6636,77 +6712,6 @@ def check_implied_flows(ctx: Context) -> Iterator[Finding]:
             )
 
 
-def _policy_weights(
-    ctx: Context,
-) -> tuple[dict[str, tuple[str, Decimal]], dict[str, str]]:
-    """Read independent policy authority once; never derive it from displayed weights."""
-    if "policy_weights" in ctx._cache:
-        return cast(
-            tuple[dict[str, tuple[str, Decimal]], dict[str, str]],
-            ctx._cache["policy_weights"],
-        )
-    root = (
-        ctx.repo_root
-        if ctx.repo_root is not None
-        else Path(__file__).resolve().parents[2]
-    )
-    payload = json.loads(
-        (root / "contracts" / "portfolio-dependence-policy-v1.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    if not isinstance(payload, dict) or payload.get("policy_id") != "PORT-DEPENDENCE-1":
-        raise ValueError("dependence policy identity differs")
-    day = node(payload, "allocation_authority", "as_of_date")
-    parsed_day = to_date(day)
-    if (
-        not isinstance(day, str)
-        or len(day) != 10
-        or parsed_day is None
-        or day != parsed_day.isoformat()
-    ):
-        raise ValueError("dependence policy allocation date is invalid")
-    source = payload.get("series")
-    if not isinstance(source, list) or not source:
-        raise ValueError("dependence policy series are absent")
-    declared: dict[str, tuple[str, Decimal]] = {}
-    strategies: set[str] = set()
-    for row in source:
-        if not isinstance(row, dict):
-            raise ValueError("dependence policy series is invalid")
-        series, strategy = row.get("series_id"), row.get("strategy_id")
-        weight = to_decimal(row.get("allocation_weight"))
-        if (
-            not isinstance(series, str)
-            or not series.strip()
-            or not isinstance(strategy, str)
-            or not strategy.strip()
-            or series in declared
-            or strategy in strategies
-            or weight is None
-            or weight < 0
-        ):
-            raise ValueError("dependence policy series identity or weight is invalid")
-        declared[series] = (strategy, weight)
-        strategies.add(strategy)
-    total = sum((weight for _, weight in declared.values()), Decimal(0))
-    if total <= 0:
-        raise ValueError("dependence policy weight total is not positive")
-    result = (
-        {
-            name: (strategy, weight / total)
-            for name, (strategy, weight) in declared.items()
-        },
-        {
-            "policy_id": "PORT-DEPENDENCE-1",
-            "as_of_date": str(day),
-            "normalization": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER",
-        },
-    )
-    ctx._cache["policy_weights"] = result
-    return result
-
-
 def _current_capital_values(ctx: Context) -> dict[str, Decimal]:
     values = {
         strategy: amount
@@ -6810,7 +6815,7 @@ def _snapshot_weight_findings(
 
 
 def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
-    """B5: current shares and policy weights are distinct, independently checked sets."""
+    """B5: every current weight, the stress test's included, is the same cutoff share."""
     tolerance = Decimal("5e-8")
     names = strategy_names(ctx)
     by_name = {name: strategy for strategy, name in names.items()}
@@ -6864,7 +6869,7 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
                 )
     yield from _snapshot_weight_findings(ctx, problem)
     totals = _current_capital_values(ctx)
-    grand = sum(totals.values(), Decimal(0))
+    grand = sum(totals.values(), released_cash(ctx))
     if grand > 0:
         for strategy, amount in totals.items():
             sets.setdefault(strategy, {})["computed:cutoff_account_value_share"] = (
@@ -6875,35 +6880,27 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
     modes = node(ctx.report, "dependence_analysis", "mode_summaries")
     if isinstance(modes, dict) and modes:
         basis = dependence.get("weight_basis") if isinstance(dependence, dict) else None
-        policy = None
-        if basis == "POLICY_PORT_DEPENDENCE_1":
-            try:
-                policy, authority = _policy_weights(ctx)
-            except (OSError, ValueError, TypeError, ArithmeticError) as exc:
-                yield problem(
-                    "policy",
-                    None,
-                    "usable independent PORT-DEPENDENCE-1 policy",
-                    "$.dependence_analysis.weight_basis",
-                    str(exc),
-                )
-            else:
-                shown_authority = dependence.get("weight_authority")
-                if "weight_authority" in dependence and shown_authority != authority:
-                    yield problem(
-                        "policy",
-                        shown_authority,
-                        authority,
-                        "$.dependence_analysis.weight_authority",
-                        "policy weight authority differs",
-                    )
-        elif basis != "CURRENT_CUTOFF":
+        perimeter = sorted(names.get(strategy, strategy) for strategy in totals)
+        # A weight set older than the cutoff is refused whatever it is called: the stress
+        # figure is read as the loss of the portfolio as it stands.
+        authority = node(ctx.report, "dependence_analysis", "weight_authority")
+        if basis != "CURRENT_CUTOFF":
             yield problem(
                 "dependence",
                 basis,
-                "POLICY_PORT_DEPENDENCE_1 or CURRENT_CUTOFF",
+                "CURRENT_CUTOFF",
                 "$.dependence_analysis.weight_basis",
-                "dependence weight basis is missing or unknown",
+                "the stress test does not use the current weights",
+            )
+        elif isinstance(authority, dict) and authority.get("as_of_date") != str(
+            ctx.cutoff
+        ):
+            yield problem(
+                "dependence",
+                authority.get("as_of_date"),
+                str(ctx.cutoff),
+                "$.dependence_analysis.weight_authority.as_of_date",
+                "the stress test weights are not dated at the cutoff",
             )
         for mode in ("LIVE_ONLY", "LIVE_PLUS_BACKTEST"):
             for block in ("correlation_one", "central_case"):
@@ -6925,22 +6922,7 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
                     observed_names.append(name)
                     amount = to_decimal(item.get("allocation_weight"))
                     path = f"$.dependence_analysis.mode_summaries.{mode}.{block}.components[{position}].allocation_weight"
-                    if basis == "POLICY_PORT_DEPENDENCE_1" and policy is not None:
-                        declared = policy.get(name)
-                        if (
-                            declared is None
-                            or by_name.get(name) != declared[0]
-                            or amount is None
-                            or abs(amount - declared[1]) > tolerance
-                        ):
-                            yield problem(
-                                name,
-                                item.get("allocation_weight"),
-                                declared[1] if declared else "declared policy series",
-                                path,
-                                "policy component differs from independent normalized policy weight",
-                            )
-                    elif basis == "CURRENT_CUTOFF":
+                    if basis == "CURRENT_CUTOFF":
                         matched_strategy = by_name.get(name)
                         if matched_strategy is None or amount is None:
                             yield problem(
@@ -6954,16 +6936,13 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
                             sets.setdefault(matched_strategy, {})[
                                 f"report.dependence_analysis.{mode}.{block}.allocation_weight"
                             ] = amount
-                if policy is not None and (
-                    set(observed_names) != set(policy)
-                    or len(observed_names) != len(set(observed_names))
-                ):
+                if sorted(observed_names) != perimeter:
                     yield problem(
                         mode + ":" + block,
                         observed_names,
-                        sorted(policy),
+                        perimeter,
                         f"$.dependence_analysis.mode_summaries.{mode}.{block}.components",
-                        "policy component perimeter differs",
+                        "the stress test perimeter differs from the current strategies",
                     )
     for strategy in sorted(sets):
         views = sets[strategy]
@@ -7767,6 +7746,14 @@ def check_freshness(ctx: Context) -> Iterator[Finding]:
         )
         if not any(row.get(field) is not None for field in fields):
             continue
+        if (
+            reference is not None
+            and row.get("strategy_id") in reference.ended_strategies
+            and row.get("hwm_scope") == "EXCLUDED_DE_MINIMIS"
+            and to_decimal(row.get("current_value_usd")) == 0
+            and all(row.get(name) is None for name in fields[:3])
+        ):
+            continue  # ended, holds nothing, and makes no freshness claim
         entity = f"strategy:{row.get('strategy_id')}"
         path = f"$.strategy_summary[{position}]"
         layer = row.get("nav_evidence_layer")
@@ -11063,10 +11050,12 @@ def resolve_metric(ctx: Context, metric_id: str, entity: str) -> list[Observed]:
                     f"$.portfolio_summary[{located[0]}].value",
                 )
             )
+        held = to_decimal(node(report, "hwm_summary", "governed_perimeter_value_usd"))
         out.append(
             Observed(
                 "report:hwm_summary.governed_perimeter_value_usd",
-                node(report, "hwm_summary", "governed_perimeter_value_usd"),
+                # the perimeter is the capital strategies hold
+                None if held is None else held + released_cash(ctx),
                 None,
                 None,
                 None,
@@ -12230,8 +12219,14 @@ Check = Callable[[Context], Iterable[Finding]]
 _INACTIVE_LIFECYCLES = frozenset({"DEPRECATED_HISTORY_ONLY", "IMMATERIAL_EXCLUDED"})
 
 
+def _last_weekday(day: date) -> date:
+    return day - timedelta(days=max(0, day.weekday() - 4))
+
+
 def check_account_live_window(ctx: Context) -> Iterator[Finding]:
     """C5: an active strategy's account live window reaches the cutoff.
+
+    A strategy whose epochs have all ended is held to its own end instead.
 
     ``live_boundary_observed_end`` is a pinned identity window and is not compared (V2);
     this is the window the account live return is computed over. A strategy that is not
@@ -12243,6 +12238,7 @@ def check_account_live_window(ctx: Context) -> Iterator[Finding]:
     (``verified_value_basis_bound``), when it is NOT_READY with the bound message.
     """
 
+    reference = universe(ctx)
     for position, row in enumerate(rows(ctx.report, "strategy_summary")):
         if row.get("lifecycle_status") in _INACTIVE_LIFECYCLES:
             continue
@@ -12250,6 +12246,7 @@ def check_account_live_window(ctx: Context) -> Iterator[Finding]:
         if status is not None and not is_available(status):
             continue
         strategy = str(row.get("strategy_id"))
+        ended = reference.ended_strategies.get(strategy) if reference else None
         raw = row.get("account_live_observed_end")
         entity = f"account_live:{strategy}"
         pointer = f"$.strategy_summary[{position}].account_live_observed_end"
@@ -12268,13 +12265,15 @@ def check_account_live_window(ctx: Context) -> Iterator[Finding]:
                 "canonical account live window end",
             )
             continue
-        if end == ctx.cutoff:
+        if end == ctx.cutoff and ended is None:
             continue
         bound = (
             verified_value_basis_bound(ctx, "strategy_summary", strategy, end)
             if end < ctx.cutoff
             else None
         )
+        if ended is not None and _last_weekday(ended) <= end <= ended:
+            continue  # the window reaches the strategy's own end
         yield _finding(
             "dates.account_live_window",
             NOT_READY if bound is not None else BLOCKER_AUTHORITY,

@@ -7,8 +7,8 @@ hash-bound manifest and an independent verifier.
 
 What it refuses, by design:
 
-* any live read without current, single-use, reviewed governance evidence whose
-  scope names the exact read-only requests and the declared cutoff;
+* any request outside the read-only catalog or past the request ceiling (no
+  approval is needed; an evidence file that is given is still checked);
 * holdings whose per-row as-of date differs from the declared cutoff close,
   unless the run carries an explicit exception label (the rows are then labelled
   with their offset);
@@ -16,7 +16,7 @@ What it refuses, by design:
   after the cutoff, before 20:00 New York, and before 09:30 when that date is a
   trading day: a Friday cutoff is captured on Saturday); Sunday, Monday
   pre-open, Saturday evening, same-day post-close, pre-close and later captures
-  need the approved exception label;
+  need an explicit exception label;
 * any held position (nonzero quantity) whose market value is null, missing or
   not a finite decimal. The older Holdings-V2 normalizer in
   ``quant_engine.schwab`` records such rows as unavailable; this driver does not;
@@ -1032,6 +1032,21 @@ def _parse_requests(value: object) -> tuple[ApprovedRequest, ...]:
     return tuple(sorted(approved, key=lambda item: item.capability))
 
 
+def _catalog_requests(holdings_body: Mapping[str, object]) -> list[dict[str, object]]:
+    """Every catalog read, as the rows ``_parse_requests`` checks."""
+
+    return [
+        {
+            "body": dict(holdings_body) if entry.capability == "holdings.v2" else None,
+            "capability": entry.capability,
+            "method": entry.method,
+            "path": entry.path,
+            "query": {},
+        }
+        for entry in sorted(catalog(), key=lambda item: item.capability)
+    ]
+
+
 @dataclass(frozen=True)
 class ValidatedEvidence:
     evidence_sha256: str
@@ -1155,6 +1170,46 @@ def validate_evidence(
     )
 
 
+def capture_limits(
+    *,
+    cutoff: Cutoff,
+    account_count: int,
+    holdings_body: Mapping[str, object],
+    run_id: str,
+    exception_label: str | None = None,
+) -> ValidatedEvidence:
+    """The limits of a capture nobody had to approve (owner, 2026-12-20).
+
+    The scope is the read-only catalog and the holdings body is the page's own,
+    held to the same key and size rules as a reviewed one. ``run_id`` makes the
+    receipt of each run its own.
+    """
+
+    requests = _catalog_requests(holdings_body)
+    current = datetime.now(timezone.utc)
+    record = {
+        "account_count": account_count,
+        "catalog_sha256": catalog_sha256(),
+        "cutoff": cutoff.to_dict(),
+        "exception_label": _label(exception_label),
+        "max_requests": _MAX_REQUESTS,
+        "requests": requests,
+        "run_id": run_id,
+        "started_at": current.isoformat(),
+    }
+    return ValidatedEvidence(
+        evidence_sha256=_sha256(_canonical(record)),
+        cutoff=cutoff,
+        exception_label=_label(exception_label),
+        account_count=account_count,
+        requests=_parse_requests(requests),
+        max_requests=_MAX_REQUESTS,
+        review={},
+        issued_at=current,
+        expires_at=current,
+    )
+
+
 def authorize_live_read(
     evidence_path: Path,
     *,
@@ -1163,7 +1218,12 @@ def authorize_live_read(
 ) -> LiveReadGovernance:
     """Validate and consume one operator-supplied attestation (single use)."""
 
-    checked = validate_evidence(evidence_path, now=now)
+    return open_receipt(validate_evidence(evidence_path, now=now), receipt_root)
+
+
+def open_receipt(checked: ValidatedEvidence, receipt_root: Path) -> LiveReadGovernance:
+    """Create the durable request receipt of one capture; it is never reused."""
+
     evidence_sha256, max_requests = checked.evidence_sha256, checked.max_requests
     receipt_root.mkdir(parents=True, exist_ok=True)
     receipt_path = receipt_root / f"{evidence_sha256}.json"
@@ -2059,7 +2119,7 @@ def _strict_keys_driver(value: dict[str, Any], keys: set[str]) -> None:
 
 def capture_live(
     *,
-    evidence: Path,
+    evidence: Path | None,
     receipt_root: Path,
     cdp_url: str,
     crosswalk_path: Path,
@@ -2067,13 +2127,14 @@ def capture_live(
     staging_root: Path,
     run_id: str,
     cutoff: Cutoff,
+    exception_label: str | None = None,
 ) -> dict[str, object]:  # pragma: no cover - live only
-    """Refuses without governance evidence; never called by the repository tests."""
+    """One live capture; never called by the repository tests.
 
-    checked = validate_evidence(evidence)
-    approved = next(
-        (r.body for r in checked.requests if r.capability == "holdings.v2"), None
-    )
+    Without evidence the approved holdings body is the page's own request body.
+    """
+
+    checked = None if evidence is None else validate_evidence(evidence)
     crosswalk = parse_crosswalk(_load(crosswalk_path, "crosswalk"))
     targets = _TRANSACTION_CAPTURE.load_retained_targets(selected_source_root)
     try:
@@ -2091,9 +2152,25 @@ def capture_live(
         ]
         if not pages:
             raise DriverError("open an authenticated Schwab page before capture")
-        # reserve (consume the evidence, count the requests) BEFORE any page reload: every read
-        # the SPA makes on a reload happens under a durable reservation
-        governance = authorize_live_read(evidence, receipt_root=receipt_root)
+        if checked is None:
+            _headers, post_data, _accounts = _observe_with_body(pages[0], 20.0)
+            if post_data is None:
+                raise DriverError(
+                    "no HoldingV2 request was observed: open the Schwab "
+                    "holdings/positions page and run capture again"
+                )
+            checked = capture_limits(
+                cutoff=cutoff,
+                account_count=len(crosswalk),
+                holdings_body=extract_holdings_body(post_data),
+                run_id=run_id,
+                exception_label=exception_label,
+            )
+        approved = next(
+            (r.body for r in checked.requests if r.capability == "holdings.v2"), None
+        )
+        # the receipt counts every request, so it is opened before the first governed read
+        governance = open_receipt(checked, receipt_root)
         observed_headers = _observe_headers(pages[0])
         replay = None
         if replay_mode:
@@ -2137,16 +2214,6 @@ def build_evidence(
 ) -> dict[str, object]:
     """The evidence document for one capture; the driver fills every hash."""
 
-    def request(capability: str, body: object) -> dict[str, object]:
-        entry = next(e for e in catalog() if e.capability == capability)
-        return {
-            "body": body,
-            "capability": capability,
-            "method": entry.method,
-            "path": entry.path,
-            "query": {},
-        }
-
     return {
         "authority": {
             "expires_at": expires_at.astimezone(timezone.utc).isoformat(),
@@ -2165,11 +2232,7 @@ def build_evidence(
         "schema_version": SCHEMA_VERSION,
         "scope": {
             "account_count": account_count,
-            "requests": [
-                request("balances.historical", None),
-                request("holdings.v2", dict(holdings_body)),
-                request("transactions.history", None),
-            ],
+            "requests": _catalog_requests(holdings_body),
         },
         "terms": {"sha256": TERMS_SHA256, "version": TERMS_VERSION},
     }
@@ -2454,8 +2517,12 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("catalog", help="print the approved-read catalog identity")
-    capture = sub.add_parser("capture", help="governed live read (needs evidence)")
-    capture.add_argument("--evidence", required=True, type=Path)
+    capture = sub.add_parser("capture", help="live read (no approval needed)")
+    capture.add_argument("--evidence", type=Path, help="optional evidence file")
+    capture.add_argument(
+        "--exception-label",
+        help="reason a capture may be taken outside the normal timing window",
+    )
     capture.add_argument("--receipt-root", required=True, type=Path)
     capture.add_argument("--cdp-url", required=True)
     capture.add_argument("--crosswalk", required=True, type=Path)
@@ -2531,6 +2598,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 staging_root=args.staging_root,
                 run_id=args.run_id,
                 cutoff=parse_cutoff(args.cutoff),
+                exception_label=args.exception_label,
             )
         elif args.command == "normalize-holdings":
             result = _normalize_offline(args)

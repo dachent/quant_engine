@@ -167,7 +167,7 @@ CURRENT_EXCLUDED_STRATEGY_IDS: Final = frozenset(
 CURRENT_STRATEGY_CONTROL_IDS: Final = (
     CURRENT_REQUIRED_STRATEGY_IDS | CURRENT_EXCLUDED_STRATEGY_IDS
 )
-CURRENT_PRODUCT_EPOCH_COUNT: Final = 13
+CURRENT_PRODUCT_EPOCH_COUNT: Final = 15
 CURRENT_EPOCH_CROSSWALK_AS_OF_DATE: Final = "2026-08-16"
 CURRENT_EPOCH_CROSSWALK_CUTOFF_DATE: Final = "2026-08-13"
 SLEEVE_FACTS_SCHEMA: Final = (
@@ -976,13 +976,19 @@ def _dependence_report(
         elif current_series != series_ids:
             raise ReportValidationError("dependence mode series order differs")
         if expected_end is not None:
+            import portfolio_ended_series
+
             for field_name in ("series_composition", "performance"):
                 series_payload = _object(
                     payload.get(field_name), f"dependence mode {mode} {field_name}"
                 )
                 if set(series_payload) != set(current_series) or any(
                     not isinstance(series_payload.get(series_id), Mapping)
-                    or series_payload[series_id].get("observed_end") != expected_end
+                    or not portfolio_ended_series.ends_properly(
+                        series_id,
+                        str(series_payload[series_id].get("observed_end")),
+                        expected_end,
+                    )
                     for series_id in current_series
                 ):
                     raise ReportValidationError("dependence mode/series cutoff differs")
@@ -1121,11 +1127,14 @@ def _dependence_report(
         "series_ids": series_ids,
         "source": source_identity,
         "status": "AVAILABLE",
-        # The components' allocation weights are the owner-approved
-        # PORT-DEPENDENCE-1 policy weights (authority date, normalized within the
-        # required perimeter); the label keeps them from reading as cutoff weights.
-        "weight_authority": _dependence_weight_authority(),
-        "weight_basis": WEIGHT_BASIS_POLICY,
+        **_dependence_weight_label(
+            _object(
+                _object(summaries["LIVE_ONLY"], "LIVE_ONLY summary").get(
+                    "correlation_one"
+                ),
+                "dependence correlation_one",
+            )
+        ),
     }
     if expected_end is not None:
         projection["complete_through"] = expected_end
@@ -4232,24 +4241,29 @@ def _audit_snapshot_date(catalog: Mapping[str, Any]) -> str:
     return days[0]
 
 
-def _dependence_weight_authority() -> dict[str, str]:
-    """The authority of the policy weights behind the dependence components.
+def _dependence_weight_label(correlation_one: Mapping[str, Any]) -> dict[str, Any]:
+    """Which weights the dependence components carry, as the generation itself states it.
 
-    PORT-DEPENDENCE-1 carries the owner-approved allocation weights as of the
-    authority date and normalizes them within the required perimeter; they are not
-    the cutoff capital weights.
+    A generation without stated cutoff weights carries the weights PORT-DEPENDENCE-1
+    pinned at its authority date, and is labelled so.
     """
 
+    current = strategy_basis.current_weight_label(correlation_one)
+    if current is not None:
+        return current
     policy = _load_json(DEPENDENCE_POLICY, "dependence policy")
     if policy.get("policy_id") != DEPENDENCE_POLICY_ID:
         raise ReportValidationError("dependence policy identity differs")
     authority = _object(policy.get("allocation_authority"), "dependence authority")
     return {
-        "as_of_date": _date(
-            authority.get("as_of_date"), "dependence authority as_of_date"
-        ).isoformat(),
-        "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
-        "policy_id": DEPENDENCE_POLICY_ID,
+        "weight_authority": {
+            "as_of_date": _date(
+                authority.get("as_of_date"), "dependence authority as_of_date"
+            ).isoformat(),
+            "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
+            "policy_id": DEPENDENCE_POLICY_ID,
+        },
+        "weight_basis": WEIGHT_BASIS_POLICY,
     }
 
 
@@ -4363,7 +4377,8 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
     required strategies, the retained excluded balance the exact sum of the excluded
     ones, total liquid the exact sum of its three components; a component that is
     not ready makes every figure that needs it not ready, never a stand-in; the
-    weights are the strategies' shares of the systematic total and close to one.
+    weights are the strategies' shares of the systematic total and, with the cash
+    share, close to one.
     Every AVAILABLE strategy stands on at least one member whose values add up to
     the strategy's and whose oldest date is the strategy's; each strategy aggregate
     is dated at the oldest strategy under it.
@@ -4391,6 +4406,8 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
         if row["status"] != CAPITAL_AVAILABLE:
             continue
         members = row["members"]
+        if not members and not row["cash"] and row["value"] == 0:
+            continue  # shut down: a current zero with no account behind it
         # A strategy value is the sum of its members' admitted NAVs.  A row that lists
         # no member would skip both checks below and publish whatever value the block
         # carries with no account behind it, so an AVAILABLE row (in any scope) must
@@ -4425,22 +4442,41 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
                 f"{row['strategy_id']}"
             )
 
+    # Systematic-pool cash not yet reallocated: systematic, but no strategy's.
+    cash = (
+        _capital_part(
+            block["unallocated_systematic"],
+            "current_capital.unallocated_systematic",
+            dated=False,
+        )
+        if "unallocated_systematic" in block
+        else None
+    )
+
     def reconcile(
-        name: str, group: Sequence[Mapping[str, Any]], label: str, *, empty_ready: bool
+        name: str,
+        group: Sequence[Mapping[str, Any]],
+        label: str,
+        *,
+        empty_ready: bool,
+        extra: Mapping[str, Any] | None = None,
     ) -> None:
         part = parts[name]
         ready = all(row["status"] == CAPITAL_AVAILABLE for row in group) and (
             bool(group) or empty_ready
         )
+        if extra is not None:
+            ready = ready and extra["status"] == CAPITAL_AVAILABLE
+        lines = [*group, *([] if extra is None else [extra])]
         if ready:
-            expected = _exact_total([row["value"] for row in group])
+            expected = _exact_total([row["value"] for row in lines])
             if part["status"] != CAPITAL_AVAILABLE or part["value"] != expected:
                 raise ReportValidationError(
                     f"current {label} capital differs from its strategies"
                 )
             # An aggregate is as old as the oldest strategy under it; an empty group
             # (no retained excluded strategy) is a current zero with no date.
-            if group and part["as_of_date"] != min(row["as_of_date"] for row in group):
+            if group and part["as_of_date"] != min(row["as_of_date"] for row in lines):
                 raise ReportValidationError(
                     f"current {label} capital is not dated at its oldest strategy"
                 )
@@ -4449,7 +4485,7 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
                 f"current {label} capital is current while a strategy is not"
             )
 
-    reconcile("systematic", required, "systematic", empty_ready=False)
+    reconcile("systematic", required, "systematic", empty_ready=False, extra=cash)
     reconcile("retained_excluded", excluded, "retained excluded", empty_ready=True)
     components = [parts["systematic"], parts["reserve"], parts["retained_excluded"]]
     total = parts["total_liquid"]
@@ -4463,11 +4499,23 @@ def _current_capital(catalog: Mapping[str, Any]) -> Mapping[str, Any]:
         raise ReportValidationError("total liquid is current while a component is not")
     if parts["systematic"]["status"] == CAPITAL_AVAILABLE:
         weights = [row["weight"] for row in required]
-        if any(weight is None for weight in weights) or _exact_total(weights) != 1:
+        if any(weight is None for weight in weights):
             raise ReportValidationError("current weights do not close to one")
+        # weights are shares of all systematic capital, unallocated cash included,
+        # so the strategy weights and the cash share close to one
         systematic_total = parts["systematic"]["value"]
+        cash_value = Decimal(0) if cash is None else cash["value"]
         with localcontext() as context:
             context.prec = 34
+            if cash_value:
+                residual = _exact_total(
+                    [*weights, cash_value / systematic_total, Decimal(-1)]
+                )
+                closed = abs(residual) <= Decimal("1e-30")
+            else:
+                closed = _exact_total(weights) == 1
+            if not closed:
+                raise ReportValidationError("current weights do not close to one")
             for row in required:
                 if abs(row["weight"] - row["value"] / systematic_total) > Decimal(
                     "1e-30"
@@ -4682,6 +4730,12 @@ def _portfolio_summary(
         name: _capital_part(block.get(name), f"current_capital.{name}", dated=False)
         for name in ("reserve", "retained_excluded", "systematic", "total_liquid")
     }
+    if "unallocated_systematic" in block:
+        parts["unallocated_systematic"] = _capital_part(
+            block["unallocated_systematic"],
+            "current_capital.unallocated_systematic",
+            dated=False,
+        )
 
     def capital_row(metric: str, name: str) -> dict[str, Any]:
         part = parts[name]
@@ -4731,10 +4785,7 @@ def _portfolio_summary(
             correlation_one_stress,
             "dependence_analysis.mode_summaries.LIVE_ONLY.correlation_one.loss",
         )
-        stress_label = {
-            "weight_authority": _dependence_weight_authority(),
-            "weight_basis": WEIGHT_BASIS_POLICY,
-        }
+        stress_label = _dependence_weight_label(correlation_one)
     return [
         {
             "metric": "Baseline replay",
@@ -4744,6 +4795,11 @@ def _portfolio_summary(
         },
         capital_row("Total liquid", "total_liquid"),
         capital_row("Systematic capital", "systematic"),
+        *(
+            [capital_row("Unallocated systematic cash", "unallocated_systematic")]
+            if "unallocated_systematic" in block
+            else []
+        ),
         *(
             [capital_row("Retained excluded systematic balance", "retained_excluded")]
             if strategy_product_controls is not None
@@ -4865,7 +4921,7 @@ def _validate_report_account_manifest(
     Derived sleeves (#567) change the manifest by exactly one rule, shared with
     every other consumer (``derived_epoch_perimeter``): a residual parent's epoch
     is replaced by its sleeves' epochs, which the flow-coverage authority names.
-    The thirteen product epochs stay thirteen; the sleeves of strategies outside
+    The fifteen product epochs stay fifteen; the sleeves of strategies outside
     the product are retained history-only epochs beside them.
     """
 
@@ -4890,7 +4946,7 @@ def _validate_report_account_manifest(
     ]
     if len(admitted) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ReportValidationError(
-            "account crosswalk must contain exactly 13 admitted rows"
+            "account crosswalk must contain exactly 15 admitted rows"
         )
 
     def epoch_tuple(
@@ -4955,6 +5011,9 @@ def _validate_report_account_manifest(
             f"derived sleeve coverage is invalid: {exc}"
         ) from exc
     actual: set[tuple[str, str, str, str | None]] = set()
+    # An ended strategy leaves its account without a current assignment; its
+    # admitted epoch is still reported for the period it was active.
+    admitted_account_ids = {key[0] for key in expected}
     for row in rows:
         try:
             raw_key = derived_epoch_perimeter.epoch_key(row, "report account manifest")
@@ -4968,7 +5027,9 @@ def _validate_report_account_manifest(
             )
         else:
             key = epoch_tuple(row, "report account manifest")
-            if current_account_ids is not None and key[0] not in current_account_ids:
+            if current_account_ids is not None and key[0] not in (
+                current_account_ids | admitted_account_ids
+            ):
                 raise ReportValidationError(
                     "report account manifest account is unknown"
                 )
@@ -4986,7 +5047,7 @@ def _validate_report_account_manifest(
         ) from exc
     if len(effective.product) != CURRENT_PRODUCT_EPOCH_COUNT:
         raise ReportValidationError(
-            "report account manifest must contain exactly 13 product epochs"
+            "report account manifest must contain exactly 15 product epochs"
         )
     return actual
 
@@ -5978,7 +6039,6 @@ def _report_product_controls(
             )
         if strategy_id in CURRENT_REQUIRED_STRATEGY_IDS and (
             funded_start is None
-            or funded_end is not None
             or product_start is None
             or product_start.isoformat() != "2026-08-17"
             or product_end is not None
@@ -11266,7 +11326,7 @@ def build_report_data_live(
         epoch_crosswalk_rows = list(crosswalk_payload["rows"])
         epoch_verified_details = verified_epoch_details
         # The effective perimeter (#567): a residual parent's epoch is replaced by
-        # its derived sleeve epochs.  The product epochs (13) feed every current
+        # its derived sleeve epochs.  The product epochs (15) feed every current
         # surface; retained sleeve epochs of other strategies are history only.
         epoch_perimeter = _report_epoch_perimeter(
             epoch_crosswalk_rows, verified_epoch_details
@@ -11803,7 +11863,16 @@ def build_report_data_live(
             for row in current_strategy_summary
         }
         policy_excluded_strategy_ids = set(hwm_policy["excluded_strategy_ids"])
-        required_policy_exclusions = policy_excluded_strategy_ids & current_strategy_ids
+        # a shut-down strategy holds no capital, so the policy may exclude it
+        zero_capital_ids = {
+            str(row.get("strategy_id"))
+            for row in current_strategy_summary
+            if row.get("current_value_usd") is not None
+            and Decimal(str(row["current_value_usd"])) == 0
+        }
+        required_policy_exclusions = (
+            policy_excluded_strategy_ids & current_strategy_ids - zero_capital_ids
+        )
         if required_policy_exclusions:
             raise ReportValidationError(
                 "HWM policy excludes a required current-product strategy"
@@ -15847,7 +15916,7 @@ def _verified_epoch_authority_details(
             or authority_as_of.isoformat() != authority.get("as_of_date")
             or authority_as_of > provider_as_of
             or not isinstance(entries, list)
-            or not 1 <= len(entries) <= 15
+            or not 1 <= len(entries) <= 17
             or len(selected_by_id) != len(selected_receipts)
             or len({receipt_id.casefold() for receipt_id in selected_by_id})
             != len(selected_by_id)
@@ -16311,10 +16380,10 @@ def _verified_epoch_authority_details(
     }
     if (
         not isinstance(counts, dict)
-        or set(counts) != required_counts
+        or set(counts) - {"current_pool_assignment_count"} != required_counts
         or any(type(value) is not int or value < 0 for value in counts.values())
         or counts["mapped_assignment_count"]
-        != 15 - len(perimeter.removed) + len(perimeter.derived)
+        != 17 - len(perimeter.removed) + len(perimeter.derived)
         or counts["current_product_epoch_count"] != len(perimeter.included)
         or any(
             counts[field] != len(perimeter.included)
@@ -16335,6 +16404,7 @@ def _verified_epoch_authority_details(
         != counts["mapped_assignment_count"]
         + counts["historical_assignment_count"]
         + counts["reserve_assignment_count"]
+        + counts.get("current_pool_assignment_count", 0)
         or counts["classified_event_count"]
         != counts["classified_event_classified_count"]
         + counts["classified_event_blocked_count"]
@@ -16894,13 +16964,13 @@ def _validate_current_epoch_crosswalk(
             "current epoch crosswalk calculation cutoff differs"
         )
     rows = _objects(crosswalk.get("rows"), "current epoch crosswalk.rows")
-    if len(rows) != 15:
-        raise ReportValidationError("current epoch crosswalk must contain 15 rows")
+    if len(rows) != 17:
+        raise ReportValidationError("current epoch crosswalk must contain 17 rows")
     counts = crosswalk.get("disposition_counts")
     if not isinstance(counts, dict) or counts != {
         "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
         "EXCLUDED_IMMATERIAL": 1,
-        "INCLUDED_PRODUCT_EPOCH": 13,
+        "INCLUDED_PRODUCT_EPOCH": 15,
     }:
         raise ReportValidationError("current epoch crosswalk disposition counts differ")
     row_keys = {
@@ -18081,7 +18151,7 @@ def _epoch_history_snapshot_evidence(
         != "account-strategy-current-epoch-crosswalk"
         or crosswalk_subject.get("schema_version") != 1
         or not isinstance(crosswalk_rows, list)
-        or len(crosswalk_rows) != 15
+        or len(crosswalk_rows) != 17
         or not isinstance(manifest_rows, list)
     ):
         raise ReportValidationError("epoch history subject cardinality differs")
@@ -18127,7 +18197,7 @@ def _epoch_history_snapshot_evidence(
         )
     except derived_epoch_perimeter.PerimeterError as exc:
         raise ReportValidationError("epoch history subject tuples differ") from exc
-    if len(included) != 13 or len(effective.product) != 13:
+    if len(included) != 15 or len(effective.product) != 15:
         raise ReportValidationError("epoch history subject tuples differ")
     artifact = next(
         (

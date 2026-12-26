@@ -436,7 +436,7 @@ if (!epochManifest || !Array.isArray(epochManifest.rows)) {
     && epochDom.headers.join("|") === epochHeaders.join("|")
     && rowMatches;
 }
-// Derived sleeves (#567) add retained history-only epochs beside the 13 product epochs; a
+// Derived sleeves (#567) add retained history-only epochs beside the 15 product epochs; a
 // retained epoch is one of a strategy the panel marks RETAINED_HISTORY_ONLY.
 const retainedStrategyIds = new Set((dashboardData.strategies || [])
   .filter((strategy) => strategy.record_kind === "RETAINED_HISTORY_ONLY")
@@ -445,7 +445,7 @@ const productManifestRows = (epochManifest?.rows || []).filter((row) => !retaine
 const manifestStrategyIds = new Set(productManifestRows.map((row) => row.strategy_id));
 const currentManifestShapeMatch = !epochManifest || !Array.isArray(epochManifest.rows)
   ? false
-  : productManifestRows.length === 13
+  : productManifestRows.length === 15
     && manifestStrategyIds.size === 7
     && epochManifest.rows.every((row) => !/echo|composer/i.test(`${row.strategy_id || ""} ${row.account_label || ""}`));
 const manifestCutoff = epochManifest?.calculation_cutoff_date;
@@ -1350,11 +1350,15 @@ await page.setViewportSize({ width: 1440, height: 900 });
 await page.locator('[data-nav="capital"]').click();
 const retainedNames = dashboardData.strategies.filter((strategy) => strategy.record_kind === "RETAINED_HISTORY_ONLY").map((strategy) => strategy.strategy_name);
 const registerText = await page.locator("#strategy-table tbody").textContent();
-const registerRows = await page.locator("#strategy-table tbody tr").count();
+// The idle-cash row is listed under the strategies and is not one of them.
+const registerCashRows = await page.locator("#strategy-table tbody tr", { hasText: "Unallocated systematic cash" }).count();
+const registerRows = await page.locator("#strategy-table tbody tr").count() - registerCashRows;
 checks.push(check(
   "Retained-history records stay out of the strategy register",
-  registerRows === expectedCurrentStrategies && retainedNames.every((name) => !registerText?.includes(name)),
-  { rows: registerRows, expected: expectedCurrentStrategies, retained_in_register: retainedNames.filter((name) => registerText?.includes(name)) },
+  registerRows === expectedCurrentStrategies
+    && registerCashRows === (Number.isFinite(Number.parseFloat(dashboardData.capital?.unallocated_systematic)) ? 1 : 0)
+    && retainedNames.every((name) => !registerText?.includes(name)),
+  { rows: registerRows, cash_rows: registerCashRows, expected: expectedCurrentStrategies, retained_in_register: retainedNames.filter((name) => registerText?.includes(name)) },
 ));
 await page.locator('[data-nav="command"]').click();
 const implementationText = await page.locator("#portfolio-implementation-table tbody").textContent();

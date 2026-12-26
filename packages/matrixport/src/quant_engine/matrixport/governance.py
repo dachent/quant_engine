@@ -1,7 +1,7 @@
-"""Fail-closed, single-use authorization for Matrixport live reads.
+"""Read-only scope and request limits for Matrixport live reads.
 
-The reviewed evidence is supplied out-of-repository by the operator.  This
-module validates it, creates an exclusive local consumption receipt, and
+Reviewed evidence is optional (the owner removed the requirement).  When it is
+supplied, this module validates it.  Either way it creates an exclusive local consumption receipt, and
 records each request reservation before the transport is permitted to call the
 network.  Evidence is intentionally never copied into a run artifact.
 """
@@ -20,7 +20,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Callable, Protocol, cast
 
-from .catalog import Endpoint, catalog_rows, get_endpoint
+from .catalog import ENDPOINTS, Endpoint, catalog_rows, get_endpoint
 from .util import canonical_json
 
 
@@ -306,21 +306,66 @@ def validate_live_read_evidence(
     )
 
 
+def unreviewed_limits(operation: str, *, run_label: str) -> ValidatedEvidence:
+    """The limits of a live read nobody had to approve (owner, 2026-12-20).
+
+    The read-only catalog scope and the request ceiling still bind; ``run_label``
+    makes the receipt of each run its own.
+    """
+    if operation not in {"auth-test", "extract", "run"}:
+        raise GovernanceError("unsupported live-read governance operation")
+    if operation == "auth-test":
+        endpoints, ceiling = frozenset({"GET /mapi/v1/wallet/balance"}), 1
+    else:
+        endpoints = frozenset(
+            _endpoint_key(endpoint)
+            for endpoint in ENDPOINTS
+            if endpoint.live_enabled and endpoint.safety_class == "read_only"
+        )
+        ceiling = _MAX_REQUESTS
+    current = datetime.now(timezone.utc)
+    record = {
+        "operation": operation,
+        "run": run_label,
+        "approved_endpoints": sorted(endpoints),
+        "max_requests": ceiling,
+        "nonce": secrets.token_hex(16),
+    }
+    return ValidatedEvidence(
+        evidence_sha256=hashlib.sha256(
+            canonical_json(record).encode("utf-8")
+        ).hexdigest(),
+        review={},
+        approved_endpoints=endpoints,
+        max_requests=ceiling,
+        issued_at=current,
+        expires_at=current,
+    )
+
+
 def authorize_live_read(
-    evidence_path: str | Path,
+    evidence_path: str | Path | None = None,
     *,
     operation: str,
     mode: str | None,
+    run_label: str = "",
     now: Callable[[], datetime] | None = None,
 ) -> LiveReadGovernance:
-    """Validate and consume one local operator-provided attestation artifact.
+    """Open the request receipt of one live read; an evidence file is optional.
+
+    Without one the read runs under ``unreviewed_limits``. One that is given is
+    still validated and consumed.
 
     The review reference is shape-checked but is not remotely authenticated by
     this local boundary; callers must operate in the trusted-workspace model
     documented in ``docs/providers/matrixport.md``.
     """
-    validated = validate_live_read_evidence(
-        evidence_path, operation=operation, mode=mode, now=now
+    validated = (
+        unreviewed_limits(operation, run_label=run_label)
+        if evidence_path is None
+        else validate_live_read_evidence(
+            evidence_path, operation=operation, mode=mode, now=now
+        )
     )
     evidence_sha256 = validated.evidence_sha256
     review = validated.review

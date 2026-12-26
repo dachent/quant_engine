@@ -1,8 +1,8 @@
-"""Fail-closed, single-use authorization for IBKR Flex live reads.
+"""Request limits for IBKR Flex live reads.
 
-Mirrors the Matrixport live-read gate: reviewed evidence is supplied out of
-repository by the operator; this module validates it against the exact request
-plan, creates an exclusive consumption receipt, and durably reserves every
+Reviewed evidence is optional (the owner removed the requirement); when it is
+supplied this module validates it against the exact request plan.  Either way it
+creates an exclusive consumption receipt, and durably reserves every
 request before the transport may touch the network.  The evidence itself is
 never copied into a run artifact (only its SHA-256 and review reference are).
 """
@@ -157,14 +157,31 @@ class LiveReadGovernance:
 
 
 def authorize_live_read(
-    evidence_path: str | Path,
+    evidence_path: str | Path | None,
     *,
     plan: RequestPlan,
     receipt_root: Path,
     now: Callable[[], datetime] | None = None,
 ) -> LiveReadGovernance:
-    """Validate and consume one operator attestation for exactly this plan."""
+    """Open the request receipt of this plan; an evidence file is optional.
 
+    Without one (owner, 2026-12-20) the plan runs under its own limits: one
+    SendRequest per planned request and MAX_GET_ATTEMPTS polls.  One that is
+    given is still validated and consumed.
+    """
+
+    if evidence_path is None:
+        return _open_receipt(
+            receipt_root,
+            evidence_sha256=sha256_hex(
+                canonical_json_bytes(
+                    {"plan_sha256": plan.sha256, "nonce": secrets.token_hex(16)}
+                )
+            ),
+            plan=plan,
+            review={},
+            max_get_attempts=MAX_GET_ATTEMPTS,
+        )
     evidence_file = Path(evidence_path).resolve()
     if not evidence_file.is_file():
         raise GovernanceError("live-read governance evidence file is required")
@@ -255,16 +272,32 @@ def authorize_live_read(
     if metering["retry_count"] != 0:
         raise GovernanceError("governance retry_count must be exactly zero")
 
+    return _open_receipt(
+        receipt_root,
+        evidence_sha256=sha256_hex(evidence_bytes),
+        plan=plan,
+        review={"identity": identity, "reference": reference},
+        max_get_attempts=max_get,
+    )
+
+
+def _open_receipt(
+    receipt_root: Path,
+    *,
+    evidence_sha256: str,
+    plan: RequestPlan,
+    review: dict[str, str],
+    max_get_attempts: int,
+) -> LiveReadGovernance:
     if not receipt_root.is_dir() or _is_reparse(receipt_root):
         raise GovernanceError("the receipt root must be a plain existing directory")
-    evidence_sha256 = sha256_hex(evidence_bytes)
     governance = LiveReadGovernance(
         receipt_path=receipt_root / f"{evidence_sha256}.json",
         evidence_sha256=evidence_sha256,
         plan_sha256=plan.sha256,
-        review={"identity": identity, "reference": reference},
-        max_send_requests=max_send,
-        max_get_attempts=max_get,
+        review=review,
+        max_send_requests=len(plan.requests),
+        max_get_attempts=max_get_attempts,
     )
     try:
         _write_exclusive(governance.receipt_path, governance._receipt())

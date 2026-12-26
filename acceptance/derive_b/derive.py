@@ -780,6 +780,26 @@ def active_included_strategy_ids(rows: list[dict[str, object]]) -> list[str]:
     return sorted(strategy_ids)
 
 
+def ended_included(rows: list[dict[str, object]], key: str) -> dict[str, date]:
+    """Map each account or strategy whose every row is an included epoch that ended
+    before the cutoff to its last funded day; one open, future or excluded row keeps
+    the id out."""
+    last_day: dict[str, date] = {}
+    still_open: set[str] = set()
+    for row in rows:
+        name = str(row[key])
+        raw_end = row.get("effective_end")
+        if (
+            row["product_epoch_disposition"] != "INCLUDED_PRODUCT_EPOCH"
+            or raw_end is None
+            or parse_date(str(raw_end)) >= CUTOFF
+        ):
+            still_open.add(name)
+            continue
+        last_day[name] = max(parse_date(str(raw_end)), last_day.get(name, date.min))
+    return {name: day for name, day in last_day.items() if name not in still_open}
+
+
 def excluded_account_ids(rows: list[dict[str, object]]) -> set[str]:
     """Return every explicitly retained/excluded crosswalk account, even if ended."""
     return {
@@ -3448,6 +3468,16 @@ def derive(
     excluded_accounts.update(excluded_account_ids(crosswalk["rows"]))
     membership_starts = current_membership_starts(crosswalk["rows"])
     active_strategy_ids = active_included_strategy_ids(crosswalk["rows"])
+    # An ended strategy stays reported (zero capital, its return to its own end), and
+    # an account no strategy holds any more keeps its value as systematic cash.
+    ended_strategies: dict[str, date] = {}
+    released_accounts: dict[str, date] = {}
+    if schema_v3:
+        ended_strategies = ended_included(crosswalk["rows"], "strategy_id")
+        released_accounts = ended_included(crosswalk["rows"], "account_id")
+        active_strategy_ids = sorted({*active_strategy_ids, *ended_strategies})
+        for account_id in released_accounts:
+            crosswalk_problems.pop(account_id, None)
     account_epochs = included_epochs_by_account(crosswalk["rows"])
     member_epochs = strategy_member_epochs(crosswalk["rows"])
     sleeve_result: dict[str, object] | None = None
@@ -3665,7 +3695,7 @@ def derive(
                 "ITD" if metric_id.startswith(("flows", "twr", "mwr")) else None,
             )
 
-    for account_id in sorted(account_strategies):
+    for account_id in sorted({*account_strategies, *released_accounts}):
         provider = providers.get(account_id, "")
         note_parts = []
         if provider == "MATRIXPORT":
@@ -3728,6 +3758,9 @@ def derive(
             (membership_starts[account_id], None, account_strategies[account_id])
         ]
         epoch_problem = epoch_window_problem(epochs)
+        released_on = released_accounts.get(account_id)
+        if released_on is not None and account_id in raw_flow_data:
+            epoch_problem = "raw-capture flows are not sliced to an ended epoch"
         closure: dict[str, object] | None = None
         for epoch_start, _epoch_end, _epoch_strategy in epochs:
             candidate = epoch_closures.get((account_id, epoch_start))
@@ -3745,9 +3778,17 @@ def derive(
         # account's remaining NAV is really held money).
         # A broken epoch tiling falls back to the current interval for the
         # capital/date facts and fails the flow/return metrics closed below.
-        window_start = membership_starts[account_id] if epoch_problem else epochs[0][0]
+        # A released account's window stops on its last funded day.
+        if epoch_problem is None:
+            window_start = epochs[0][0]
+        elif released_on is not None:
+            window_start = epochs[-1][0]
+        else:
+            window_start = membership_starts[account_id]
         all_observations = observations.get(account_id, [])
-        account_observations = window_observations(all_observations, window_start, None)
+        account_observations = window_observations(
+            all_observations, window_start, released_on
+        )
         twr_observations = (
             window_observations(all_observations, window_start, performance_end)
             if performance_end is not None
@@ -3821,7 +3862,8 @@ def derive(
         # last FX-converted/ledger-admitted observation), never the raw NAV
         # date past an FX boundary; only date.source_last_observation carries
         # the raw date.
-        if closure is not None and closure_failure is None:
+        held_after_window = closure is not None or released_on is not None
+        if held_after_window and closure_failure is None:
             # Liquidated before the cutoff: the account-level TWR window
             # closed at funded_end, but the money is really held — the
             # cutoff capital is the account's actual cutoff NAV (the labelled
@@ -3835,7 +3877,7 @@ def derive(
         source_date = raw_last_dates.get(
             account_id,
             all_observations[-1][0]
-            if closure is not None and all_observations
+            if held_after_window and all_observations
             else end_date,
         )
         if closure_failure is not None:
@@ -4125,7 +4167,14 @@ def derive(
         excluded_accounts,
         Decimal("0"),
     )
-    missing_included = set(account_strategies).difference(account_values)
+    aggregate["strategies"].update(dict.fromkeys(ended_strategies, Decimal(0)))
+    aggregate["systematic"] += sum(
+        (account_values.get(name, Decimal(0)) for name in released_accounts),
+        Decimal(0),
+    )
+    missing_included = {*account_strategies, *released_accounts}.difference(
+        account_values
+    )
     custody_failures: set[str] = set()
     fund_scoped = fund_scoped_strategy_ids(fund_scoped_providers)
     if schema_v3:
@@ -4286,7 +4335,19 @@ def derive(
         }
         if strategy_id in custody_failures:
             continue
-        if strategy_id in crosswalk_capital_failures:
+        if strategy_id in ended_strategies:
+            metrics.append(
+                metric(
+                    "capital.strategy.cutoff",
+                    strategy_id,
+                    money(Decimal(0)),
+                    "USD",
+                    used_inputs,
+                    CUTOFF.isoformat(),
+                    notes="Every epoch ended before the cutoff; no account is held.",
+                )
+            )
+        elif strategy_id in crosswalk_capital_failures:
             add_not_derivable(
                 output,
                 "capital.strategy.cutoff",
@@ -4430,6 +4491,8 @@ def derive(
             if assigned == strategy_id
         )
         epochs = member_epochs.get(strategy_id, [])
+        if strategy_id in ended_strategies:
+            members = sorted({account_id for account_id, _, _ in epochs})
         if not members or not epochs:
             add_not_derivable(
                 output,

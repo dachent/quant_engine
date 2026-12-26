@@ -5240,7 +5240,7 @@ def test_n56_catalog_version_two_only_when_custody_cash_is_present() -> None:
 # repository's real contract bytes; only the custody admission gate, which needs a
 # published admission receipt, is replaced by a gate that returns the real contract.
 
-_FX_GENERATION = "3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece"
+_FX_GENERATION = "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789"
 
 
 def _e3_real_contract() -> dict[str, Any]:
@@ -5344,7 +5344,7 @@ def test_e3_an_admitted_fx_generation_with_unconverted_rows_is_partial_not_faile
     assert disposition["fx_affected_record_count"] == 3
     assert disposition["generation_id"] == _FX_GENERATION
     assert disposition["admitted_start"] == "2025-01-01"
-    assert disposition["admitted_end"] == "2026-11-20"
+    assert disposition["admitted_end"] == "2026-12-18"
     assert disposition["currencies"] == ["EUR"]
 
 
@@ -7066,3 +7066,112 @@ def test_nav_claim_stays_clean_when_the_calendar_has_no_missing_days() -> None:
 
     assert claim["status"] == "COMPLETE_WITHIN_DECLARED_BOUNDARY"
     assert claim["known_gaps"] == []
+
+
+def _cc_unallocated_case() -> dict[str, Any]:
+    """echo-x is retired; its account now holds cash not yet reallocated."""
+    case = _cc_case()
+    # every other component is current, so total liquid is computable
+    case["assignments"] = [
+        row for row in case["assignments"] if row["account_id"] != "acct-r2"
+    ]
+    case["provider_admissions"][-1] = _cc_admission("acct-r1", "AUTHORITATIVE")
+    case["nav"].append(_cc_nav("acct-z1", "2026-09-17", "7"))
+    case["assignments"].append(
+        {
+            **_cc_assignment("acct-e1", None, "2025-11-25", mapped=False),
+            "strategy_mapping_disposition": "CURRENT_POOL_ONLY",
+        }
+    )
+    return case
+
+
+def test_unallocated_systematic_cash_is_systematic_not_reserve_or_retained() -> None:
+    case = _cc_unallocated_case()
+    without = {**case, "assignments": case["assignments"][:-1]}
+    before = _cc_build(without)
+    block = _cc_build(case)
+
+    cash = block["unallocated_systematic"]
+    assert cash["current_value"]["value"] == "5"
+    assert [member["account_id"] for member in cash["members"]] == ["acct-e1"]
+    rows = _cc_rows(block)
+    # released: still reported, at a current zero with no account behind it
+    retired = rows["echo-x"]
+    assert retired["scope"] == "SYSTEMATIC"
+    assert retired["status"] == "AVAILABLE"
+    assert retired["current_value"]["value"] == "0"
+    assert Decimal(retired["current_weight"]) == 0
+    assert retired["members"] == []
+    assert retired["as_of_date"] == "2026-09-17"
+    assert _cc_rows(before)["echo-x"]["members"]
+
+    def amount(source: dict[str, Any], name: str) -> Decimal:
+        return Decimal(source[name]["current_value"]["value"])
+
+    strategy_total = sum(
+        Decimal(_cc_value(row) or "0")
+        for row in block["strategies"]
+        if row["scope"] == "SYSTEMATIC"
+    )
+    assert amount(block, "systematic") == strategy_total + 5
+    assert amount(block, "systematic") == amount(before, "systematic") + 5
+    assert amount(block, "total_liquid") == amount(before, "total_liquid")
+    assert amount(block, "reserve") == amount(before, "reserve")
+    weight_sum = sum(
+        Decimal(row["current_weight"])
+        for row in block["strategies"]
+        if row["current_weight"] is not None
+    )
+    due = 1 - Decimal(5) / amount(block, "systematic")
+    assert abs(weight_sum - due) < Decimal("1e-20")
+    assert amount(block, "total_liquid") == (
+        amount(block, "systematic")
+        + amount(block, "reserve")
+        + amount(block, "retained_excluded")
+    )
+    assert "unallocated_systematic:acct-e1" in {
+        item["part"] for item in block["total_liquid"]["part_dates"]
+    }
+    identity = _cc_checks(block, case)[baseline._CAPITAL_IDENTITY_CHECK_ID]
+    assert identity["mismatches"] == []
+    capital = _cc_checks(block, case)[baseline._CAPITAL_STRATEGY_CHECK_ID]
+    assert capital["status"] == "PASS"
+    assert Decimal(capital["systematic_total_usd"]) == amount(block, "systematic")
+    assert "unallocated_systematic" not in before
+
+
+def test_omitting_a_strategy_that_still_holds_an_account_fails_the_check() -> None:
+    case = _cc_unallocated_case()
+    block = _cc_build(case)
+    block["strategies"] = [
+        row for row in block["strategies"] if row["strategy_id"] != "bravo"
+    ]
+
+    check = _cc_checks(block, case)[baseline._CAPITAL_IDENTITY_CHECK_ID]
+
+    assert check["status"] == "FAIL"
+
+
+def test_unallocated_systematic_cash_without_a_nav_is_not_ready() -> None:
+    case = _cc_unallocated_case()
+    case["nav"] = [row for row in case["nav"] if row["account_id"] != "acct-e1"]
+
+    block = _cc_build(case)
+
+    assert block["systematic"]["status"] == "NOT_READY_AT_CUTOFF"
+    assert block["total_liquid"]["status"] == "NOT_READY_AT_CUTOFF"
+
+
+def test_retained_excluded_accounts_leave_out_unallocated_cash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        baseline, "_hwm_policy_exclusions", lambda: {"echo-x": date(2025, 11, 25)}
+    )
+
+    accounts = baseline._retained_excluded_accounts(
+        _cc_unallocated_case()["assignments"], date(2026, 9, 17)
+    )
+
+    assert "acct-e1" not in accounts

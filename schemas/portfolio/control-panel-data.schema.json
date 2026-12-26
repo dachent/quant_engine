@@ -174,7 +174,8 @@
         "reserve": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
         "retained_excluded": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
         "systematic": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
-        "total_liquid": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] }
+        "total_liquid": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "null" }] },
+        "unallocated_systematic": { "$ref": "#/$defs/decimal" }
       }
     },
     "capital_as_of": {
@@ -705,16 +706,26 @@
         },
         "source_sha256": { "$ref": "#/$defs/hash" },
         "weight_authority": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["as_of_date", "normalization", "policy_id"],
-          "properties": {
-            "as_of_date": { "type": "string", "format": "date" },
-            "normalization": { "const": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER" },
-            "policy_id": { "const": "PORT-DEPENDENCE-1" }
-          }
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["as_of_date", "normalization", "policy_id"],
+              "properties": {
+                "as_of_date": { "type": "string", "format": "date" },
+                "normalization": { "const": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER" },
+                "policy_id": { "const": "PORT-DEPENDENCE-1" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["as_of_date", "normalization", "unallocated_cash_weight"],
+              "properties": {"as_of_date": {"type": "string", "format": "date"}, "normalization": {"const": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH"}, "unallocated_cash_weight": {"$ref": "#/$defs/decimal"}}
+            }
+          ]
         },
-        "weight_basis": { "const": "POLICY_PORT_DEPENDENCE_1" }
+        "weight_basis": { "enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"] }
       }
     },
     "dependence_modes": {
@@ -820,8 +831,8 @@
     "performance": {
       "$comment": "JSON Schema uniqueItems cannot enforce semantic account-strategy identity for generic objects; the Python panel validator owns that invariant.",
       "type": "array",
-      "minItems": 13,
-      "maxItems": 13,
+      "minItems": 15,
+      "maxItems": 15,
       "items": { "type": "object" }
     },
     "positions": { "$ref": "#/$defs/position_rows_with_value_basis" },
@@ -1042,6 +1053,7 @@
             { "const": ["LIVE_ONLY", "LIVE_PLUS_BACKTEST"] }
           ]
         },
+        "period_axes": { "type": "object", "required": ["month", "year"], "additionalProperties": false, "properties": { "month": { "type": "object", "required": ["current_period", "periods", "policy"], "properties": { "current_period": { "type": "object", "required": ["data_through_date", "default_visible", "is_partial", "period_end", "period_start"], "properties": { "data_through_date": { "type": "string", "format": "date" }, "default_visible": { "const": true }, "is_partial": { "type": "boolean" }, "period_end": { "type": "string", "format": "date" }, "period_start": { "type": "string", "format": "date" } } }, "periods": { "type": "array", "items": { "type": "string", "format": "date" }, "uniqueItems": true }, "policy": { "type": "object" } } }, "year": { "type": "object", "required": ["current_period", "periods", "policy"], "properties": { "current_period": { "type": "object", "required": ["data_through_date", "default_visible", "is_partial", "period_end", "period_start"], "properties": { "data_through_date": { "type": "string", "format": "date" }, "default_visible": { "const": true }, "is_partial": { "type": "boolean" }, "period_end": { "type": "string", "format": "date" }, "period_start": { "type": "string", "format": "date" } } }, "periods": { "type": "array", "items": { "type": "string", "format": "date" }, "uniqueItems": true }, "policy": { "type": "object" } } } } },
         "week_policy": { "type": "object" },
         "weeks": { "type": "array", "items": { "type": "string", "format": "date" }, "uniqueItems": true }
       },
@@ -2406,6 +2418,9 @@
         "systematic": {
           "$ref": "#/$defs/custody_handoff_current_aggregate"
         },
+        "unallocated_systematic": {
+          "$ref": "#/$defs/custody_handoff_unallocated_systematic"
+        },
         "total_liquid": {
           "$ref": "#/$defs/custody_handoff_current_aggregate"
         },
@@ -2471,6 +2486,35 @@
     "custody_handoff_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "custody_handoff_unallocated_systematic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["as_of_date", "components", "current_value", "members", "reason", "status"],
+      "properties": {
+        "as_of_date": {"$ref": "#/$defs/custody_handoff_nullable_date"},
+        "components": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "current_value": {"$ref": "#/$defs/custody_handoff_usd_amount"},
+        "reason": {"type": ["string", "null"]},
+        "status": {"enum": ["AVAILABLE", "NOT_READY_AT_CUTOFF"]},
+        "members": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["account_id", "as_of_date", "nav_record_id", "provider", "status", "value"],
+            "properties": {
+              "account_id": {"type": "string", "minLength": 1},
+              "as_of_date": {"$ref": "#/$defs/custody_handoff_nullable_date"},
+              "nav_record_id": {"type": ["string", "null"]},
+              "provider": {"type": ["string", "null"]},
+              "status": {"enum": ["AVAILABLE", "NOT_READY_AT_CUTOFF"]},
+              "value": {"$ref": "#/$defs/custody_handoff_usd_amount"}
+            }
+          }
+        }
+      }
     },
     "custody_handoff_current_aggregate": {
       "type": "object",
@@ -2853,6 +2897,10 @@
             ]
           },
           "then": {
+            "anyOf": [
+              {"properties": {"members": {"minItems": 1}}},
+              {"properties": {"current_value": {"properties": {"value": {"const": "0"}}}}}
+            ],
             "properties": {
               "as_of_date": {
                 "type": "string"
@@ -2863,9 +2911,6 @@
                     "const": "AVAILABLE"
                   }
                 }
-              },
-              "members": {
-                "minItems": 1
               },
               "reason": {
                 "type": "null"
@@ -3409,6 +3454,7 @@
         "window_end": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
         "window_days": {"type": "integer", "minimum": 0},
         "flow_count": {"type": "integer", "minimum": 0},
+        "unallocated_systematic_usd": {"$ref": "#/$defs/decimal"},
         "terminal_value_usd": {"$ref": "#/$defs/decimal"},
         "governed_perimeter_value_usd": {"$ref": "#/$defs/decimal"},
         "current_of_open_epochs_usd": {"$ref": "#/$defs/decimal"},

@@ -2105,7 +2105,9 @@ def census_baseline_alias_accounts(
         )
         groups.setdefault(signature, []).append(sleeve["sleeve_alias"])
     alias_accounts: dict[str, str] = {}
-    for signature, aliases in groups.items():
+    # Longest signature first: an account that also moved on (TT then QSI) carries
+    # the shorter TT-only signature too, and must be claimed before it is offered.
+    for signature, aliases in sorted(groups.items(), key=lambda item: -len(item[0])):
         candidates: set[str] | None = None
         for strategy_id, start, end in signature:
             matches = {
@@ -2119,6 +2121,7 @@ def census_baseline_alias_accounts(
                 and row.get("strategy_mapping_disposition") == "STRATEGY_MAPPED"
             }
             candidates = matches if candidates is None else candidates & matches
+        candidates = (candidates or set()) - set(alias_accounts.values())
         if not candidates:
             continue
         if len(candidates) != len(aliases):
@@ -2260,8 +2263,11 @@ def _verify_epoch_accounts(
 
     expected: dict[str, str] = {}
     ambiguous_aliases = set()
-    for signature, sleeves in signature_groups.items():
-        candidates = candidates_by_signature[signature]
+    # longest first, for the same reason as census_baseline_alias_accounts
+    for signature, sleeves in sorted(
+        signature_groups.items(), key=lambda item: -len(item[0])
+    ):
+        candidates = candidates_by_signature[signature] - set(expected.values())
         if len(candidates) != len(sleeves):
             raise CapitalValidationError("required epoch account cardinality differs")
         ordered_sleeves = sorted(sleeves)
@@ -2348,6 +2354,28 @@ def _same_account_remaps(
             group = assignment.get("transition_group_id")
             if group:
                 groups[group].append(assignment)
+        # The same account funded in one strategy one day and another the next is
+        # the same move, with or without an owner transition id: capital carries.
+        funded = sorted(
+            (
+                row
+                for row in sleeve["assignments"]
+                if row.get("status") == "FUNDED_MEMBERSHIP"
+                and not row.get("transition_group_id")
+            ),
+            key=lambda row: row["effective_start"],
+        )
+        for left, right in zip(funded, funded[1:]):
+            if (
+                left["effective_end"]
+                and left["strategy_id"] != right["strategy_id"]
+                and date.fromisoformat(left["effective_end"]) + timedelta(days=1)
+                == date.fromisoformat(right["effective_start"])
+            ):
+                groups[f"{sleeve['sleeve_alias']}:{right['effective_start']}"] = [
+                    left,
+                    right,
+                ]
         for group, assignments in groups.items():
             chain = sorted(assignments, key=lambda row: row["effective_start"])
             if len(chain) != 2:

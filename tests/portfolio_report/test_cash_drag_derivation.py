@@ -202,6 +202,7 @@ def test_spec_wiring_sets_every_row_from_the_derivation_never_leaving_authored_t
     )
     s1, s2, s3 = out["benchmark_comparisons"]
     assert s1["cash_drag_status"] == "EVIDENCED" and "0.004" in s1["cash_drag_reason"]
+    assert f"from {DAYS[0]} to {DAYS[-1]}, " in s1["cash_drag_reason"]
     assert s2["cash_drag_status"] == "UNAVAILABLE"
     assert s2["cash_drag_reason"] == "no cash path for s2"
     assert (

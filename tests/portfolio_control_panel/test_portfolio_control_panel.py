@@ -234,7 +234,7 @@ def test_financial_contract_parsers_reject_unsupported_schema(parser) -> None:
         parser(_financial_contract_at_schema(8))
 
 
-# These three independently declared tables deliberately repeat the 13
+# These three independently declared tables deliberately repeat the 15
 # current-epoch identities.  The composed lineage proof must not construct its
 # manifest/crosswalk expectation from the report surface it is validating.
 _LINEAGE_REPORT_IDENTITIES = (
@@ -251,6 +251,8 @@ _LINEAGE_REPORT_IDENTITIES = (
     ("account-10", "tt-portfolio", "2026-01-01", None),
     ("account-11", "volatis-strategy", "2026-01-01", None),
     ("account-12", "grizzlybears-vtma", "2026-01-01", None),
+    ("account-13", "qsi", "2026-01-01", None),
+    ("account-14", "qsi", "2026-01-01", None),
 )
 _LINEAGE_MANIFEST_CROSSWALK_IDENTITIES = (
     ("account-00", "p123-ai-factor", "2026-01-01", None),
@@ -266,6 +268,8 @@ _LINEAGE_MANIFEST_CROSSWALK_IDENTITIES = (
     ("account-10", "tt-portfolio", "2026-01-01", None),
     ("account-11", "volatis-strategy", "2026-01-01", None),
     ("account-12", "grizzlybears-vtma", "2026-01-01", None),
+    ("account-13", "qsi", "2026-01-01", None),
+    ("account-14", "qsi", "2026-01-01", None),
 )
 _LINEAGE_EXPECTED_IDENTITIES = frozenset(
     {
@@ -282,6 +286,8 @@ _LINEAGE_EXPECTED_IDENTITIES = frozenset(
         ("account-10", "tt-portfolio", "2026-01-01", None),
         ("account-11", "volatis-strategy", "2026-01-01", None),
         ("account-12", "grizzlybears-vtma", "2026-01-01", None),
+        ("account-13", "qsi", "2026-01-01", None),
+        ("account-14", "qsi", "2026-01-01", None),
     }
 )
 
@@ -912,7 +918,7 @@ def _report() -> dict[str, object]:
                 "twr": "0.01",
                 "twr_status": "AVAILABLE_WITH_INFERRED_FLOW_TIMING",
             }
-            for index in range(13)
+            for index in range(15)
         ],
     }
 
@@ -3258,7 +3264,7 @@ def test_composed_schema9_performance_lineage_paths(
         "disposition_counts": {
             "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
             "EXCLUDED_IMMATERIAL": 1,
-            "INCLUDED_PRODUCT_EPOCH": 13,
+            "INCLUDED_PRODUCT_EPOCH": 15,
         },
         "rows": [
             *epoch_rows,
@@ -3337,7 +3343,7 @@ def test_composed_schema9_performance_lineage_paths(
     )
     data = _candidate_data(built)
 
-    assert len(data["performance"]) == 13
+    assert len(data["performance"]) == 15
     assert len(data["strategies"]) == 7
     if matching:
         assert data["meta"]["performance_lineage"] == {
@@ -6511,8 +6517,8 @@ def test_real_qa_harness_output_validates_and_publishes_without_locators(
 
     manifests = sorted(qa.glob("*/manifest.json"))
     lints = sorted(qa.glob("*/visual-lint.json"))
-    assert len(manifests) == 37
-    assert len(lints) == 36
+    assert len(manifests) == 40
+    assert len(lints) == 39
     for path in (*manifests, *lints):
         record = json.loads(path.read_text(encoding="utf-8"))
         assert record["qa_manifest_version"] == 2
@@ -7525,8 +7531,8 @@ def test_control_panel_schema_validates_rendered_surface_shapes() -> None:
     performance = schema["properties"]["performance"]
     strategies = schema["properties"]["strategies"]
 
-    assert validator.evolve(schema=performance).is_valid([{}] * 13)
-    assert not validator.evolve(schema=performance).is_valid([{}] * 12)
+    assert validator.evolve(schema=performance).is_valid([{}] * 15)
+    assert not validator.evolve(schema=performance).is_valid([{}] * 14)
     assert validator.evolve(schema=strategies).is_valid([{}] * 7)
     # Retained history-only records (#592) follow the seven current rows.
     assert validator.evolve(schema=strategies).is_valid([{}] * 15)
@@ -7715,7 +7721,7 @@ def test_mvp_exposes_all_nine_accepted_views() -> None:
     # elements anywhere in the document, and the last published generation
     # (41f41362) shipped none.
     # Decision, Context pack and Recommendations (the Decisions area) come first.
-    assert template.count('class="nav-item') == 14
+    assert template.count('class="nav-item') == 15
     for view in (
         "decision",
         "contextpack",
@@ -7727,6 +7733,7 @@ def test_mvp_exposes_all_nine_accepted_views() -> None:
         "attribution",
         "dependence",
         "weekly",
+        "monthly",
         "performance",
         "modelvsactual",
         "concepts",
@@ -11580,6 +11587,33 @@ def test_account_manifest_renderer_is_decimal_safe_and_uses_exact_blockers() -> 
     assert "Independently rebuilt in financial mode" not in index
 
 
+def test_unallocated_systematic_cash_renders_its_accounts_in_node() -> None:
+    node = shutil.which("node")
+    assert node is not None, "Node.js is required to verify the browser row"
+    renderer = (panel.DEFAULT_TEMPLATE_ROOT / "app.js").read_text(encoding="utf-8")
+    section = (
+        "const unallocatedSystematicRow"
+        + renderer.split("const unallocatedSystematicRow", 1)[1].split(
+            "function renderCapital()", 1
+        )[0]
+    )
+    probe = (
+        "const safe=(v)=>String(v ?? ''),number=(v)=>v == null ? null : Number(v),"
+        "currency=(v)=>'$'+v,accountLabel=(v)=>v;\n"
+        "let data={capital:{unallocated_systematic:'5'},custody_current_capital:"
+        "{unallocated_systematic:{members:[{account_id:'acct-a',value:'5'}]}}};\n"
+        + section
+        + "\nconst shown=unallocatedSystematicRow();data={capital:{}};"
+        "console.log(JSON.stringify([shown,unallocatedSystematicRow()]));"
+    )
+    result = subprocess.run(
+        [node, "-e", probe], check=True, capture_output=True, text=True, timeout=10
+    )
+    shown, absent = json.loads(result.stdout)
+    assert "acct-a $5" in shown[0] and "Unallocated systematic cash" in shown[0]
+    assert absent == []
+
+
 def test_account_manifest_renderer_formats_exact_percentages_in_node() -> None:
     node = shutil.which("node")
     assert node is not None, "Node.js is required to verify the browser formatter"
@@ -11757,7 +11791,7 @@ def test_schema9_epoch_manifest_browser_uses_authority_labels_and_cutoff(
     assert manifest["schema_version"] == 10
     rows = manifest["rows"]
     assert isinstance(rows, list)
-    assert len(rows) == 13
+    assert len(rows) == 15
     assert len({row["strategy_id"] for row in rows}) == 7
     assert all(
         not any(
@@ -14494,7 +14528,7 @@ def test_g2_lazy_view_keeps_source_clock_visible_to_native_browser_qa(
     )
     assert result.returncode == 0, f"native browser QA failed: {result.stderr}"
     manifests = list(output.glob("*/manifest.json"))
-    assert len(manifests) == 37
+    assert len(manifests) == 40
     assert all(
         json.loads(path.read_text(encoding="utf-8"))["source_clock_display"]["valid"]
         for path in manifests
@@ -16302,3 +16336,31 @@ def test_release_runs_render_live_every_time(
     _render_reuse_verify(inputs, Path(built["candidate_dir"]))
     assert live["n"] == 2
     assert not list((tmp_path / "render-state").rglob("*"))
+
+
+def test_capital_identity_counts_unallocated_systematic_cash() -> None:
+    module = panel
+    data = {
+        "capital": {
+            "reserve": "1",
+            "retained_excluded": "2",
+            "systematic": "15",
+            "total_liquid": "18",
+            "unallocated_systematic": "5",
+        },
+        "capital_status": dict.fromkeys(
+            ("reserve", "retained_excluded", "systematic", "total_liquid"),
+            "AVAILABLE",
+        ),
+        "capital_as_of": dict.fromkeys(
+            ("reserve", "retained_excluded", "systematic", "total_liquid")
+        ),
+        "strategies": [{"current_value_usd": "10", "current_status": "CURRENT"}],
+    }
+    assert module._capital_identity_problems(data) == []
+
+    data["capital"].pop("unallocated_systematic")
+
+    assert module._capital_identity_problems(data) == [
+        "systematic capital differs from the sum of the strategy rows"
+    ]

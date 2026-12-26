@@ -46,13 +46,9 @@ NOT_RESTATED: Final[tuple[str, ...]] = (
     "implementation_reconciliation_trades",
 )
 # Owner-approved policy inputs (PORT-DEPENDENCE-1) are static owner inputs, not
-# measurements: the dependence allocation weight and the conservative loss fractions of
-# the stress bound.  They are never restated; the dependence payload carries a data
-# derived sensitivity beside them.
-POLICY_CONSTANTS: Final = (
-    "dependence_policy_weight",
-    "dependence_conservative_loss_bound",
-)
+# measurements: the conservative loss fractions of the stress bound.  They are never
+# restated.
+POLICY_CONSTANTS: Final = ("dependence_conservative_loss_bound",)
 _NAMES: Final = {
     "execution_cost": "the execution cost (the parent account's ledger commissions)",
     "model_vs_actual": "the model-versus-actual windows, epochs and portfolio bridge",
@@ -61,7 +57,6 @@ _NAMES: Final = {
         "trade reconciliation"
     ),
     "hwm_numerical_envelope": "the HWM numerical envelope",
-    "dependence_policy_weight": "the dependence policy weight",
     "dependence_conservative_loss_bound": "the dependence conservative loss bound",
 }
 
@@ -198,13 +193,20 @@ def _row(
     }
 
 
-def closed_weights(values: Mapping[str, Decimal]) -> dict[str, Decimal]:
+def closed_weights(
+    values: Mapping[str, Decimal], unallocated: Decimal = Decimal(0)
+) -> dict[str, Decimal]:
     """Shares of the total at precision 34 with the residual on the last row.
 
     The same rule the baseline builds its current weights with (the last share is
     ``1 - sum(others)`` computed exactly), so the weights sum to exactly one.
+    Unallocated systematic cash is part of the total and takes the residual.
     """
 
+    if unallocated:
+        shares = closed_weights({**values, "~cash": unallocated})
+        del shares["~cash"]
+        return shares
     ids = sorted(values)
     with localcontext() as context:
         context.prec = _NAV_PRECISION
@@ -218,6 +220,26 @@ def closed_weights(values: Mapping[str, Decimal]) -> dict[str, Decimal]:
         context.prec = _NAV_PRECISION
         weights[ids[-1]] = Decimal(1) - sum(weights.values(), Decimal(0))
     return weights
+
+
+def current_weight_label(correlation_one: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The label of dependence components weighted by the current capital.
+
+    ``None`` when the generation does not state cutoff weights: those are the weights the
+    dependence policy pinned, and the caller names that policy instead.
+    """
+
+    current = correlation_one.get("current_weights")
+    if current is None:
+        return None
+    return {
+        "weight_authority": {
+            "as_of_date": str(current["as_of_date"]),
+            "normalization": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH",
+            "unallocated_cash_weight": str(current["unallocated_cash_weight"]),
+        },
+        "weight_basis": "CURRENT_CUTOFF",
+    }
 
 
 def restate_returns(
@@ -359,14 +381,22 @@ def restate_current_capital(
             ),
             Decimal(0),
         )
+    cash = restated.get("unallocated_systematic")
     weights = closed_weights(
         {
             row["strategy_id"]: _decimal(row["current_value"]["value"], "current value")
             for row in systematic
-        }
+        },
+        Decimal(0)
+        if cash is None
+        else _decimal(cash["current_value"]["value"], "unallocated cash"),
     )
     for row in systematic:
         row["current_weight"] = decimal_text(weights[row["strategy_id"]])
+    if cash is not None:
+        with localcontext() as context:
+            context.prec = _NAV_PRECISION
+            total += _decimal(cash["current_value"]["value"], "unallocated cash")
     part = restated.get("systematic")
     if (
         not isinstance(part, dict)

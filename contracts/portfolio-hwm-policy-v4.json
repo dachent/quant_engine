@@ -3,8 +3,8 @@
  "policy_id": "PORT-HWM-4",
  "product_authority": {
   "path": "contracts/portfolio-financial-mvp-source-v1.json",
-  "raw_sha256": "27fca35c7189ef54a8f1071d93366e55685db79e2b32eb641ed829dcb53c9f02",
-  "semantic_digest": "061eef573f313e9c1f226133728d2b48e866b6224843e0349f58937e1c60a27e"
+  "raw_sha256": "0d48d028664ebf7e1581545cf348e0b4a9896b7b3455acdcb58dc314863413cf",
+  "semantic_digest": "a8cf7de82453578afe2515742ed41f4ae7b67e770120d06d9ea75dee1c1931f9"
  },
  "performance_authority": {
   "path": "contracts/portfolio-performance-policy-v1.json",
@@ -22,7 +22,7 @@
  "material_perimeter_authority": {
   "source": "PRODUCT_AUTHORITY_HWM_REQUIREMENT_AND_ACCEPTED_HWM_EXCLUSIONS",
   "legacy_policy_path": "contracts/portfolio-hwm-policy-v3.json",
-  "legacy_policy_sha256": "54fe1a1038f793765311206142edaef5873f13b1796b32eba133379c07aa0c7f"
+  "legacy_policy_sha256": "95f76f9228d84320a554dff8540ed1713029d49ae2753d4455f101cb1e098e4b"
  },
  "calculation": {
   "method": "GEOMETRIC_BEGINNING_CAPITAL_WEIGHTED_AS_HELD",

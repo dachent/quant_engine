@@ -661,6 +661,7 @@ def _unmocked_fixture(
     coverage_strategies: Sequence[Mapping[str, Any]] | None = None,
     history_rows_hook: Any = None,
     manifest_extra: Mapping[str, Any] | None = None,
+    catalog_extra: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build one synthetic history and allocation authority through the real builders.
 
@@ -919,7 +920,8 @@ def _unmocked_fixture(
                 "systematic_weight": row["allocation_weight"],
             }
             for row in policy["series"]
-        ]
+        ],
+        **(catalog_extra or {}),
     }
     catalog_content = canonical_json_bytes(catalog)
     as_of = current.date(2026, 1, 2)

@@ -44,6 +44,7 @@ POLICY_VERSION: Final = "PORT-PERF-1"
 RETAINED_STRATEGY_COUNT: Final = 15
 SYSTEMATIC_POOL_ID: Final = "systematic-capital"
 RESERVE_POOL_ID: Final = "reserve-capital"
+_UNALLOCATED_SYSTEMATIC_LABEL: Final = "unallocated systematic"
 
 _IDENTIFIER = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -1616,6 +1617,12 @@ def _import_tracker(
         )
     for account_id, active in active_by_account.items():
         if not active or any(item["mapping_status"] == "MAPPED" for item in active):
+            continue
+        if any(
+            str(item["observed_label"]).casefold() == _UNALLOCATED_SYSTEMATIC_LABEL
+            for item in active
+        ):
+            # Owner ruling: cash not yet reallocated is systematic, not reserve.
             continue
         if not all(
             str(item["observed_label"]).casefold() in unmapped_labels for item in active

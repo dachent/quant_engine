@@ -375,9 +375,10 @@ def compute_governed_as_held_composite_hwm(
     for entry in generation_memberships:
         if not isinstance(entry, Mapping):
             raise HwmCoverageError("membership must be an object")
+        ended = {"effective_end"} if entry.get("effective_end") is not None else set()
         _strict_keys(
             entry,
-            {"strategy_id", "effective_start", "membership_evidence_sha256"},
+            {"strategy_id", "effective_start", "membership_evidence_sha256"} | ended,
             "membership",
         )
         strategy_id = _text(entry["strategy_id"], "membership.strategy_id")
@@ -390,8 +391,20 @@ def compute_governed_as_held_composite_hwm(
             "effective_start": effective_start.isoformat(),
             "membership_evidence_sha256": evidence,
         }
+        effective_end = None
+        if ended:
+            effective_end = _canonical_date(entry["effective_end"], "effective_end")
+            if effective_end <= effective_start:
+                raise HwmCoverageError(
+                    "membership interval must have positive duration"
+                )
+            normalized["effective_end"] = effective_end.isoformat()
         normalized_memberships.append(normalized)
-        membership_by_strategy[strategy_id] = {**normalized, "start": effective_start}
+        membership_by_strategy[strategy_id] = {
+            **normalized,
+            "start": effective_start,
+            "end": effective_end,
+        }
         membership_hashes.append(evidence)
     if not normalized_memberships:
         raise HwmCoverageError("memberships are empty")
@@ -409,7 +422,12 @@ def compute_governed_as_held_composite_hwm(
         raise HwmCoverageError("accepted interval grid is not member-anchored")
 
     def active_members(start: date) -> set[str]:
-        return {sid for sid, m in membership_by_strategy.items() if m["start"] <= start}
+        # same rule as hwm.py: a member leaves from its effective end
+        return {
+            sid
+            for sid, m in membership_by_strategy.items()
+            if m["start"] <= start and (m["end"] is None or start < m["end"])
+        }
 
     # --- Component periods (P1-2: consumed from the HASH-VERIFIED
     # generation payload, not the parallel caller sequences). ---

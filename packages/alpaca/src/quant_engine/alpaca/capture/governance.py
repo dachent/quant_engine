@@ -1,7 +1,7 @@
-"""Fail-closed, single-use authorization for Alpaca live reads.
+"""Read-only scope and request limits for Alpaca live reads.
 
-Mirrors the Matrixport live-read gate.  The reviewed evidence is supplied
-out-of-repository by the operator; this module validates it, creates an
+Reviewed evidence is optional (the owner removed the requirement); when it is
+supplied this module validates it.  Either way it creates an
 exclusive consumption receipt under a caller-supplied receipt root, and records
 every request reservation before the transport may touch the network.  The
 evidence is never copied into a run artifact.
@@ -179,18 +179,36 @@ class LiveReadGovernance:
 
 
 def authorize_live_read(
-    evidence_path: str | Path,
+    evidence_path: str | Path | None,
     *,
     config: CaptureConfig,
     receipt_root: str | Path,
     now: Callable[[], datetime] | None = None,
 ) -> LiveReadGovernance:
-    """Validate and consume one operator-provided attestation artifact.
+    """Open the request receipt of one capture; an evidence file is optional.
+
+    Without one (owner, 2026-12-20) the capture runs under its own limits: the
+    planned read-only endpoints and the request ceiling.
 
     The review reference is shape-checked but not remotely authenticated; the
     boundary assumes the trusted-workspace model documented for Matrixport.
     """
 
+    if evidence_path is None:
+        planned = frozenset(config.planned_endpoints())
+        limits = {
+            "approved_endpoints": sorted(planned),
+            "environment": config.environment,
+            "nonce": secrets.token_hex(16),
+        }
+        return _open_receipt(
+            Path(receipt_root),
+            evidence_sha256=sha256_text(canonical_json(limits)),
+            config=config,
+            approved=planned,
+            max_requests=_MAX_REQUESTS,
+            review={},
+        )
     evidence_file = Path(evidence_path)
     if not evidence_file.is_file():
         raise GovernanceError("live-read governance evidence file is required")
@@ -255,8 +273,26 @@ def authorize_live_read(
     if metering["retry_count"] != 0:
         raise GovernanceError("governance retry_count must be exactly zero")
 
-    evidence_sha256 = hashlib.sha256(evidence_bytes).hexdigest()
-    receipt_dir = _prepare_receipt_root(Path(receipt_root))
+    return _open_receipt(
+        Path(receipt_root),
+        evidence_sha256=hashlib.sha256(evidence_bytes).hexdigest(),
+        config=config,
+        approved=approved,
+        max_requests=max_requests,
+        review=review,
+    )
+
+
+def _open_receipt(
+    receipt_root: Path,
+    *,
+    evidence_sha256: str,
+    config: CaptureConfig,
+    approved: frozenset[str],
+    max_requests: int,
+    review: dict[str, str],
+) -> LiveReadGovernance:
+    receipt_dir = _prepare_receipt_root(receipt_root)
     receipt_path = receipt_dir / f"{evidence_sha256}.json"
     initial = {
         "schema_version": 1,

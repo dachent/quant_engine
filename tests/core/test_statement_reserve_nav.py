@@ -95,6 +95,36 @@ def test_the_reserve_and_total_liquid_inputs_become_available_with_the_statement
     assert empty["status"] == "NOT_READY_AT_CUTOFF"
 
 
+def test_a_reserve_value_older_than_the_ledgers_own_is_refused() -> None:
+    """Kill test: the declared windows ended 11/06, so a 12/18 reserve read the 11/06 value."""
+    import portfolio_baseline as baseline
+
+    cutoff = date(2026, 12, 31)
+    facts = srn.statement_reserve_facts(_catalog(), cutoff)
+    ended = [row for row in facts["admissions"] if row["effective_start"] < "2026-12"]
+    with pytest.raises(
+        baseline.BaselineValidationError, match="admitted only through 2026-09-30"
+    ):
+        baseline._current_reserve(
+            valuation_date=cutoff,
+            accounts=facts["accounts"],
+            assignments=[
+                {
+                    "account_id": ACCOUNT,
+                    "effective_end": None,
+                    "effective_start": "2025-01-01",
+                    "pool_id": srn.RESERVE_POOL_ID,
+                }
+            ],
+            nav=facts["nav"],
+            provider_admissions=[
+                {**row, "effective_end": min(row["effective_end"], "2026-12-30")}
+                for row in ended
+            ],
+            latest=baseline._latest_usd_navs(facts["nav"], cutoff),
+        )
+
+
 def test_an_owner_excluded_account_yields_only_its_latest_point_on_or_before_the_cutoff() -> (
     None
 ):

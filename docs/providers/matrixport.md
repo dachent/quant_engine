@@ -1,5 +1,11 @@
 # Matrixport/BIT read-side integration
 
+**No approval is needed for a live read** (owner instruction, 2026-12-20). Run `auth-test`, `extract` or
+`run` without `--governance-evidence`; give `--captured-after-cutoff-label` directly when the
+capture follows the cutoff day. The
+read-only request scope, the request limits and the durable request receipt still apply.
+An evidence file is optional; one that is given is checked as described below.
+
 `matrixport` is the provider ID. `BIT` and `BIT.com` are aliases. The package is
 a curated port of the accepted local extractor at:
 
@@ -53,7 +59,7 @@ candidates in order; a candidate may carry only `source`, `name` and `field`, so
 plan cannot hold a literal value. The same plan feeds the secret needles that the
 verifiers scan for. Run metadata records only a label (`BIT.com-API`,
 `configured-credential-plan` or `injected-credentials`), never a secret or its name.
-Live reads require separate, current authority in the governing GitHub issue.
+An optional evidence file records separate authority in the governing GitHub issue.
 Before the adapter constructs a production transport, the operator must supply
 one reviewed JSON evidence file with a current authority record and an issue
 comment (or equivalent review) reference. This is a local operator attestation:

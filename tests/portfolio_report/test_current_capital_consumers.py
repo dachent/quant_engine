@@ -911,6 +911,27 @@ def test_correlation_one_stress_row_is_labeled_with_the_policy_weights() -> None
     }
 
 
+def test_correlation_one_stress_row_is_labeled_with_the_current_weights() -> None:
+    current = {"as_of_date": "2026-12-18", "unallocated_cash_weight": "0.25"}
+    dependence = {
+        "status": "AVAILABLE",
+        "mode_summaries": {
+            "LIVE_ONLY": {
+                "correlation_one": {"loss": "0.31", "current_weights": current},
+                "central_case": {"loss": "0.2"},
+            }
+        },
+    }
+    rows = reporter._portfolio_summary(_world(), None, dependence, _controls())
+
+    stress = _summary(rows, "Correlation-one stress")
+    assert stress["weight_basis"] == "CURRENT_CUTOFF"
+    assert stress["weight_authority"] == {
+        **current,
+        "normalization": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH",
+    }
+
+
 def test_dependence_components_are_labeled_with_the_policy_weight_authority(
     tmp_path: Path, full: Any
 ) -> None:
@@ -1430,13 +1451,13 @@ def test_cr2_custody_native_missing_required_class_keeps_readiness_gate(tmp_path
 def test_cr2_custody_native_epoch_full_report_current_perimeter_gate(
     cr2_custody_native_world,
 ):
-    """The native full route requires genuinely bound fifteen mapped assignments."""
+    """The native full route requires genuinely bound seventeen mapped assignments."""
     _root, _admitted, _recipe, _template, _output, catalog, _clock = (
         cr2_custody_native_world
     )
     mapped = [a for a in catalog["assignments"] if a["mapping_status"] == "MAPPED"]
-    assert len(mapped) == 15, (
-        "native epoch crosswalk requires exactly fifteen mapped assignments"
+    assert len(mapped) == 17, (
+        "native epoch crosswalk requires exactly seventeen mapped assignments"
     )
 
     epoch = fx.cr2_custody_native_epoch(
@@ -2437,3 +2458,73 @@ def test_version_five_report_carries_period_returns_and_recomputes(
         if finding.klass in checks.BLOCKERS
     ]
     assert blocking == []
+
+
+def _with_unallocated_cash(catalog: dict[str, Any], value: str) -> dict[str, Any]:
+    block = catalog["current_capital"]
+    block["unallocated_systematic"] = {
+        "as_of_date": "2026-01-06",
+        "components": ["acct-cash"],
+        "current_value": fx.amount(value),
+        "members": [fx.member("acct-cash", value, "2026-01-06")],
+        "reason": None,
+        "status": fx.AVAILABLE,
+    }
+    total = block["systematic"]["current_value"]
+    total["value"] = str(Decimal(total["value"]) + Decimal(value))
+    # weights are shares of all systematic capital, the cash included
+    with localcontext() as context:
+        context.prec = 34
+        for row in block["strategies"]:
+            if row["scope"] == "SYSTEMATIC":
+                row["current_weight"] = str(
+                    Decimal(row["current_value"]["value"]) / Decimal(total["value"])
+                )
+    parts = ("systematic", "retained_excluded", "reserve")
+    if block["total_liquid"]["current_value"]["value"] is not None:
+        block["total_liquid"]["current_value"]["value"] = str(
+            sum(Decimal(block[name]["current_value"]["value"]) for name in parts)
+        )
+    return block
+
+
+def test_report_counts_unallocated_cash_in_systematic_capital() -> None:
+    catalog = _world()
+    block = _with_unallocated_cash(catalog, "25")
+
+    summary = {
+        row["metric"]: row
+        for row in reporter._portfolio_summary(
+            catalog, strategy_product_controls=_controls()
+        )
+    }
+
+    assert summary["Unallocated systematic cash"]["value"] == "25"
+    assert (
+        summary["Systematic capital"]["value"]
+        == block["systematic"]["current_value"]["value"]
+    )
+
+
+def test_report_rejects_systematic_capital_that_drops_unallocated_cash() -> None:
+    catalog = _world()
+    block = _with_unallocated_cash(catalog, "25")
+    block["unallocated_systematic"]["current_value"]["value"] = "26"
+
+    with pytest.raises(
+        reporter.ReportValidationError,
+        match="current systematic capital differs from its strategies",
+    ):
+        reporter._current_capital(catalog)
+
+
+def test_unallocated_cash_takes_its_share_of_the_weights() -> None:
+    catalog = _world()
+    block = _with_unallocated_cash(catalog, "100")
+    reporter._current_capital(catalog)
+    row = next(r for r in block["strategies"] if r["scope"] == "SYSTEMATIC")
+    row["current_weight"] = str(Decimal(row["current_weight"]) + Decimal("0.01"))
+    with pytest.raises(
+        reporter.ReportValidationError, match="current weights do not close to one"
+    ):
+        reporter._current_capital(catalog)

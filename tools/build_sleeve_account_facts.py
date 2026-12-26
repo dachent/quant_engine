@@ -78,6 +78,11 @@ _EVENT_KEYS: Final = {
 MIN_CATALOG_SCHEMA_VERSION: Final = 7
 
 
+# Weekdays the US market is closed and IBKR issues no statement. Listed one by
+# one; the opening and closing NAV chain still has to match across the day.
+NO_STATEMENT_WEEKDAYS = frozenset({date(2026, 11, 26)})
+
+
 def _catalog_schema_admitted(version: object) -> bool:
     return (
         isinstance(version, int)
@@ -385,6 +390,9 @@ def _account_days(
         if previous_day is not None and current not in (
             previous_day + timedelta(days=1),
             _next_weekday(previous_day),
+            _next_weekday(_next_weekday(previous_day))
+            if _next_weekday(previous_day) in NO_STATEMENT_WEEKDAYS
+            else None,
         ):
             raise SleeveFactsError(
                 f"ChangeInNAV skips from {previous_day.isoformat()} to {day}"

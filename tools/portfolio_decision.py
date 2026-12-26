@@ -466,7 +466,10 @@ def _build(
     losses = {key: stress_fraction(policy, key, live_worst[key]) for key in names}
     contribution = {key: weights[key] * losses[key] for key in names}
     total_stress = sum(contribution.values(), _ZERO)
-    targets = target_weights(losses, clusters, names, policy)
+    # An ended strategy is reported at zero and is given no target.
+    active = {key: loss for key, loss in losses.items() if weights[key]}
+    targets = dict.fromkeys(losses, _ZERO)
+    targets.update(target_weights(active, clusters, names, policy))
 
     band_policy = policy["rebalance_band"]
     drawdown = abs(_dec(candidate.get("current_drawdown"), "hwm current drawdown"))
@@ -552,14 +555,16 @@ def _build(
             },
             "action": None,
         }
-        sell_fraction = _opt(status_band.get("sell_fraction")) if status_band else None
+        sell_fraction = (
+            _opt(status_band.get("sell_fraction")) if status_band and weight else None
+        )
         no_additions = (
             bool(status_band) and status_band is not policy["status_rule"]["bands"][0]
         )
         action: dict[str, Any] | None = None
         if zone == "LIMIT_BREACH":
             breach = policy["limit"]["breach_action"]
-            if breach["kind"] == "REDUCE_EACH_STRATEGY":
+            if breach["kind"] == "REDUCE_EACH_STRATEGY" and weight:
                 sell = value * _dec(breach["reduce_each_strategy_by"], "reduce")
                 action = {
                     "kind": "SELL_TO_CASH",
@@ -779,7 +784,12 @@ def plausibility(
     failures: list[str] = []
     rows = block["strategies"]
     tolerance = Decimal("0.00001")
-    if abs(sum((Decimal(r["weight"]) for r in rows), _ZERO) - _ONE) > Decimal("0.0001"):
+    # Unallocated systematic cash is part of the total but is no strategy's.
+    capital = data.get("capital") or {}
+    cash = _opt(capital.get("unallocated_systematic")) or _ZERO
+    cash_share = cash / Decimal(str(capital["systematic"])) if cash else _ZERO
+    weight_sum = sum((Decimal(r["weight"]) for r in rows), cash_share)
+    if abs(weight_sum - _ONE) > Decimal("0.0001"):
         failures.append("current weights do not sum to 1")
     if abs(sum((Decimal(r["target"]) for r in rows), _ZERO) - _ONE) > tolerance * len(
         rows

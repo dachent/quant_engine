@@ -1095,3 +1095,48 @@ def test_the_acceptance_check_passes_the_producers_schema_four_bundle(
     )
 
     assert list(checks.check_freshness(ctx)) == []  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("observed_end", "state", "blocks"),
+    [("2026-12-04", "FINITE_COMPLETE", False), ("2026-11-20", "STALE", True)],
+)
+def test_an_ended_strategy_is_judged_against_its_own_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    observed_end: str,
+    state: str,
+    blocks: bool,
+) -> None:
+    """Complete through its end it owes nothing more; short of it, it is stale."""
+
+    import portfolio_ended_series
+
+    monkeypatch.setattr(
+        portfolio_ended_series,
+        "_ended_windows",
+        lambda: {"ended": ("2026-12-04", "2026-12-06")},
+    )
+    root = tmp_path / "provider-ledger"
+    generation_id = _provider_ledger(
+        root,
+        ledger_as_of="2026-12-18",
+        extra_strategy_evidence=[
+            {
+                "account": {"observed_end": observed_end, "provider_id": "schwab"},
+                "provider_id": "schwab",
+                "strategy_id": strategy_id,
+            }
+            for strategy_id in ("ended", "active")
+        ],
+    )
+
+    rows = {
+        row["subject_id"]: row
+        for row in freshness.build_health(root, generation_id)["assessments"]
+        if row["fact_type"] == "strategy-returns"
+    }
+
+    assert rows["ended"]["state"] == state
+    assert rows["ended"]["blocks_current_consumers"] is blocks
+    assert rows["active"]["state"] == "STALE"

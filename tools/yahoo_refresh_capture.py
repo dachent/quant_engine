@@ -406,7 +406,7 @@ def run_kind(
     cutoff: date,
     label: str,
     rerun_index: int | None,
-    review: str,
+    review: str | None,
     out_root: Path,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -416,28 +416,33 @@ def run_kind(
     config_path = work / "config.json"
     config_path.write_bytes(config_bytes(build_config(kind, cutoff, label)))
     started = (now or datetime.now(timezone.utc)).replace(microsecond=0)
-    evidence = work / "governance-evidence.json"
-    _driver(
-        [
-            "make-evidence",
-            "--config",
-            str(config_path),
-            "--cutoff",
-            cutoff.isoformat(),
-            "--run-id",
-            rid,
-            "--review",
-            review,
-            "--valid-from-utc",
-            (started - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "--valid-until-utc",
-            (started + timedelta(hours=EVIDENCE_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "--max-requests",
-            str(MAX_REQUESTS),
-            "--out",
-            str(evidence),
-        ]
-    )
+    governance: list[str] = []
+    if review is not None:
+        evidence = work / "governance-evidence.json"
+        _driver(
+            [
+                "make-evidence",
+                "--config",
+                str(config_path),
+                "--cutoff",
+                cutoff.isoformat(),
+                "--run-id",
+                rid,
+                "--review",
+                review,
+                "--valid-from-utc",
+                (started - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "--valid-until-utc",
+                (started + timedelta(hours=EVIDENCE_HOURS)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+                "--max-requests",
+                str(MAX_REQUESTS),
+                "--out",
+                str(evidence),
+            ]
+        )
+        governance = ["--governance", str(evidence)]
     stage = work / "stage"
     stage.mkdir()
     _driver(
@@ -449,8 +454,7 @@ def run_kind(
             str(stage),
             "--run-id",
             rid,
-            "--governance",
-            str(evidence),
+            *governance,
             "--cutoff",
             cutoff.isoformat(),
         ]
@@ -493,7 +497,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if name == "prepare":
             p.add_argument("--out", required=True, type=Path)
         else:
-            p.add_argument("--review", required=True, help="the governance comment URL")
+            p.add_argument("--review", help="optional governance comment URL")
             p.add_argument("--out-root", required=True, type=Path)
     args = parser.parse_args(argv)
     try:

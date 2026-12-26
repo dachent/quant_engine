@@ -96,6 +96,21 @@ retained-cache root warm so unchanged generations are reused:
 4. Dependence, attribution, calendar authority: re-derive against the new
    ledger/baseline identities (the runner refuses stale pins).
 
+5. Reference data. These inputs do not come from a provider ledger, so nothing upstream
+   notices when they are left at the previous period. Rebuild each one every cycle:
+   - public factors, sector and style bundles, through the last month the source has published
+     (`tools/portfolio_public_decomposition_sources.py`, `tools/portfolio_public_style_sources.py`);
+   - the benchmark and provider-model return file: `tools/attribution_reference_inputs.py`
+     extracts the provider series, `tools/portfolio_attribution_returns.py` assembles them; then
+     repin `return_source` and every `version_ref` in the attribution template;
+   - cash drag: `tools/portfolio_cash_drag_spec.py` writes the reasons into that template, each
+     with the dates it covers;
+   - `acceptance/expected-baseline.json` in the release-inputs root (derive_a, derive_b).
+
+Always build through `tools/release_driver.py`. Its stage graph runs the g0, g1 and g2 gates;
+running `attended` by hand skips them. That is how the first 2026-12-18 build carried September
+factors and July comparisons: `g1:public-factor-month` and `g1:comparison-dates` now refuse both.
+
 Pin every retained generation into the input spec (the `chain2/in/spec.json`
 pattern: `provider_ledger_generation_root`, `expected_staged_baseline`,
 `retained_verified_generations`, `plans`, `calendar_authority`).

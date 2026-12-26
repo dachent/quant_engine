@@ -168,8 +168,8 @@ def _verified_schema9_epoch_bundle(
     tmp_path: Path,
     *,
     manifest_schema_version: int = 9,
-    manifest_cutoff: str = "2026-08-13",
-    calculation_cutoff: str = "2026-08-13",
+    manifest_cutoff: str = "2026-12-18",
+    calculation_cutoff: str = "2026-12-18",
     verification_mutation: str | None = None,
     manifest_mutation: str | None = None,
     authority_graph_mutation: str | None = None,
@@ -191,10 +191,10 @@ def _verified_schema9_epoch_bundle(
     calculation row of a BLOCKED epoch is stripped to its one closing NAV, no
     flows and no anchors (``FUNDED_EPOCH_FACT_PROJECTION_V2``).
     ``r3_account_id`` (with ``all_numeric_candidates``) turns that account's
-    open tt-portfolio epoch into the R3 zero-capital shape: FUNDED and OK with
+    open qsi epoch into the R3 zero-capital shape: FUNDED and OK with
     its performance UNAVAILABLE for ZERO_CAPITAL_RETURN_UNDEFINED, an empty
     observation trace, and NAV and flow facts in its calculation row (NAV 50 on
-    2026-08-11, 42 on 2026-08-13 after a 10 end-of-day withdrawal).
+    2026-12-16, 42 on 2026-12-18 after a 10 end-of-day withdrawal).
     ``derived_sleeves`` replaces the p123-ai-factor epoch (a residual parent) by
     two derived sleeve epochs, as the manifest carries them after #567: a current
     one of the same strategy and a retained history-only one of another.
@@ -301,8 +301,8 @@ def _verified_schema9_epoch_bundle(
         else:
             manifest_row.update(
                 {
-                    "start": "2026-08-11",
-                    "end": "2026-08-13",
+                    "start": "2026-12-16",
+                    "end": "2026-12-18",
                     "opening_capital": "100",
                     "deposits": "0",
                     "internal_in": "0",
@@ -323,8 +323,8 @@ def _verified_schema9_epoch_bundle(
                     "observation_trace": {
                         "links": [
                             {
-                                "start_date": "2026-08-11",
-                                "end_date": "2026-08-13",
+                                "start_date": "2026-12-16",
+                                "end_date": "2026-12-18",
                                 "base_nav": "100",
                                 "beginning_flow": "0",
                                 "ending_nav": "101",
@@ -339,10 +339,10 @@ def _verified_schema9_epoch_bundle(
                     },
                     "capital_flow_trace": [],
                     "nav_observations": 3,
-                    "opening_capital_date": "2026-08-11",
+                    "opening_capital_date": "2026-12-16",
                     "performance_status": "AVAILABLE",
                     "performance_reason": None,
-                    "performance_opening_date": "2026-08-11",
+                    "performance_opening_date": "2026-12-16",
                     "performance_opening_value": "100",
                     "performance_opening_basis": (
                         "FIRST_POSITIVE_OBSERVATION_ON_OR_AFTER_START"
@@ -354,7 +354,7 @@ def _verified_schema9_epoch_bundle(
             )
             if (row["account_id"], row["strategy_id"], row["effective_end"]) == (
                 r3_account_id,
-                "tt-portfolio",
+                "qsi",
                 None,
             ):
                 manifest_row.update(
@@ -404,7 +404,7 @@ def _verified_schema9_epoch_bundle(
     ) -> dict[str, object]:
         return {
             "artifact_id": artifact_id,
-            "as_of_date": "2026-08-13",
+            "as_of_date": "2026-12-18",
             "schema": {"name": schema_name, "version": schema_version},
             "sha256": marker * 64,
             "size_bytes": int(marker, 16) + 1,
@@ -419,7 +419,7 @@ def _verified_schema9_epoch_bundle(
             "identity/provider-ledger-generation.json", "generation-manifest", "1", "3"
         ),
     }
-    assignment_identity = {"sha256": "4" * 64, "count": 15}
+    assignment_identity = {"sha256": "4" * 64, "count": 17}
     census_bytes = canonical_json_bytes(_membership_census(*census_assignments))
     manifest_payload: dict[str, object] = {
         "schema_version": manifest_schema_version,
@@ -451,7 +451,7 @@ def _verified_schema9_epoch_bundle(
                 "classification_policy": {
                     "policy_id": "FLOW_CLASSIFICATION_V1",
                     "policy_version": "1",
-                    "policy_as_of_date": "2026-08-13",
+                    "policy_as_of_date": "2026-12-18",
                     "policy_sha256": "8" * 64,
                 },
             },
@@ -561,7 +561,7 @@ def _verified_schema9_epoch_bundle(
             row
             for row in included
             if (row["account_id"], row["strategy_id"], row["effective_end"])
-            == (r3_account_id, "tt-portfolio", None)
+            == (r3_account_id, "qsi", None)
         ),
         None,
     )
@@ -580,7 +580,7 @@ def _verified_schema9_epoch_bundle(
                 "record_id": f"r3-nav-{day}",
                 "value_basis": "ACCOUNT_VALUE",
             }
-            for day, value in (("2026-08-11", "50"), ("2026-08-13", "42"))
+            for day, value in (("2026-12-16", "50"), ("2026-12-18", "42"))
         ]
     )
     r3_flows = (
@@ -593,10 +593,10 @@ def _verified_schema9_epoch_bundle(
                 "blocker_code": None,
                 "classification_status": "CLASSIFIED",
                 "disposition": "EXTERNAL",
-                "event_date": "2026-08-13",
+                "event_date": "2026-12-18",
                 "event_id": "classified-flow:r3-withdrawal",
                 "flow_type": "WITHDRAWAL",
-                "nav_recognition_date": "2026-08-13",
+                "nav_recognition_date": "2026-12-18",
                 "source_record_id": "r3-withdrawal",
             }
         ]
@@ -617,19 +617,19 @@ def _verified_schema9_epoch_bundle(
                 [
                     {
                         "account_id": row["account_id"],
-                        "as_of_date": "2026-08-11",
+                        "as_of_date": "2026-12-16",
                         "record_id": "volatis-nav-opening",
                         "value": "100",
                     },
                     {
                         "account_id": row["account_id"],
-                        "as_of_date": "2026-08-12",
+                        "as_of_date": "2026-12-17",
                         "record_id": "volatis-nav-middle",
                         "value": "100.5",
                     },
                     {
                         "account_id": row["account_id"],
-                        "as_of_date": "2026-08-13",
+                        "as_of_date": "2026-12-18",
                         "record_id": "volatis-nav-closing",
                         "value": "101",
                     },
@@ -705,11 +705,11 @@ def _verified_schema9_epoch_bundle(
             for row in calculation_rows
             if row["epoch"]["strategy_id"] == "volatis-strategy"
         )
-        funded_row["nav_observations"][-1]["as_of_date"] = "2026-08-14"
+        funded_row["nav_observations"][-1]["as_of_date"] = "2026-12-19"
     calculation_payload = {
         "schema_version": 4,
         "artifact_id": "authority/calculation-inputs.json",
-        "as_of_date": "2026-08-16",
+        "as_of_date": "2026-12-18",
         "accounting_currency": "USD",
         "calculation_ledger": {
             "calculation_cutoff_date": calculation_cutoff,
@@ -726,10 +726,10 @@ def _verified_schema9_epoch_bundle(
         chain["numeric_candidate"] is True for chain in blocker_chains
     )
     blocked_candidate_count = len(blocker_chains) - numeric_candidate_count
-    mapped_count = 15 - (1 if derived_sleeves else 0) + derived_count
+    mapped_count = 17 - (1 if derived_sleeves else 0) + derived_count
     counts = {
-        "selected_baseline_account_count": 15,
-        "account_count": 15,
+        "selected_baseline_account_count": 17,
+        "account_count": 17,
         "assignment_count": mapped_count,
         "mapped_assignment_count": mapped_count,
         "historical_assignment_count": 0,
@@ -855,7 +855,7 @@ def _verified_schema9_epoch_bundle(
     )
     raw_evidence_artifact = {
         "artifact_id": "raw/synthetic-provider-evidence.json",
-        "as_of_date": "2026-08-13",
+        "as_of_date": "2026-12-18",
         "schema": {"name": "synthetic-provider-evidence", "version": "1"},
         "sha256": "1" * 64,
         "size_bytes": 1,
@@ -896,9 +896,9 @@ def _verified_schema9_epoch_bundle(
             "source_account_identity_sha256"
         ],
         "requested_start": funded_assignment["effective_start"],
-        "requested_end": "2026-08-13",
+        "requested_end": "2026-12-18",
         "covered_start": funded_assignment["effective_start"],
-        "covered_end": "2026-08-13",
+        "covered_end": "2026-12-18",
         "required_categories": ["CASH"],
         "completed_categories": ["CASH"],
         "unavailable_categories": [],
@@ -918,8 +918,8 @@ def _verified_schema9_epoch_bundle(
         observed_facts_payload: dict[str, dict[str, object]] = {
             "nav": {
                 "row_count": 0 if static_closed_epoch else 3,
-                "first_date": None if static_closed_epoch else "2026-08-11",
-                "last_date": None if static_closed_epoch else "2026-08-13",
+                "first_date": None if static_closed_epoch else "2026-12-16",
+                "last_date": None if static_closed_epoch else "2026-12-18",
             },
             "flows": {"row_count": 0, "first_date": None, "last_date": None},
             "capital_anchors": {"row_count": 0, "first_date": None, "last_date": None},
@@ -964,7 +964,7 @@ def _verified_schema9_epoch_bundle(
             "provider_ledger_generation_id": "1" * 64,
             "provider_ledger_artifact": {
                 "artifact_id": "normalized/provider-ledger.json",
-                "as_of_date": "2026-08-13",
+                "as_of_date": "2026-12-18",
                 "schema": {"name": "provider-ledger-catalog", "version": "1"},
                 "sha256": "2" * 64,
                 "size_bytes": 2,
@@ -994,12 +994,12 @@ def _verified_schema9_epoch_bundle(
                 "generation_id": "1" * 64,
                 "catalog_sha256": "0" * 64,
                 "manifest_sha256": "0" * 64,
-                "generation_as_of_date": "2026-08-13",
+                "generation_as_of_date": "2026-12-18",
             },
             "staged_inputs": static_staged_inputs,
             "observed_facts": observed_facts_payload,
             "missing_intervals": [],
-            "coverage_as_of_date": "2026-08-16",
+            "coverage_as_of_date": "2026-12-18",
             "completeness": "RETAINED_STATIC_SNAPSHOT_ONLY",
         }
         receipt_contract = {
@@ -1021,7 +1021,7 @@ def _verified_schema9_epoch_bundle(
     receipt_authority_payload = {
         "schema_version": 1,
         "artifact_id": "authority/account-interval-retrieval-receipt-authority.json",
-        "as_of_date": "2026-08-13",
+        "as_of_date": "2026-12-18",
         "receipts": [
             {
                 "artifact_id": receipt_id,
@@ -1042,19 +1042,19 @@ def _verified_schema9_epoch_bundle(
     selected_source_identities = {
         "schema_version": 1,
         "artifact_id": "selected-input-identities",
-        "as_of_date": "2026-08-16",
+        "as_of_date": "2026-12-18",
         "provider_ledger": {
             "generation_id": "1" * 64,
             "artifact": {
                 "artifact_id": "normalized/provider-ledger.json",
-                "as_of_date": "2026-08-13",
+                "as_of_date": "2026-12-18",
                 "schema": {"name": "provider-ledger-catalog", "version": "1"},
                 "sha256": "2" * 64,
                 "size_bytes": 2,
             },
             "generation_manifest": {
                 "artifact_id": "identity/provider-ledger-generation.json",
-                "as_of_date": "2026-08-13",
+                "as_of_date": "2026-12-18",
                 "schema": {"name": "generation-manifest", "version": "1"},
                 "sha256": "3" * 64,
                 "size_bytes": 3,
@@ -1064,14 +1064,14 @@ def _verified_schema9_epoch_bundle(
             "generation_id": "4" * 64,
             "artifact": {
                 "artifact_id": "normalized/portfolio-baseline.json",
-                "as_of_date": "2026-08-13",
+                "as_of_date": "2026-12-18",
                 "schema": {"name": "portfolio-baseline-catalog", "version": "1"},
                 "sha256": "5" * 64,
                 "size_bytes": 5,
             },
             "generation_manifest": {
                 "artifact_id": "identity/portfolio-baseline-generation.json",
-                "as_of_date": "2026-08-13",
+                "as_of_date": "2026-12-18",
                 "schema": {"name": "generation-manifest", "version": "1"},
                 "sha256": "6" * 64,
                 "size_bytes": 6,
@@ -1151,7 +1151,7 @@ def _verified_schema9_epoch_bundle(
         {
             "schema_version": 1,
             "artifact_id": "authority/code-identities.json",
-            "as_of_date": "2026-08-16",
+            "as_of_date": "2026-12-18",
             "code_sources": selected_source_identities["code_sources"],
         }
     )
@@ -1159,7 +1159,7 @@ def _verified_schema9_epoch_bundle(
         {
             "policy_id": "MAPPED_EPOCH_ADMISSION_V2",
             "policy_version": "2",
-            "as_of_date": "2026-08-13",
+            "as_of_date": "2026-12-18",
             "admissions": admission_rows,
         }
     )
@@ -1340,11 +1340,11 @@ def _verified_schema9_epoch_bundle(
     verification = {
         "schema_version": 3,
         "artifact_id": "verification/independent-verification.json",
-        "as_of_date": "2026-08-16",
+        "as_of_date": "2026-12-18",
         "status": "VERIFIED",
         "verifier": {
             "artifact_id": "tools/verify_account_manifest_generation.py",
-            "as_of_date": "2026-08-16",
+            "as_of_date": "2026-12-18",
             "schema": {
                 "name": "independent-account-manifest-verifier",
                 "version": "1",
@@ -2041,18 +2041,18 @@ def test_verified_epoch_details_feed_the_summed_value_reconcile_with_the_r3_memb
     """Seam (fail-before): the verified generation's own output feeds the gate.
 
     Producer: ``_verified_epoch_authority_details`` over a verified schema-9
-    generation in which one tt-portfolio epoch is the R3 zero-capital member
+    generation in which one qsi epoch is the R3 zero-capital member
     (FUNDED, OK, UNAVAILABLE for ZERO_CAPITAL_RETURN_UNDEFINED, empty trace).
     Consumer: ``_reconcile_multi_account_strategy_composite``.  The details
     carry the private R3 inputs -- the performance status, reason, opening date
     and the member's calculation-input facts, for that member only -- and the
     reconcile accepts a canonical path equal to the independently computed
-    summed-value composite (five traced members 100 -> 101 and the R3 member 50
-    -> 42 after a 10 end-of-day withdrawal: 557 / 550 - 1) and refuses one that
+    summed-value composite (three traced members 100 -> 101 and the R3 member 50
+    -> 42 after a 10 end-of-day withdrawal: 355 / 350 - 1) and refuses one that
     is off by 1e-9.  The merge base's details carry none of it.
     """
 
-    r3 = "account-702c489650e59956"
+    r3 = "account-38b653b91ff43a10"
     epoch_root, source_bytes, manifest_bytes, crosswalk_bytes, _verification = (
         _verified_schema9_epoch_bundle(
             tmp_path, all_numeric_candidates=True, r3_account_id=r3
@@ -2069,16 +2069,15 @@ def test_verified_epoch_details_feed_the_summed_value_reconcile_with_the_r3_memb
     (r3_row,) = [
         row
         for row in calculation_rows
-        if row["epoch"]["account_id"] == r3
-        and row["epoch"]["strategy_id"] == "tt-portfolio"
+        if row["epoch"]["account_id"] == r3 and row["epoch"]["strategy_id"] == "qsi"
     ]
 
-    zero_run = details[(r3, "tt-portfolio", "2025-11-25", None)]
+    zero_run = details[(r3, "qsi", "2026-01-05", None)]
     assert zero_run["epoch_admission_status"] == "FUNDED"
     assert zero_run["own_path_links"] == []
     assert zero_run["performance_status"] == "UNAVAILABLE"
     assert zero_run["performance_reason"] == "ZERO_CAPITAL_RETURN_UNDEFINED"
-    assert zero_run["performance_opening_date"] == "2026-08-11"
+    assert zero_run["performance_opening_date"] == "2026-12-16"
     assert zero_run["by_value_source"] == {
         "nav_observations": r3_row["nav_observations"],
         "classified_flows": r3_row["classified_flows"],
@@ -2088,30 +2087,28 @@ def test_verified_epoch_details_feed_the_summed_value_reconcile_with_the_r3_memb
     assert zero_run["performance_payload"]["twr"] is None
     assert zero_run["performance_payload"]["twr_status"] == "UNAVAILABLE"
     traced = [
-        detail
-        for key, detail in details.items()
-        if key[1] == "tt-portfolio" and key[0] != r3
+        detail for key, detail in details.items() if key[1] == "qsi" and key[0] != r3
     ]
-    assert len(traced) == 5
+    assert len(traced) == 3
     for detail in traced:
         assert detail["performance_status"] == "AVAILABLE"
         assert detail["performance_reason"] is None
         assert detail["by_value_source"] is None
         assert len(detail["own_path_links"]) == 1
 
-    expected = Decimal("557") / Decimal("550") - Decimal(1)
+    expected = Decimal("355") / Decimal("350") - Decimal(1)
     reporter._reconcile_multi_account_strategy_composite(
-        "tt-portfolio", details, {"tt-portfolio": {"cumulative_return": str(expected)}}
+        "qsi", details, {"qsi": {"cumulative_return": str(expected)}}
     )
     with pytest.raises(
         reporter.ReportValidationError,
         match="multi-account member own paths do not reconcile "
-        "to the strategy composite for tt-portfolio",
+        "to the strategy composite for qsi",
     ):
         reporter._reconcile_multi_account_strategy_composite(
-            "tt-portfolio",
+            "qsi",
             details,
-            {"tt-portfolio": {"cumulative_return": str(expected + Decimal("1e-9"))}},
+            {"qsi": {"cumulative_return": str(expected + Decimal("1e-9"))}},
         )
 
 
@@ -2319,9 +2316,9 @@ def test_epoch_calculation_input_rejects_post_cutoff_nested_as_of_date(
 @pytest.mark.parametrize(
     ("manifest_cutoff", "calculation_cutoff"),
     (
-        ("2026-08-12", "2026-08-13"),
-        ("2026-08-13", "2026-08-12"),
-        ("2026-08-12", "2026-08-12"),
+        ("2026-12-17", "2026-12-18"),
+        ("2026-12-18", "2026-12-17"),
+        ("2026-12-17", "2026-12-17"),
     ),
 )
 def test_epoch_generation_rejects_any_cutoff_authority_mismatch(
@@ -2395,7 +2392,7 @@ def test_a_derived_sleeve_generation_validates_and_names_each_parent(
         root, parts["source"], parts["manifest"], parts["crosswalk"]
     )
 
-    assert len(details) == 14
+    assert len(details) == 16
     parent = next(
         row["account_id"]
         for row in json.loads(parts["crosswalk"])["rows"]
@@ -2433,7 +2430,7 @@ def test_a_derived_sleeve_manifest_binds_to_the_crosswalk_through_coverage(
         crosswalk=crosswalk,
         coverage_rows=coverage,
     )
-    assert len(actual) == 14
+    assert len(actual) == 16
 
     # without the coverage authority the manifest differs from the crosswalk
     with pytest.raises(reporter.ReportValidationError, match="strategy is excluded"):

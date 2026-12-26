@@ -24,7 +24,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from test_validate_generation import CUTOFF, Spec, _policy_fixture, build
+from test_validate_generation import CUTOFF, Spec, build
 
 from acceptance.validate import checks
 from acceptance.validate.generation import load_generation
@@ -58,7 +58,7 @@ def _context(gen_dir: Path, expected: list[dict[str, Any]] | None = None) -> Any
         cutoff_source="test",
         expected=expected,
     )
-    context.repo_root = _policy_fixture(gen_dir.parent / "test-authority")
+    context.repo_root = gen_dir.parent / "test-authority"
     return context
 
 

@@ -394,7 +394,7 @@ def build_capital_vertical(
             ).hexdigest(),
             "policy_sha256": capital.invested_capital_policy_digest(contract),
             "required_epochs": epochs,
-            "evaluation_date": "2026-09-05",
+            "evaluation_date": "2026-12-19",
             "complete_through": ledger["as_of_date"],
             "opening_basis": [*opening, *fund_scoped_openings],
             "events": events,
@@ -1392,7 +1392,7 @@ def _align_live_source_dates(fixture: dict[str, Any], contract: dict[str, Any]) 
         math.ceil(minimum_holdout / holdout_fraction),
         math.ceil(minimum_training / (1 - holdout_fraction)),
     )
-    candidates = _dense_weekdays(date(2026, 1, 1), date(2026, 9, 4))
+    candidates = _dense_weekdays(date(2026, 1, 1), date(2026, 12, 18))
     common_days = candidates[-observation_count:]
     common_dates = tuple(item.isoformat() for item in common_days)
     catalog_path = fixture["provider_ledger_catalog_path"]
@@ -1758,7 +1758,7 @@ def _install_hybrid_source(
     """Add exact-version BACKTEST rows before the existing governed live rows."""
 
     history = plan_tests.history_tests
-    fixture["as_of_date"] = "2026-09-04"
+    fixture["as_of_date"] = "2026-12-18"
     returns_path = fixture["portfolio123_returns_path"]
     p123_rows = history.pq.read_table(returns_path).to_pylist()
     prehistory_start = date(2024, 1, 2)
@@ -2123,7 +2123,7 @@ def build_decomposition_vertical(
         ]
     }
     _write_json(inputs["catalog_path"], catalog)
-    days = _dense_weekdays(date(2024, 1, 2), date(2026, 9, 4))
+    days = _dense_weekdays(date(2024, 1, 2), date(2026, 12, 18))
     _write_market(inputs["market_paths"]["us_factors"], ("rf", "mkt_rf"), days)
     _write_market(inputs["market_paths"]["europe_factors"], ("rf", "mkt_rf"), days)
     _write_market(
@@ -2164,7 +2164,7 @@ def build_decomposition_vertical(
         # artifact on the provider-ledger manifest.  The real provider-ledger
         # tool emits that reference; the staged synthetic snapshot omits it.
         # Give the planner a manifest carrying the true matrixport generation
-        # reference so the declared 2026-04-25 outage disclosure binds the
+        # reference so the declared 2026-08-08 outage disclosure binds the
         # actual generation it names.
         matrixport_manifest_path = prepared_history_fixture["matrixport_manifest_path"]
         planner_manifest = json.loads(

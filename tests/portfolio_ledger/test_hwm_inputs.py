@@ -147,6 +147,8 @@ def test_policy_extractor_reads_the_admitted_contract() -> None:
     assert exclusions == {
         "composer-holy-grail": date(2026, 8, 1),
         "echotrade-growth-pivots": date(2025, 11, 25),
+        "grizzlybears-vtma": date(2026, 12, 5),
+        "tt-portfolio": date(2026, 12, 7),
         "p123-conn-1911998-andreas-sc-ai-mq-live": date(2026, 6, 24),
         "p123-conn-1951348-higher-beta-earnings": date(2026, 7, 23),
         "p123-conn-1956961-ai-largecap-ls": date(2026, 7, 28),

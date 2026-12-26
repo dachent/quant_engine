@@ -462,3 +462,34 @@ def test_cr2_custody_panel_expectations_preserve_validated_cash_component():
     ]["value"] = "5"
     with pytest.raises(panel.ControlPanelValidationError, match="custody|members"):
         panel._report_panel_expectations(report)
+
+
+@pytest.mark.parametrize("name", ["control-panel-data", "report-data"])
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [("0", True), ("1.00", False)],
+)
+def test_only_a_zero_value_strategy_may_have_no_accounts(
+    name: str, value: str, valid: bool
+) -> None:
+    """An ended strategy is still reported, at zero, with no account behind it."""
+
+    schema = json.loads(
+        (REPOSITORY_ROOT / "schemas" / "portfolio" / f"{name}.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    row = {
+        "as_of_date": "2026-12-18",
+        "current_value": {"currency": "USD", "status": "AVAILABLE", "value": value},
+        "current_weight": "0",
+        "members": [],
+        "reason": None,
+        "scope": "SYSTEMATIC",
+        "status": "AVAILABLE",
+        "strategy_id": "tt-portfolio",
+    }
+    validator = Draft202012Validator(
+        {"$ref": "#/$defs/custody_handoff_current_strategy", "$defs": schema["$defs"]}
+    )
+    assert validator.is_valid(row) is valid

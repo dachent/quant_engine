@@ -143,6 +143,28 @@ def test_the_totals_blocks_of_a_perimeter_on_another_basis_are_described() -> No
     assert "perimeter_remainder" in report["capital_reconciliation"]["memo"]
 
 
+def test_the_return_block_with_unallocated_cash_is_described() -> None:
+    amount = {"currency": "USD", "status": "AVAILABLE", "value": "300"}
+    case = totals_fixture._case()
+    block = totals_fixture.totals.build_portfolio_totals(
+        manifest_rows=totals_fixture._manifest_rows(case),
+        rows=case["rows"],
+        invested_capital=case["capital"],
+        governed_hwm_proof=totals_fixture._proof(),
+        hwm_summary={"governed_perimeter_value_usd": "1900"},
+        calculation_cutoff_date=totals_fixture.CUTOFF,
+        custody_current_capital={
+            "unallocated_systematic": {
+                "current_value": amount,
+                "members": [{"account_id": "Z", "value": amount}],
+            }
+        },
+    )["portfolio_mwr_annualised"]
+    assert block["unallocated_systematic_usd"] == "300"
+    for name in ("report-data.schema.json", "control-panel-data.schema.json"):
+        assert _errors(_def(_schema(name), "portfolio_mwr_annualised"), block) == []
+
+
 # ---------------------------------------------------------------- performance tab
 
 

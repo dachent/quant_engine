@@ -1628,7 +1628,12 @@ def _hwm_complete_through(
     catalog = _verified_ledger_catalog(ledger_generation_root)
     try:
         bounds = derive_value_basis_bounds(catalog, contract, cutoff_date)
-        common = bounds.common_complete_date(members)
+        # an ended membership needs no value after its end, so it sets no bound
+        common = bounds.common_complete_date(
+            row["strategy_id"]
+            for row in hwm_generation["memberships"]
+            if row.get("effective_end") is None
+        )
     except ValueBasisBoundError as exc:
         raise AttendedPreparationError(
             f"governed HWM value-basis bound differs: {exc}"

@@ -437,6 +437,23 @@ def test_a_reference_date_without_a_sleeve_observation_is_refused() -> None:
         )
 
 
+def test_a_no_statement_day_is_compounded_into_the_next_account_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    holiday = date(2026, 1, 1)
+    monkeypatch.setattr(attribution, "NO_STATEMENT_WEEKDAYS", frozenset({holiday}))
+    rows = tuple(r for r in _sleeve_rows() if r["date"] != "2026-01-01")
+    lane = attribution._sleeve_comparison(  # noqa: SLF001
+        _comparison_spec("benchmark"), _sleeve_series(rows), _reference(), {}, {}
+    )
+    whole = _reference()["benchmark"]
+    inside = [whole[d] for d in sorted(whole) if d >= min(_sleeve_series(rows).series)]
+    assert Decimal(lane["metrics"]["reference_cumulative_return"]) == pytest.approx(
+        attribution._cumulative(inside)  # noqa: SLF001
+    )
+    assert lane["closure"]["common_observations"] == len(rows)
+
+
 def test_closure_refuses_statistics_that_are_not_on_the_recomputed_pairing() -> None:
     sleeve = _sleeve_series(_sleeve_rows())
     reference = _reference()["benchmark"]

@@ -136,7 +136,7 @@ def capture_plan(
             "user_agent": user_agent,
             "governance": {
                 "evidence_sha256": governance.evidence_sha256,
-                "review_reference": governance.review["reference"],
+                "review_reference": governance.review.get("reference"),
             },
             "created_utc": stamp,
         }

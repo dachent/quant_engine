@@ -1,5 +1,10 @@
 # Schwab capture driver
 
+**No approval is needed for a live read** (owner instruction, 2026-12-20). Run `capture` without `--evidence`;
+the holdings body is taken from the signed-in positions page. The
+read-only request scope, the request limits and the durable request receipt still apply.
+An evidence file is optional; one that is given is checked as described below.
+
 `tools/schwab_capture_driver.py` captures the three Schwab families a release
 cutoff needs under one governance gate: holdings at the cutoff close, historical
 balances, and all-time transactions. Transaction paging, the redaction rule and
@@ -16,7 +21,7 @@ fake transport and invented values.
 
 ## What it refuses
 
-- A live read with no evidence file, or with evidence that is expired, not yet
+- An evidence file, when one is given, that is expired, not yet
   current, already consumed, for another cutoff, for another catalog or terms
   hash, or whose scope does not name every catalog read exactly.
 - Any request not named in the evidence scope, any request past the approved

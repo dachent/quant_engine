@@ -51,7 +51,9 @@ def _context(
     ledger: dict[str, Any] | None = None,
     expected: list[dict[str, Any]] | None = None,
 ) -> checks.Context:
-    document = SimpleNamespace(report=report or {}, panel=panel or {})
+    document = SimpleNamespace(
+        report=report or {}, panel=panel or {}, external=SimpleNamespace(crosswalk=None)
+    )
     return checks.Context(
         gen=document,  # type: ignore[arg-type]
         cutoff=date(2026, 2, 6),

@@ -70,9 +70,9 @@
   "census_id": "PORTFOLIO_CURRENT_CENSUS_V1",
   "authority_issue": 302,
   "as_of": "2026-09-04",
-  "decision_approved_on": "2026-08-19",
-  "decision_evidence_url": "https://github.com/dachent/quant_engine/issues/302#issuecomment-5350132900",
-  "decision_payload_sha256": "535b6a35ecfe875d88e3cba86b3a0f6eb49c9bf0eac772e506d75dc5f7bda097",
+  "decision_approved_on": "2026-12-22",
+  "decision_evidence_url": "https://github.com/dachent/quant_engine/issues/302#issuecomment-7959304988",
+  "decision_payload_sha256": "8df57699f550f49e7e8ff5e2fcd570265a1d00296e533bc76f8b93df8c237409",
   "private_crosswalk_rule": "ONLY_STABLE_REDACTED_ALIASES_ARE_COMMITTED",
   "evidence_receipts": [
    {
@@ -415,8 +415,8 @@
    {
     "sleeve_alias": "schwab-grizzly-01",
     "provider_id": "SCHWAB",
-    "role": "ACTIVE_STRATEGY",
-    "current_strategy_id": "grizzlybears-vtma",
+    "role": "HISTORICAL_ONLY",
+    "current_strategy_id": null,
     "source_segment_ids": [
      "schwab-account-generation",
      "owner-account-live-history"
@@ -426,7 +426,7 @@
       "strategy_id": "grizzlybears-vtma",
       "status": "FUNDED_MEMBERSHIP",
       "effective_start": "2026-01-02",
-      "effective_end": null,
+      "effective_end": "2026-12-04",
       "authority": "OWNER_302_AND_HASH_BOUND_SCHWAB_NAV",
       "transition_group_id": null
      }
@@ -501,8 +501,8 @@
    {
     "sleeve_alias": "schwab-tt-01",
     "provider_id": "SCHWAB",
-    "role": "ACTIVE_STRATEGY",
-    "current_strategy_id": "tt-portfolio",
+    "role": "HISTORICAL_ONLY",
+    "current_strategy_id": null,
     "source_segment_ids": [
      "schwab-account-generation",
      "owner-account-live-history"
@@ -512,7 +512,7 @@
       "strategy_id": "tt-portfolio",
       "status": "FUNDED_MEMBERSHIP",
       "effective_start": "2025-11-25",
-      "effective_end": null,
+      "effective_end": "2026-12-06",
       "authority": "OWNER_302_CONTINUOUS_MEMBERSHIP",
       "transition_group_id": null
      }
@@ -521,8 +521,8 @@
    {
     "sleeve_alias": "schwab-tt-02",
     "provider_id": "SCHWAB",
-    "role": "ACTIVE_STRATEGY",
-    "current_strategy_id": "tt-portfolio",
+    "role": "HISTORICAL_ONLY",
+    "current_strategy_id": null,
     "source_segment_ids": [
      "schwab-account-generation",
      "owner-account-live-history"
@@ -532,7 +532,7 @@
       "strategy_id": "tt-portfolio",
       "status": "FUNDED_MEMBERSHIP",
       "effective_start": "2025-11-25",
-      "effective_end": null,
+      "effective_end": "2026-12-06",
       "authority": "OWNER_302_CONTINUOUS_MEMBERSHIP",
       "transition_group_id": null
      }
@@ -542,7 +542,7 @@
     "sleeve_alias": "schwab-tt-03",
     "provider_id": "SCHWAB",
     "role": "ACTIVE_STRATEGY",
-    "current_strategy_id": "tt-portfolio",
+    "current_strategy_id": "qsi",
     "source_segment_ids": [
      "schwab-account-generation",
      "owner-account-live-history"
@@ -552,8 +552,16 @@
       "strategy_id": "tt-portfolio",
       "status": "FUNDED_MEMBERSHIP",
       "effective_start": "2025-11-25",
-      "effective_end": null,
+      "effective_end": "2026-12-06",
       "authority": "OWNER_302_CONTINUOUS_MEMBERSHIP",
+      "transition_group_id": null
+     },
+     {
+      "strategy_id": "qsi",
+      "status": "FUNDED_MEMBERSHIP",
+      "effective_start": "2026-12-07",
+      "effective_end": null,
+      "authority": "OWNER_302_RETIREMENT_2026_12_22",
       "transition_group_id": null
      }
     ]
@@ -562,7 +570,7 @@
     "sleeve_alias": "schwab-tt-04",
     "provider_id": "SCHWAB",
     "role": "ACTIVE_STRATEGY",
-    "current_strategy_id": "tt-portfolio",
+    "current_strategy_id": "qsi",
     "source_segment_ids": [
      "schwab-account-generation",
      "owner-account-live-history"
@@ -572,8 +580,16 @@
       "strategy_id": "tt-portfolio",
       "status": "FUNDED_MEMBERSHIP",
       "effective_start": "2025-12-29",
-      "effective_end": null,
+      "effective_end": "2026-12-06",
       "authority": "HASH_BOUND_BASELINE_ASSIGNMENT_AND_OWNER_302_CONTINUITY",
+      "transition_group_id": null
+     },
+     {
+      "strategy_id": "qsi",
+      "status": "FUNDED_MEMBERSHIP",
+      "effective_start": "2026-12-07",
+      "effective_end": null,
+      "authority": "OWNER_302_RETIREMENT_2026_12_22",
       "transition_group_id": null
      }
     ]
@@ -869,7 +885,7 @@
     "status": "EVIDENCED",
     "authority": "OWNER_302_COMMENT_5349926811_CONTINUOUS_MEMBERSHIP",
     "effective_start": "2025-11-25",
-    "effective_end": null
+    "effective_end": "2026-12-06"
    },
    "outcome_dispositions": {
     "AS_HELD_COMPOSITE_HWM": "REQUIRED",
@@ -951,7 +967,7 @@
     "status": "EVIDENCED",
     "authority": "OWNER_302_COMMENT_5349926811_AND_HASH_BOUND_SCHWAB_NAV",
     "effective_start": "2026-01-02",
-    "effective_end": null
+    "effective_end": "2026-12-04"
    },
    "outcome_dispositions": {
     "AS_HELD_COMPOSITE_HWM": "REQUIRED",
@@ -5352,7 +5368,7 @@
   },
   {
    "source_id": "portfolio-fx-rates",
-   "source_version": "portfolio-fx-rates:3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece",
+   "source_version": "portfolio-fx-rates:d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789",
    "strategy_version": {
     "status": "NOT_APPLICABLE",
     "binding": "REFERENCE_DATA_NOT_STRATEGY_VERSIONED",
@@ -5374,7 +5390,7 @@
     "FX_RATE"
    ],
    "authority": "OWNER_APPROVED_EVENT_DATE_AND_VALUATION_DATE_FX_SOURCE",
-   "endpoint_or_artifact_selector": "Yahoo USDC-USD and USDT-USD daily Close on each original UTC event or NAV date; generation 3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece, catalog 8affd9190d72c5812d8291d4a2ddc42a8efaa6d8d742e1ff6dc4cd66bc50264d, rates 93820428b3a7cd4342950fa7941a7e354197e7d04bcd7546d48b29e690cead1b",
+   "endpoint_or_artifact_selector": "Yahoo USDC-USD and USDT-USD daily Close on each original UTC event or NAV date; generation d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789, catalog 3d9c77919fdb61fc6b71fea0fc98d7bbf3aacaf552fbc9c28edde612c233f4d6, rates 2fba5281037a656663c38e66b81e48c47387f49a4a9198b491eee5f1cf6b986f",
    "acquisition": {
     "adapter": "agent-market-data-terminal-approved-route",
     "mode": "ALREADY_LOCAL_APPROVED_SOURCE_FREEZE",
@@ -5383,7 +5399,7 @@
    "evidence_layer": "MARKET_OBSERVATION",
    "interval": {
     "observed_start": "2025-01-01",
-    "observed_end": "2026-11-20",
+    "observed_end": "2026-12-18",
     "effective_start": null,
     "effective_end": null,
     "splice_policy": "EVENT_DATE_FOR_FLOWS_AND_DECLARED_VALUATION_DATE_FOR_NAV; ORIGINAL_UTC_DATE; NO_PARITY_INTERPOLATION_OR_FILL"
@@ -5422,9 +5438,9 @@
     "RELEASE_RECEIPT"
    ],
    "current_generation": {
-    "generation_id": "3eb90259867a08a42eb1fcca7c89ff38be3d7e33c9d5c4307da7bf0c1600dece",
-    "sha256": "fdbaadef5e548e2834acfedbc2de6c83c7b593fd6df8ed9111177f36bfa529a9",
-    "as_of": "2026-11-20"
+    "generation_id": "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789",
+    "sha256": "481e2490022be8eaf20c5771b3dedd3f561343d18b87c09b4fb3867e9f14a144",
+    "as_of": "2026-12-18"
    },
    "existence_status": "EXISTS",
    "capture_status": "CAPTURED_GOVERNED",

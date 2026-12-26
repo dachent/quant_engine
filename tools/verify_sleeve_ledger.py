@@ -54,6 +54,11 @@ _CASH_IN_LIEU_WINDOW = 5
 _DIV_TYPES = {"Dividends", "Payment In Lieu Of Dividends", "Withholding Tax"}
 
 
+# Weekdays the US market is closed and IBKR issues no statement. Listed one by
+# one; the opening and closing NAV chain still has to match across the day.
+NO_STATEMENT_WEEKDAYS = frozenset({date(2026, 11, 26)})
+
+
 class SleeveVerificationError(ValueError):
     """The inputs themselves are inconsistent, so nothing can be verified."""
 
@@ -988,7 +993,10 @@ def _facts_inputs(
             weekday = previous_day + timedelta(days=1)
             while weekday.weekday() >= 5:
                 weekday += timedelta(days=1)
-            if current not in (previous_day + timedelta(days=1), weekday):
+            allowed = {previous_day + timedelta(days=1), weekday}
+            if weekday in NO_STATEMENT_WEEKDAYS:
+                allowed.add(weekday + timedelta(days=1))
+            if current not in allowed:
                 raise SleeveVerificationError(
                     f"ChangeInNAV skips from {previous_day.isoformat()} to {day}"
                 )

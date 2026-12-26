@@ -128,8 +128,8 @@ def _governed_case(tmp_path):
         ).hexdigest(),
         "policy_sha256": capital.invested_capital_policy_digest(contract),
         "required_epochs": [],
-        "evaluation_date": "2026-01-23",
-        "complete_through": "2026-01-22",
+        "evaluation_date": "2026-12-19",
+        "complete_through": "2026-12-18",
         "opening_basis": [],
         "events": [],
         "flow_coverage": [],
@@ -266,7 +266,7 @@ def test_governed_capital_replays_exact_thirteen_epoch_source_facts(tmp_path):
     input_path, contract_path = _governed_case(tmp_path)
     result = capital.build_governed_capital_result(input_path, contract_path)
     assert result["authority_profile"] == "SYNTHETIC"
-    assert len(result["required_epochs"]) == 13
+    assert len(result["required_epochs"]) == 15
     assert len(result["required_strategy_ids"]) == 7
     assert result["daily_aggregate"][0]["invested_capital_usd"] == "100"
     assert result["current_aggregate_usd"] == "1100"
@@ -276,8 +276,8 @@ def test_governed_capital_replays_exact_thirteen_epoch_source_facts(tmp_path):
     } == {
         "p123-ai-factor": "100",
         "p123-eu": "100",
-        "qsi": "200",
-        "tt-portfolio": "400",
+        "qsi": "400",
+        "tt-portfolio": "200",
         "volatis-strategy": "100",
         "grizzlybears-vtma": "100",
         "robuxio-crypto": "100",
@@ -928,7 +928,7 @@ def test_same_account_remap_carries_signed_capital_on_january_fifth(
     inputs["source_bindings"]["provider_ledger"] = capital._file_binding(ledger_path)[0]
     input_path.write_bytes(capital._canonical(inputs))
     result = capital.build_governed_capital_result(input_path, contract_path)
-    assert len(result["required_epochs"]) == 13
+    assert len(result["required_epochs"]) == 15
     assert len(result["required_strategy_ids"]) == 7
     assert result["current_aggregate_usd"] == ("960" if corrected else "980")
     qsi = {
@@ -941,6 +941,7 @@ def test_same_account_remap_carries_signed_capital_on_january_fifth(
         row
         for row in result["events"]
         if row["classification"] == "PREDECESSOR_TRANSITION"
+        and row["date"].startswith("2026-01")
     ]
     assert len(remaps) == 4
     assert {row["date"] for row in remaps} == {"2026-01-05"}

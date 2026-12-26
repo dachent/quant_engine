@@ -223,21 +223,6 @@ def test_plan_command_prints_requests_without_io(
     assert ACCOUNT_ID not in json.dumps(printed)
 
 
-def test_run_command_requires_governance_evidence(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit):
-        cli.main(
-            [
-                "run",
-                "--config",
-                str(_config_file(tmp_path)),
-                "--receipt-root",
-                str(tmp_path / "r"),
-                "--staging-root",
-                str(tmp_path),
-            ]
-        )
-
-
 def test_run_command_refuses_before_resolving_secrets_without_valid_evidence(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -360,3 +345,19 @@ def test_run_command_reports_an_incomplete_run(
     assert code == 2
     assert json.loads(capsys.readouterr().out)["reason"] == "rate_limited"
     assert len(inner.calls) == 1
+
+
+def test_run_command_needs_no_approval(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for run_id in ("first", "second"):
+        inner = ScriptedFetcher(
+            [ok(account_body()), ok(positions_body()), ok(page([fill(1)]))]
+        )
+        code = cli.main(
+            ["run", "--config", str(_config_file(tmp_path)), "--run-id", run_id]
+            + ["--receipt-root", str(tmp_path / "r"), "--staging-root", str(tmp_path)],
+            fetcher_factory=lambda *_, inner=inner: inner,
+            sources=_sources(),
+        )
+        assert code == 0, capsys.readouterr().out

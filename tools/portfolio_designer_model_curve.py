@@ -194,7 +194,7 @@ def _curve(performance: Any) -> tuple[list[tuple[date, Decimal]], date, date]:
 
 
 def _series(
-    model: Any, performance: Any
+    model: Any, performance: Any, through: date | None = None
 ) -> tuple[list[dict[str, str]], dict[str, Any]]:
     if not isinstance(model, dict):
         raise DesignerModelCurveError("model payload root differs")
@@ -215,6 +215,14 @@ def _series(
         raise DesignerModelCurveError(
             "model inceptionDt differs from the performance start date"
         )
+
+    # A capture taken after the financial cutoff carries later days. The provider
+    # checks above read the whole curve; only the days through the cutoff are staged.
+    provider_end = observations[-1][0]
+    if through is not None:
+        observations = [item for item in observations if item[0] <= through]
+        if len(observations) < 2:
+            raise DesignerModelCurveError("performance path ends before the cut")
 
     rows: list[dict[str, str]] = []
     for (_earlier, previous), (observed, current) in zip(
@@ -263,6 +271,9 @@ def _series(
         "series_id": str(model.get("name") or ""),
         "transform_id": "P123_DESIGNER_MODEL_EQUITY_CURVE_TO_DAILY_RETURN_V1",
     }
+    if through is not None:
+        identity["cut_through"] = through.isoformat()
+        identity["provider_observed_end"] = provider_end.isoformat()
     return rows, identity
 
 
@@ -275,7 +286,11 @@ def _returns_bytes(rows: list[dict[str, str]]) -> bytes:
 
 
 def _build(
-    capture: Path, model_relative: str, performance_relative: str, as_of: date
+    capture: Path,
+    model_relative: str,
+    performance_relative: str,
+    as_of: date,
+    through: date | None = None,
 ) -> tuple[bytes, bytes, GenerationManifest, dict[str, Any]]:
     capture_summary = _verify_capture(capture)
     model_bytes = _regular_file(capture / model_relative, "designer model payload")
@@ -285,6 +300,7 @@ def _build(
     rows, identity = _series(
         _json(model_bytes, "designer model payload"),
         _json(performance_bytes, "designer performance payload"),
+        through,
     )
     returns_bytes = _returns_bytes(rows)
 
@@ -396,9 +412,10 @@ def stage_candidate(
     model_relative: str,
     performance_relative: str,
     as_of: date,
+    through: date | None = None,
 ) -> dict[str, object]:
     returns_bytes, catalog_bytes, manifest, extra = _build(
-        capture.resolve(), model_relative, performance_relative, as_of
+        capture.resolve(), model_relative, performance_relative, as_of, through
     )
     generations = output_root.resolve() / "generations"
     final = generations / manifest.generation_id
@@ -457,6 +474,10 @@ def _parser() -> argparse.ArgumentParser:
         help="capture-relative path of the full-period performance payload",
     )
     parser.add_argument("--as-of-date", required=True)
+    parser.add_argument(
+        "--through",
+        help="financial cutoff: stage only observations on or before this day",
+    )
     return parser
 
 
@@ -469,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
             args.model,
             args.performance,
             _day(args.as_of_date, "as-of date"),
+            _day(args.through, "cutoff") if args.through else None,
         )
     except DesignerModelCurveError as exc:
         print(f"portfolio123-designer-model-curve: FAIL: {exc}", file=sys.stderr)

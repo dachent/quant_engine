@@ -1420,6 +1420,29 @@ def _refresh_for_sidecar(root: Path) -> tuple[dict[str, object], Path, dict[str,
     return refreshed, Path(str(refreshed["destination"])), inputs
 
 
+def test_qsi_refresh_refuses_an_archive_that_ends_a_week_before_the_cutoff(
+    tmp_path: Path,
+) -> None:
+    _, bundle_root, inputs = _refresh_for_sidecar(tmp_path)
+    sidecar = json.loads((bundle_root / "sources.local.json").read_bytes())
+    with pytest.raises(history.StrategyHistoryError, match="use the newer archive"):
+        history.write_qsi_refresh_bundle(
+            tmp_path / "stale",
+            retained_manifest_path=Path(
+                sidecar["accepted_predecessor"]["manifest_path"]
+            ),
+            retained_returns_path=Path(sidecar["accepted_predecessor"]["returns_path"]),
+            qsi_subscription_archive=inputs["qsi_subscription_archive"],
+            qsi_current_subscription_archive=Path(
+                sidecar["sources"]["qsi-current-paid-subscription-archive"]
+            ),
+            qsi_appendix_workbook=inputs["qsi_appendix_workbook"],
+            qsi_price_root=inputs["qsi_price_root"],
+            price_extension_json=Path(sidecar["sources"]["qsi-yahoo-price-extension"]),
+            as_of_date="2026-12-18",
+        )
+
+
 def test_the_qsi_sources_sidecar_binds_each_locator_to_its_hash(
     tmp_path: Path,
 ) -> None:

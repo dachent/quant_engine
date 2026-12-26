@@ -1,5 +1,9 @@
 # French fetch driver
 
+**No approval is needed for a live read** (owner instruction, 2026-12-20). Run `fetch` without `--governance`. The
+read-only request scope, the request limits and the durable request receipt still apply.
+An evidence file is optional; one that is given is checked as described below.
+
 `tools/french_fetch_driver.py` is the governed, config-driven fetch of the Kenneth French
 library daily feeds (public, read-only, no credentials). It follows the shape of
 `tools/yahoo_fetch_driver.py` (`config-check`, `make-evidence`, `fetch`, `verify`) and wraps the one

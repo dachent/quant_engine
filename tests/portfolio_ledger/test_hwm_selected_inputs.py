@@ -40,7 +40,7 @@ from quant_engine.portfolio_ledger.hwm import AS_HELD_HWM_RETURN_BASIS
 
 
 REPO = Path(__file__).resolve().parents[2]
-DAY = date(2026, 9, 4)
+DAY = date(2026, 12, 18)
 _INCLUDED = {"FUNDED_MEMBERSHIP", "ASSIGNMENT_ONLY"}
 # Epochs derived from a nested-strategy tag map exist only in the account manifest.
 _DERIVED_EPOCH_AUTHORITY = "R2_DERIVED_SLEEVE_EPOCH_FUNDED_MEMBERSHIP"
@@ -82,7 +82,7 @@ def _epoch_specs(contract: dict[str, Any]) -> list[dict[str, Any]]:
                     "effective_end": assignment["effective_end"],
                 }
             )
-    assert len(rows) == 13
+    assert len(rows) == 15
     assert len({row["strategy_id"] for row in rows}) == 7
     return rows
 
@@ -194,7 +194,7 @@ def _docs(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "as_of_date": DAY.isoformat(),
         "calculation_cutoff_date": DAY.isoformat(),
         "selected_baseline": {},
-        "disposition_counts": {"INCLUDED_PRODUCT_EPOCH": 13},
+        "disposition_counts": {"INCLUDED_PRODUCT_EPOCH": 15},
         "rows": crosswalk_rows,
     }
     calculation = {
@@ -218,10 +218,10 @@ def _docs(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "as_of_date": DAY.isoformat(),
         "status": "VERIFIED",
         "counts": {
-            "current_product_epoch_count": 13,
-            "calculation_input_row_count": 13,
-            "output_row_count": 13,
-            "ok_output_row_count": 13,
+            "current_product_epoch_count": 15,
+            "calculation_input_row_count": 15,
+            "output_row_count": 15,
+            "ok_output_row_count": 15,
             "blocked_output_row_count": 0,
         },
         "invariants": {
@@ -231,8 +231,8 @@ def _docs(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "selected_source_binding": True,
         },
         "numeric_verification": {
-            "candidate_count": 13,
-            "comparison_count": 13,
+            "candidate_count": 15,
+            "comparison_count": 15,
             "discrepancy_count": 0,
             "disposition": "INDEPENDENT_RECALCULATION_NO_DISCREPANCIES",
         },
@@ -306,7 +306,7 @@ def _all_contract_specs(contract: dict[str, Any]) -> list[dict[str, Any]]:
                     "status": assignment["status"],
                 }
             )
-    assert len(rows) == 15
+    assert len(rows) == 17
     return rows
 
 
@@ -406,7 +406,7 @@ def _selected_inputs(
     base_selected = fixture._mixed_crosswalk_selected_inputs(builder)
     specs = _all_contract_specs(contract)
     included = [row for row in specs if row["status"] in _INCLUDED]
-    assert len(included) == 13
+    assert len(included) == 15
 
     account_rows = {
         row["account_id"]: {
@@ -818,7 +818,7 @@ def _selected_inputs(
                 "as_of_date": DAY.isoformat(),
                 "calculation_cutoff_date": DAY.isoformat(),
                 "disposition_counts": {
-                    "INCLUDED_PRODUCT_EPOCH": 13,
+                    "INCLUDED_PRODUCT_EPOCH": 15,
                     "EXCLUDED_DEPRECATED_HISTORY_ONLY": 1,
                     "EXCLUDED_IMMATERIAL": 1,
                 },
@@ -1891,7 +1891,7 @@ def test_mvp2_matrixport_coverage_declares_nav_gap_in_producer_shape() -> None:
         ]
     }
 
-    fixture_module._declare_matrixport_nav_gap_coverage(ledger, ["2026-04-25"])
+    fixture_module._declare_matrixport_nav_gap_coverage(ledger, ["2026-08-08"])
     contract = json.loads(
         (REPO / "contracts/portfolio-financial-mvp-source-v1.json").read_text(
             encoding="utf-8"
@@ -1910,17 +1910,17 @@ def test_mvp2_matrixport_coverage_declares_nav_gap_in_producer_shape() -> None:
                 "status": "AVAILABLE",
                 "declared_exclusions": [
                     {
-                        "item": "fx_missing_date:2026-04-25",
+                        "item": "fx_missing_date:2026-08-08",
                         "provenance": provenance,
                         "reason": "provider NAV endpoint returned no data for this date",
                     },
                     {
-                        "item": "nav_missing_date:2026-04-25",
+                        "item": "nav_missing_date:2026-08-08",
                         "provenance": provenance,
                         "reason": "provider NAV endpoint returned no data for this date",
                     },
                     {
-                        "item": "reconciliation_incomplete_date:2026-04-25",
+                        "item": "reconciliation_incomplete_date:2026-08-08",
                         "provenance": provenance,
                         "reason": "provider NAV endpoint returned no data for this date",
                     },
@@ -1954,7 +1954,7 @@ def test_mvp2_matrixport_declared_nav_gap_omits_observation_and_spans_hwm(
     assert not [
         row
         for row in ledger["nav_observations"]
-        if row["strategy_id"] == "robuxio-crypto" and row["as_of_date"] == "2026-04-25"
+        if row["strategy_id"] == "robuxio-crypto" and row["as_of_date"] == "2026-08-08"
     ]
 
     decomposition = fixture_module.build_decomposition_vertical(
@@ -1981,9 +1981,9 @@ def test_mvp2_matrixport_declared_nav_gap_omits_observation_and_spans_hwm(
         for row in generation["component_periods"]
         if row["strategy_id"] == "robuxio-crypto"
     ]
-    assert ("2026-04-24", "2026-04-26") in robuxio_intervals
-    assert ("2026-04-24", "2026-04-25") not in robuxio_intervals
-    assert ("2026-04-25", "2026-04-26") not in robuxio_intervals
+    assert ("2026-08-07", "2026-08-09") in robuxio_intervals
+    assert ("2026-08-07", "2026-08-08") not in robuxio_intervals
+    assert ("2026-08-08", "2026-08-09") not in robuxio_intervals
 
 
 def test_synthetic_authority_reaches_hwm_tool_after_contract_module_swap(
