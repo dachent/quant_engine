@@ -19,7 +19,6 @@ from test_validate_generation import (
     CUTOFF,
     REPORT_GEN,
     Spec,
-    _policy_fixture,
     build,
 )
 
@@ -55,7 +54,7 @@ def _context(
         cutoff_source="test",
         expected=[],
         expected_not_derivable=rows,
-        repo_root=_policy_fixture(gen_dir.parent / "test-authority"),
+        repo_root=(gen_dir.parent / "test-authority"),
     )
 
 

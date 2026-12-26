@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from test_validate_generation import Spec, _policy_fixture, build, run
+from test_validate_generation import Spec, build, run
 
 from acceptance.validate import checks
 
@@ -52,7 +52,7 @@ def _classes(
     as_of: str = "2026-07-31",
 ) -> set[str]:
     gen_dir = build(tmp_path, Spec(report=[_lens(as_of, lens_id, keys)]))
-    root = _policy_fixture(gen_dir.parent / "test-authority")
+    root = gen_dir.parent / "test-authority"
     if plan is not None:
         target = (
             root / "docs" / "analytics" / "current-strategy-decomposition-plan.json"

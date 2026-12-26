@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from test_validate_generation import GOOD_APP_JS, Spec, _policy_fixture, build, run
+from test_validate_generation import GOOD_APP_JS, Spec, build, run
 
 from acceptance.validate import checks
 
@@ -56,7 +56,7 @@ PLAN = {
 
 def _findings(tmp_path: Path, spec: Spec, plan: Any = PLAN) -> list[checks.Finding]:
     gen_dir = build(tmp_path, spec)
-    root = _policy_fixture(gen_dir.parent / "test-authority")
+    root = gen_dir.parent / "test-authority"
     if plan is not None:
         target = (
             root / "docs" / "analytics" / "current-strategy-decomposition-plan.json"
