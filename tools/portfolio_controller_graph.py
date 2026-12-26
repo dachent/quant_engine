@@ -322,6 +322,7 @@ _PATH_STAGES = {
     "tools/base_bundle_builder.py": [],
     # Assembles the pinned attribution return-source CSV; the attribution stage reads
     # only the file and manifest the spec pins, never this tool.
+    "tools/attribution_reference_inputs.py": [],
     "tools/portfolio_attribution_returns.py": [],
     # Stages an unpublished provider track-record union from verified source
     # generations; consumers read only the generation they are handed.

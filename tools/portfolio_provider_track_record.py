@@ -154,7 +154,7 @@ def _verify_capture(capture: Path) -> dict[str, Any]:
     return summary
 
 
-def _series(report: Any) -> tuple[list[dict[str, str]], dict[str, Any]]:
+def report_series(report: Any) -> tuple[list[dict[str, str]], dict[str, Any]]:
     if not isinstance(report, dict):
         raise ProviderTrackRecordError("track-record report root differs")
     performance = report.get("performance")
@@ -243,7 +243,7 @@ def _build(
     capture_summary = _verify_capture(capture)
     report_path = capture / report_relative
     report_bytes = _regular_file(report_path, "track-record report")
-    returns, identity = _series(_json(report_bytes, "track-record report"))
+    returns, identity = report_series(_json(report_bytes, "track-record report"))
     returns_bytes = _returns_bytes(returns)
 
     catalog: dict[str, object] = {

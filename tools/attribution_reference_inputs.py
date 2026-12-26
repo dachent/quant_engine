@@ -114,7 +114,7 @@ def stratum(workbook: bytes) -> list[dict[str, str]]:
 
 
 def robuxio(report: dict[str, Any]) -> list[dict[str, str]]:
-    return track_record._series(report)[0]
+    return track_record.report_series(report)[0]
 
 
 def eu_model(returns: Path, fx_root: Path) -> str:
@@ -126,7 +126,7 @@ def eu_model(returns: Path, fx_root: Path) -> str:
     first = date.fromisoformat(rows[0]["date"])
     # the first live return is measured from the last close before it
     opening = first - timedelta(days=3 if first.weekday() == 0 else 1)
-    return union._convert("eu", rows, opening, "EUR", fx_root)[0].decode("utf-8")
+    return union.convert_returns("eu", rows, opening, "EUR", fx_root)[0].decode("utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
