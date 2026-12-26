@@ -441,6 +441,8 @@ _PATH_STAGES = {
     # #567 stage 4b: the retired-Quantbase-fund facts builder; reads admitted
     # source bytes only, and the release step runs it beside the IBKR builder.
     "tools/build_quantbase_fund_facts.py": ["report", "panel"],
+    # deleted; the entry stays so the change range that removes it can be classified
+    "tools/capture_fidelity_intake.py": [],
     "tools/capture_quantbase_har.py": [],
     "tools/quantbase_har_to_csv.py": [],
     "tools/quantbase_cdp_har_recorder.py": [],
