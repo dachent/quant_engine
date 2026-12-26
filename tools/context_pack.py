@@ -86,7 +86,7 @@ GLOSSARY: dict[str, str] = {
     "NOT_TESTABLE": "The question cannot be tested with the evidence held; it is neither passed nor failed.",
     "NOT_READY_AT_CUTOFF": "The figure could not be produced at the cutoff; it is absent, not zero.",
     "DO_NOT_EXPAND_SYSTEMATIC_RISK": "The engine's own advisory output: its stress figure is above the owner's limit, so it advises no expansion. A rule output, not a forecast.",
-    "BREACHES_SYSTEMATIC_LOSS_LIMIT": "The engine's cluster budget status: the policy-constant stress figure is above the 15% limit.",
+    "BREACHES_SYSTEMATIC_LOSS_LIMIT": "The engine's cluster budget status: the stress figure is above the 15% limit.",
     "NO_PRIOR_PACK": "There is no earlier pack to compare with.",
     "NO_PRIOR_DECISION": "There is no earlier decision block to compare with.",
     "EVIDENCED": "Evidence tag: backed by admitted records.",
@@ -314,7 +314,7 @@ def build_facts(
         _fact(
             facts,
             "portfolio.stress_published",
-            "Stress loss from the August policy constants (published figure)",
+            "Stress loss (published correlation-one figure)",
             _pct(p["published_policy_constant_stress"], 2),
             "% of capital",
             as_of,

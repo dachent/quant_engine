@@ -209,6 +209,48 @@ def _source_manifests() -> dict[str, str]:
     }
 
 
+STRATEGIES = (
+    AI,
+    "p123-eu",
+    "qsi",
+    "tt-portfolio",
+    "volatis-strategy",
+    "grizzlybears-vtma",
+    "robuxio-crypto",
+)
+
+
+def _current_capital(cash: str = "300") -> dict[str, Any]:
+    """Seven strategies worth 100 each, two of them shut down, beside systematic cash."""
+
+    values = {
+        strategy: "0" if strategy in {"tt-portfolio", "grizzlybears-vtma"} else "100"
+        for strategy in STRATEGIES
+    }
+    total = sum(map(Decimal, values.values())) + Decimal(cash)
+
+    def usd(value: str) -> dict[str, str]:
+        return {"currency": "USD", "status": "AVAILABLE", "value": value}
+
+    return {
+        "valuation_date": "2026-01-02",
+        "strategies": [
+            {
+                "strategy_id": strategy,
+                "scope": "SYSTEMATIC",
+                "status": "AVAILABLE",
+                "as_of_date": "2026-01-02",
+                "current_value": usd(value),
+                "current_weight": str(Decimal(value) / total),
+                "members": [{"account_id": f"account-{strategy}"}],
+            }
+            for strategy, value in values.items()
+        ],
+        "systematic": {"as_of_date": "2026-01-02", "current_value": usd(str(total))},
+        "unallocated_systematic": {"current_value": usd(cash)},
+    }
+
+
 def _selected(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -218,6 +260,21 @@ def _selected(
     series_sha256: str | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
+    empty = hashlib.sha256(b"{}").hexdigest()
+    extra.setdefault(
+        "catalog_extra",
+        {
+            "current_capital": _current_capital(),
+            "source_artifacts": [
+                {
+                    "schema_name": name,
+                    "sha256": empty,
+                    "source_key": "provider-ledger-generation",
+                }
+                for name in ("generation-manifest", "provider-ledger-catalog")
+            ],
+        },
+    )
     kwargs: dict[str, Any] = {
         "manifest_extra": {"source_manifests": _source_manifests()},
         "history_rows_hook": _extend_parent,
@@ -258,15 +315,6 @@ def _selected(
         encoding="utf-8",
     )
     monkeypatch.setattr(current, "_target_series_module", lambda: _HistoryVerifier)
-    real_allocations = current._verified_allocations
-
-    def allocations(
-        root: Path, policy: Any, ids: Any, evaluated_on: Any, **_: Any
-    ) -> Any:
-        # the synthetic allocation catalog is not a selected-ledger one; its own gates stay
-        return real_allocations(root, policy, ids, evaluated_on)
-
-    monkeypatch.setattr(current, "_verified_allocations", allocations)
     fixture["selected_inputs"] = inputs
     return fixture
 
@@ -698,7 +746,9 @@ def test_the_central_case_adverse_loss_is_derived_from_the_restated_path(
     def stripped(chain: dict[str, Any]) -> dict[str, Any]:
         # the authority names the whole returns.csv hash, which moved with the AI series
         row = dict(_component(_central(chain), OTHER_SERIES))
-        row.pop("authority")
+        # nor do the current weights stay: the sleeve's value is in every denominator
+        for key in ("authority", "allocation_weight", "loss_scale_contribution"):
+            row.pop(key)
         return row
 
     assert stripped(restated) == stripped(parent)
@@ -707,7 +757,46 @@ def test_the_central_case_adverse_loss_is_derived_from_the_restated_path(
     assert hybrid_on["return_observations"] == 3
 
 
-def test_the_policy_weights_and_the_rule_loss_do_not_move_with_the_basis(
+def test_the_stress_weights_are_the_current_shares_with_cash_beside_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Kill test: the weights were a snapshot of August while the portfolio moved on."""
+
+    chain = _chain(tmp_path, monkeypatch, restated=False)
+    block = chain["result"]["dependence_modes"]["LIVE_ONLY"]["correlation_one"]
+    assert block["current_weights"] == {
+        "as_of_date": "2026-01-02",
+        "unallocated_cash_weight": "0.375",
+    }
+    weights = [Decimal(row["allocation_weight"]) for row in block["components"]]
+    assert sorted(weights) == [Decimal(0)] * 2 + [Decimal("0.125")] * 5
+    # cash dilutes the loss: it is not spread over the strategies
+    assert Decimal(block["loss"]) == pytest.approx(
+        sum(
+            Decimal("0.125") * Decimal(row["conservative_loss_fraction"])
+            for row in block["components"]
+            if Decimal(row["allocation_weight"])
+        ),
+        abs=Decimal("1e-9"),
+    )
+    label = panel._dependence_weight_label(block)
+    assert label["weight_basis"] == "CURRENT_CUTOFF"
+    assert label["weight_authority"]["as_of_date"] == "2026-01-02"
+
+
+def test_a_strategy_missing_from_current_capital_is_not_read_as_cash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _selected(tmp_path, monkeypatch, restated=False)
+    catalog = json.loads(
+        (fixture["allocation_root"] / "portfolio-baseline.json").read_text("utf-8")
+    )
+    catalog["current_capital"]["strategies"].pop()
+    with pytest.raises(current.CurrentDependenceError, match="perimeter"):
+        current._current_weights(catalog, current.date(2026, 1, 2), STRATEGIES, {})
+
+
+def test_the_weight_follows_the_sleeve_and_the_rule_loss_does_not_move(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     restated = _chain(tmp_path / "on", monkeypatch, restated=True)
@@ -716,13 +805,22 @@ def test_the_policy_weights_and_the_rule_loss_do_not_move_with_the_basis(
     off = parent["result"]["dependence_modes"]["LIVE_ONLY"]["correlation_one"]
 
     def without_basis(block: dict[str, Any]) -> list[dict[str, Any]]:
-        # the inputs of the rule follow each path; the weights and the loss it gives here do not
+        # the inputs of the rule and the weights follow each path; the loss it gives does not
         return [
-            {key: value for key, value in row.items() if key != "adverse_loss_basis"}
+            {
+                key: value
+                for key, value in row.items()
+                if key
+                not in {"adverse_loss_basis", "allocation_weight", "loss_contribution"}
+            }
             for row in block["components"]
         ]
 
     assert without_basis(on) == without_basis(off)
+    sleeve = strategy_basis.restatement_from_sleeve_facts(_facts(), AI).value
+    assert Decimal(_component(on, AI_SERIES)["allocation_weight"]) == pytest.approx(
+        sleeve / (sleeve + 700), abs=Decimal("1e-9")
+    )
     ai = _component(on, AI_SERIES)
     assert ai["adverse_loss_basis"]["rule_statement"].startswith("1.25x prior")
     policy = json.loads(
@@ -768,6 +866,9 @@ def test_the_sensitivity_sits_beside_the_policy_constants_and_matches_the_formul
     dependence = chain["result"]["dependence_modes"]["LIVE_ONLY"]
     rows = _strategy_rows(chain, restated=True)
     names = {row["strategy_name"] for row in rows}
+    # nothing to compare when the components already carry the current weights
+    assert panel._policy_constant_sensitivity(dependence, rows, names) is None
+    del dependence["correlation_one"]["current_weights"]
     block = panel._policy_constant_sensitivity(dependence, rows, names)
     assert block is not None
     assert block["classification"] == "OWNER_APPROVED_POLICY_CONSTANT_NOT_RESTATED"
@@ -838,10 +939,7 @@ def test_no_sensitivity_without_a_restated_strategy(
 
 def test_the_scope_separates_measurements_from_policy_constants() -> None:
     assert "dependence_and_correlation" not in strategy_basis.NOT_RESTATED
-    assert strategy_basis.POLICY_CONSTANTS == (
-        "dependence_policy_weight",
-        "dependence_conservative_loss_bound",
-    )
+    assert strategy_basis.POLICY_CONSTANTS == ("dependence_conservative_loss_bound",)
     assert not set(strategy_basis.NOT_RESTATED) & set(strategy_basis.POLICY_CONSTANTS)
 
 

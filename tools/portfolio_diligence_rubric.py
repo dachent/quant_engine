@@ -446,6 +446,16 @@ def _scenario(
         )
         for item in kept_ids
     )
+    # systematic cash is diluted with the strategies, never spread over them
+    current_weights = correlation_one.get("current_weights")
+    if current_weights is not None:
+        retained_weight += _number_value(
+            _object(current_weights, "correlation_one.current_weights").get(
+                "unallocated_cash_weight"
+            ),
+            "unallocated cash weight",
+            minimum=0,
+        )
     if retained_weight <= 0 and weight < 1:
         raise DiligenceError("retained portfolio weight is unavailable")
     retained_scale = 0.0 if weight == 1 else (1 - weight) / retained_weight

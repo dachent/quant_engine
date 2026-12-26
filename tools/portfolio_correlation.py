@@ -145,6 +145,9 @@ class Specification:
     expected_correlation_one_loss: float
     correlation_one_tolerance: float
     evidence_mode_series: tuple[EvidenceModeSeries, ...]
+    # the cutoff the weights were taken at and the systematic cash beside them; absent for
+    # a specification whose weights are normalized over the strategies alone
+    current_weights: dict[str, str] | None = None
 
 
 def _strict_keys(value: Mapping[str, Any], expected: set[str], name: str) -> None:
@@ -484,8 +487,32 @@ def _load_spec(path: Path) -> Specification:
         raise CorrelationError("implementation mapping references an unknown series")
     correlation_one = _object(root["correlation_one"], "correlation_one")
     _strict_keys(
-        correlation_one, {"components", "expected_loss", "tolerance"}, "correlation_one"
+        {
+            key: item
+            for key, item in correlation_one.items()
+            if key != "current_weights"
+        },
+        {"components", "expected_loss", "tolerance"},
+        "correlation_one",
     )
+    current_weights: dict[str, str] | None = None
+    cash_weight = 0.0
+    if "current_weights" in correlation_one:
+        name = "correlation_one.current_weights"
+        raw_current = _object(correlation_one["current_weights"], name)
+        _strict_keys(raw_current, {"as_of_date", "unallocated_cash_weight"}, name)
+        cash_weight = _bounded(
+            raw_current["unallocated_cash_weight"],
+            f"{name}.unallocated_cash_weight",
+            minimum=0.0,
+            maximum=1.0,
+        )
+        current_weights = {
+            "as_of_date": _day(
+                raw_current["as_of_date"], f"{name}.as_of_date"
+            ).isoformat(),
+            "unallocated_cash_weight": cast(str, _number(cash_weight)),
+        }
     components = tuple(
         _stress_component(item, index)
         for index, item in enumerate(
@@ -499,7 +526,7 @@ def _load_spec(path: Path) -> Specification:
             "correlation-one components must cover all requested series"
         )
     if not math.isclose(
-        sum(item.allocation_weight for item in components),
+        sum(item.allocation_weight for item in components) + cash_weight,
         1.0,
         rel_tol=0.0,
         abs_tol=1e-9,
@@ -592,6 +619,7 @@ def _load_spec(path: Path) -> Specification:
             maximum=0.1,
         ),
         evidence_mode_series=evidence_mode_series,
+        current_weights=current_weights,
     )
 
 
@@ -1727,6 +1755,11 @@ def _dependence_payload(
         "correlation_one": {
             "classification": "CONSERVATIVE_STRESS_BOUND_NOT_EXPECTATION",
             "components": stress_contributions,
+            **(
+                {"current_weights": spec.current_weights}
+                if spec.current_weights is not None
+                else {}
+            ),
             "declared_loss": _number(spec.expected_correlation_one_loss),
             "governs_readiness": True,
             "loss": _number(loss),

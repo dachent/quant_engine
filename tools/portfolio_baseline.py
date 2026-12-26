@@ -4473,6 +4473,12 @@ def _current_reserve(
         point = authoritative.get(account_id)
         provider = provider_by_account.get(account_id)
         label = str(provider) if provider is not None else account_id
+        newest = latest.get(account_id)
+        if point is not None and newest is not None and newest.day > point.day:
+            raise BaselineValidationError(
+                f"reserve account {account_id} is admitted only through {point.day} but "
+                f"the ledger values it on {newest.day}: extend its declared reserve window"
+            )
         if point is not None:
             authority = "AUTHORITATIVE"
             values.append(point.value)

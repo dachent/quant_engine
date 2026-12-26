@@ -6712,77 +6712,6 @@ def check_implied_flows(ctx: Context) -> Iterator[Finding]:
             )
 
 
-def _policy_weights(
-    ctx: Context,
-) -> tuple[dict[str, tuple[str, Decimal]], dict[str, str]]:
-    """Read independent policy authority once; never derive it from displayed weights."""
-    if "policy_weights" in ctx._cache:
-        return cast(
-            tuple[dict[str, tuple[str, Decimal]], dict[str, str]],
-            ctx._cache["policy_weights"],
-        )
-    root = (
-        ctx.repo_root
-        if ctx.repo_root is not None
-        else Path(__file__).resolve().parents[2]
-    )
-    payload = json.loads(
-        (root / "contracts" / "portfolio-dependence-policy-v1.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    if not isinstance(payload, dict) or payload.get("policy_id") != "PORT-DEPENDENCE-1":
-        raise ValueError("dependence policy identity differs")
-    day = node(payload, "allocation_authority", "as_of_date")
-    parsed_day = to_date(day)
-    if (
-        not isinstance(day, str)
-        or len(day) != 10
-        or parsed_day is None
-        or day != parsed_day.isoformat()
-    ):
-        raise ValueError("dependence policy allocation date is invalid")
-    source = payload.get("series")
-    if not isinstance(source, list) or not source:
-        raise ValueError("dependence policy series are absent")
-    declared: dict[str, tuple[str, Decimal]] = {}
-    strategies: set[str] = set()
-    for row in source:
-        if not isinstance(row, dict):
-            raise ValueError("dependence policy series is invalid")
-        series, strategy = row.get("series_id"), row.get("strategy_id")
-        weight = to_decimal(row.get("allocation_weight"))
-        if (
-            not isinstance(series, str)
-            or not series.strip()
-            or not isinstance(strategy, str)
-            or not strategy.strip()
-            or series in declared
-            or strategy in strategies
-            or weight is None
-            or weight < 0
-        ):
-            raise ValueError("dependence policy series identity or weight is invalid")
-        declared[series] = (strategy, weight)
-        strategies.add(strategy)
-    total = sum((weight for _, weight in declared.values()), Decimal(0))
-    if total <= 0:
-        raise ValueError("dependence policy weight total is not positive")
-    result = (
-        {
-            name: (strategy, weight / total)
-            for name, (strategy, weight) in declared.items()
-        },
-        {
-            "policy_id": "PORT-DEPENDENCE-1",
-            "as_of_date": str(day),
-            "normalization": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER",
-        },
-    )
-    ctx._cache["policy_weights"] = result
-    return result
-
-
 def _current_capital_values(ctx: Context) -> dict[str, Decimal]:
     values = {
         strategy: amount
@@ -6886,7 +6815,7 @@ def _snapshot_weight_findings(
 
 
 def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
-    """B5: current shares and policy weights are distinct, independently checked sets."""
+    """B5: every current weight, the stress test's included, is the same cutoff share."""
     tolerance = Decimal("5e-8")
     names = strategy_names(ctx)
     by_name = {name: strategy for strategy, name in names.items()}
@@ -6951,35 +6880,27 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
     modes = node(ctx.report, "dependence_analysis", "mode_summaries")
     if isinstance(modes, dict) and modes:
         basis = dependence.get("weight_basis") if isinstance(dependence, dict) else None
-        policy = None
-        if basis == "POLICY_PORT_DEPENDENCE_1":
-            try:
-                policy, authority = _policy_weights(ctx)
-            except (OSError, ValueError, TypeError, ArithmeticError) as exc:
-                yield problem(
-                    "policy",
-                    None,
-                    "usable independent PORT-DEPENDENCE-1 policy",
-                    "$.dependence_analysis.weight_basis",
-                    str(exc),
-                )
-            else:
-                shown_authority = dependence.get("weight_authority")
-                if "weight_authority" in dependence and shown_authority != authority:
-                    yield problem(
-                        "policy",
-                        shown_authority,
-                        authority,
-                        "$.dependence_analysis.weight_authority",
-                        "policy weight authority differs",
-                    )
-        elif basis != "CURRENT_CUTOFF":
+        perimeter = sorted(names.get(strategy, strategy) for strategy in totals)
+        # A weight set older than the cutoff is refused whatever it is called: the stress
+        # figure is read as the loss of the portfolio as it stands.
+        authority = node(ctx.report, "dependence_analysis", "weight_authority")
+        if basis != "CURRENT_CUTOFF":
             yield problem(
                 "dependence",
                 basis,
-                "POLICY_PORT_DEPENDENCE_1 or CURRENT_CUTOFF",
+                "CURRENT_CUTOFF",
                 "$.dependence_analysis.weight_basis",
-                "dependence weight basis is missing or unknown",
+                "the stress test does not use the current weights",
+            )
+        elif isinstance(authority, dict) and authority.get("as_of_date") != str(
+            ctx.cutoff
+        ):
+            yield problem(
+                "dependence",
+                authority.get("as_of_date"),
+                str(ctx.cutoff),
+                "$.dependence_analysis.weight_authority.as_of_date",
+                "the stress test weights are not dated at the cutoff",
             )
         for mode in ("LIVE_ONLY", "LIVE_PLUS_BACKTEST"):
             for block in ("correlation_one", "central_case"):
@@ -7001,22 +6922,7 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
                     observed_names.append(name)
                     amount = to_decimal(item.get("allocation_weight"))
                     path = f"$.dependence_analysis.mode_summaries.{mode}.{block}.components[{position}].allocation_weight"
-                    if basis == "POLICY_PORT_DEPENDENCE_1" and policy is not None:
-                        declared = policy.get(name)
-                        if (
-                            declared is None
-                            or by_name.get(name) != declared[0]
-                            or amount is None
-                            or abs(amount - declared[1]) > tolerance
-                        ):
-                            yield problem(
-                                name,
-                                item.get("allocation_weight"),
-                                declared[1] if declared else "declared policy series",
-                                path,
-                                "policy component differs from independent normalized policy weight",
-                            )
-                    elif basis == "CURRENT_CUTOFF":
+                    if basis == "CURRENT_CUTOFF":
                         matched_strategy = by_name.get(name)
                         if matched_strategy is None or amount is None:
                             yield problem(
@@ -7030,16 +6936,13 @@ def check_allocation_weights(ctx: Context) -> Iterator[Finding]:
                             sets.setdefault(matched_strategy, {})[
                                 f"report.dependence_analysis.{mode}.{block}.allocation_weight"
                             ] = amount
-                if policy is not None and (
-                    set(observed_names) != set(policy)
-                    or len(observed_names) != len(set(observed_names))
-                ):
+                if sorted(observed_names) != perimeter:
                     yield problem(
                         mode + ":" + block,
                         observed_names,
-                        sorted(policy),
+                        perimeter,
                         f"$.dependence_analysis.mode_summaries.{mode}.{block}.components",
-                        "policy component perimeter differs",
+                        "the stress test perimeter differs from the current strategies",
                     )
     for strategy in sorted(sets):
         views = sets[strategy]

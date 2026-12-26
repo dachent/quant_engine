@@ -4457,9 +4457,14 @@ def _reconcile_capital_with_baseline(
             )
 
 
-def _dependence_weight_authority() -> dict[str, str]:
-    """The authority of the policy weights behind the dependence components."""
+def _dependence_weight_label(correlation_one: Mapping[str, Any]) -> dict[str, Any]:
+    """Which weights the dependence components carry, as the generation itself states it."""
 
+    current: dict[str, Any] | None = _strategy_basis_module().current_weight_label(
+        correlation_one
+    )
+    if current is not None:
+        return current
     policy = _load_json(DEPENDENCE_POLICY, "dependence policy")
     if policy.get("policy_id") != DEPENDENCE_POLICY_ID:
         raise ControlPanelValidationError("dependence policy identity differs")
@@ -4472,9 +4477,12 @@ def _dependence_weight_authority() -> dict[str, str]:
             "dependence authority as_of_date must be an ISO date"
         ) from exc
     return {
-        "as_of_date": day,
-        "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
-        "policy_id": DEPENDENCE_POLICY_ID,
+        "weight_authority": {
+            "as_of_date": day,
+            "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
+            "policy_id": DEPENDENCE_POLICY_ID,
+        },
+        "weight_basis": WEIGHT_BASIS_POLICY,
     }
 
 
@@ -4483,9 +4491,9 @@ def _policy_constant_sensitivity(
     strategies: Sequence[Mapping[str, Any]],
     series_names: set[str],
 ) -> dict[str, Any] | None:
-    """Beside the owner-approved dependence weights, what the restated weights would give.
+    """Beside policy-pinned dependence weights, what the restated weights would give.
 
-    The PORT-DEPENDENCE-1 allocation weights are static owner inputs and are never
+    ``None`` when the components already carry the current weights.  The PORT-DEPENDENCE-1 allocation weights are static owner inputs and are never
     restated; the adverse loss fractions are computed by the audit rule from the governed
     series at each cutoff.  When a strategy is on its sleeve basis the
     payload says so and shows, from data, the central-case and adverse-loss-bound losses
@@ -4510,11 +4518,13 @@ def _policy_constant_sensitivity(
     )
     if not restated:
         return None
+    bound = _object(dependence.get("correlation_one"), "dependence.correlation_one")
+    if "current_weights" in bound:
+        return None
     central = _object(dependence.get("central_case"), "dependence.central_case")
     components = _objects(central.get("components"), "central_case.components")
     matrix = _object(central.get("dependence_matrix"), "central_case.dependence_matrix")
     values = matrix.get("values")
-    bound = _object(dependence.get("correlation_one"), "dependence.correlation_one")
     bound_components = {
         _text(item.get("series_id"), "correlation_one series"): item
         for item in _objects(bound.get("components"), "correlation_one.components")
@@ -8614,10 +8624,7 @@ def _dependence_analysis(
         "series_ids": series_ids,
         "series_composition": series_composition,
         "source_sha256": identity["sha256"],
-        # The components' allocation weights are the owner-approved
-        # PORT-DEPENDENCE-1 policy weights, not the cutoff capital weights.
-        "weight_authority": _dependence_weight_authority(),
-        "weight_basis": WEIGHT_BASIS_POLICY,
+        **_dependence_weight_label(correlation_one),
     }
 
 
@@ -10237,10 +10244,11 @@ def _strategy_underwriting(
                 cluster.get("observed_pair_correlation_maximum") if cluster else None
             ),
             "strategy_systematic_weight": strategy.get("systematic_weight"),
-            # The two weights come from two sets: the strategy's current cutoff weight
-            # and the policy weights behind the cluster budget.
+            # Two sets when the dependence generation carries policy-pinned weights.
             "strategy_weight_basis": strategy.get("weight_basis"),
-            "cluster_weight_basis": WEIGHT_BASIS_POLICY if cluster else None,
+            "cluster_weight_basis": (
+                dependence.get("weight_basis", WEIGHT_BASIS_POLICY) if cluster else None
+            ),
             "strategy_correlation_one_loss_contribution": (
                 _number_text(loss_contribution)
                 if loss_contribution is not None

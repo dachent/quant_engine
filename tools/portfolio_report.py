@@ -1127,11 +1127,14 @@ def _dependence_report(
         "series_ids": series_ids,
         "source": source_identity,
         "status": "AVAILABLE",
-        # The components' allocation weights are the owner-approved
-        # PORT-DEPENDENCE-1 policy weights (authority date, normalized within the
-        # required perimeter); the label keeps them from reading as cutoff weights.
-        "weight_authority": _dependence_weight_authority(),
-        "weight_basis": WEIGHT_BASIS_POLICY,
+        **_dependence_weight_label(
+            _object(
+                _object(summaries["LIVE_ONLY"], "LIVE_ONLY summary").get(
+                    "correlation_one"
+                ),
+                "dependence correlation_one",
+            )
+        ),
     }
     if expected_end is not None:
         projection["complete_through"] = expected_end
@@ -4238,24 +4241,29 @@ def _audit_snapshot_date(catalog: Mapping[str, Any]) -> str:
     return days[0]
 
 
-def _dependence_weight_authority() -> dict[str, str]:
-    """The authority of the policy weights behind the dependence components.
+def _dependence_weight_label(correlation_one: Mapping[str, Any]) -> dict[str, Any]:
+    """Which weights the dependence components carry, as the generation itself states it.
 
-    PORT-DEPENDENCE-1 carries the owner-approved allocation weights as of the
-    authority date and normalizes them within the required perimeter; they are not
-    the cutoff capital weights.
+    A generation without stated cutoff weights carries the weights PORT-DEPENDENCE-1
+    pinned at its authority date, and is labelled so.
     """
 
+    current = strategy_basis.current_weight_label(correlation_one)
+    if current is not None:
+        return current
     policy = _load_json(DEPENDENCE_POLICY, "dependence policy")
     if policy.get("policy_id") != DEPENDENCE_POLICY_ID:
         raise ReportValidationError("dependence policy identity differs")
     authority = _object(policy.get("allocation_authority"), "dependence authority")
     return {
-        "as_of_date": _date(
-            authority.get("as_of_date"), "dependence authority as_of_date"
-        ).isoformat(),
-        "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
-        "policy_id": DEPENDENCE_POLICY_ID,
+        "weight_authority": {
+            "as_of_date": _date(
+                authority.get("as_of_date"), "dependence authority as_of_date"
+            ).isoformat(),
+            "normalization": DEPENDENCE_WEIGHT_NORMALIZATION,
+            "policy_id": DEPENDENCE_POLICY_ID,
+        },
+        "weight_basis": WEIGHT_BASIS_POLICY,
     }
 
 
@@ -4777,10 +4785,7 @@ def _portfolio_summary(
             correlation_one_stress,
             "dependence_analysis.mode_summaries.LIVE_ONLY.correlation_one.loss",
         )
-        stress_label = {
-            "weight_authority": _dependence_weight_authority(),
-            "weight_basis": WEIGHT_BASIS_POLICY,
-        }
+        stress_label = _dependence_weight_label(correlation_one)
     return [
         {
             "metric": "Baseline replay",

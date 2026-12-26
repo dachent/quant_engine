@@ -703,7 +703,7 @@ def _context(tmp_path: Path, *, owner_eyes: str):
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(fixture.CUTOFF) or date.today(),
         cutoff_source="test",
-        repo_root=fixture._policy_fixture(tmp_path / "authority"),
+        repo_root=tmp_path / "authority",
         owner_eyes=owner_eyes,
     )
 

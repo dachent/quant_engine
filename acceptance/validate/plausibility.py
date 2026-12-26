@@ -602,6 +602,9 @@ def pl12(panel: Panel) -> Iterator[Hit]:
         "PL12", "$.allocations[*].systematic_weight", weights, "allocation weights"
     )
     dep = panel.data.get("dependence_analysis")
+    cash = num(
+        _get(dep, "correlation_one", "current_weights", "unallocated_cash_weight")
+    )
     for block in ("central_case", "correlation_one"):
         comps = _rows(_get(dep, block, "components"))
         yield from _sum_hits(
@@ -611,7 +614,8 @@ def pl12(panel: Panel) -> Iterator[Hit]:
                 w
                 for w in (num(c.get("allocation_weight")) for c in comps)
                 if w is not None
-            ],
+            ]
+            + ([cash] if comps and cash is not None else []),
             f"{block} allocation weights",
         )
     cur = [

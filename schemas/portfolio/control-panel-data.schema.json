@@ -706,16 +706,26 @@
         },
         "source_sha256": { "$ref": "#/$defs/hash" },
         "weight_authority": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["as_of_date", "normalization", "policy_id"],
-          "properties": {
-            "as_of_date": { "type": "string", "format": "date" },
-            "normalization": { "const": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER" },
-            "policy_id": { "const": "PORT-DEPENDENCE-1" }
-          }
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["as_of_date", "normalization", "policy_id"],
+              "properties": {
+                "as_of_date": { "type": "string", "format": "date" },
+                "normalization": { "const": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER" },
+                "policy_id": { "const": "PORT-DEPENDENCE-1" }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["as_of_date", "normalization", "unallocated_cash_weight"],
+              "properties": {"as_of_date": {"type": "string", "format": "date"}, "normalization": {"const": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH"}, "unallocated_cash_weight": {"$ref": "#/$defs/decimal"}}
+            }
+          ]
         },
-        "weight_basis": { "const": "POLICY_PORT_DEPENDENCE_1" }
+        "weight_basis": { "enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"] }
       }
     },
     "dependence_modes": {

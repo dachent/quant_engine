@@ -488,7 +488,7 @@ def base_report() -> dict[str, Any]:
             },
         },
         "dependence_analysis": {
-            "weight_basis": "POLICY_PORT_DEPENDENCE_1",
+            "weight_basis": "CURRENT_CUTOFF",
             "mode_summaries": {
                 "LIVE_ONLY": mode,
                 "LIVE_PLUS_BACKTEST": copy.deepcopy(mode),
@@ -1160,48 +1160,19 @@ def build(root: Path, spec: Spec | None = None) -> Path:
     return gen_dir
 
 
-def _policy_fixture(root: Path, alpha: str = "1", beta: str = "5") -> Path:
-    """Independent policy constants; never derived from the observed report."""
-    path = root / "contracts" / "portfolio-dependence-policy-v1.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(
-        _dump(
-            {
-                "policy_id": "PORT-DEPENDENCE-1",
-                "allocation_authority": {"as_of_date": "2026-08-16"},
-                "series": [
-                    {
-                        "strategy_id": "alpha",
-                        "series_id": "Alpha",
-                        "allocation_weight": alpha,
-                    },
-                    {
-                        "strategy_id": "beta",
-                        "series_id": "Beta",
-                        "allocation_weight": beta,
-                    },
-                ],
-            }
-        )
-    )
-    return root
-
-
 def run(
     gen_dir: Path,
     expected: list[dict[str, Any]] | None = None,
     *,
     repo_root: Path | None = None,
 ) -> list[checks.Finding]:
-    if repo_root is None:
-        repo_root = _policy_fixture(gen_dir.parent / "test-authority")
     generation = load_generation(gen_dir)
     context = checks.Context(
         gen=generation,
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
         expected=expected,
-        repo_root=repo_root,
+        repo_root=repo_root or gen_dir.parent / "test-authority",
     )
     return checks.run_checks(context)
 
@@ -1388,7 +1359,7 @@ def test_good_generation_with_matching_expected_has_no_findings(tmp_path: Path) 
     assert run(build(tmp_path), expected) == []
 
 
-def test_n50_w27_n51_current_checks_ignore_labeled_historical_snapshot_and_policy_weights(
+def test_n50_w27_n51_current_checks_ignore_labeled_historical_snapshot(
     tmp_path: Path,
 ) -> None:
     """N50 (RED): historical snapshot values never stand in for cutoff capital."""
@@ -1396,10 +1367,6 @@ def test_n50_w27_n51_current_checks_ignore_labeled_historical_snapshot_and_polic
     def historical_only(report: dict[str, Any]) -> None:
         report["allocation_history"][1]["current_value_usd"] = "900"
         report["allocation_history"][1]["systematic_weight"] = "0.5"
-        for mode in report["dependence_analysis"]["mode_summaries"].values():
-            for block in ("correlation_one", "central_case"):
-                for component in mode[block]["components"]:
-                    component["allocation_weight"] = "0.5"
 
     expected = [
         {
@@ -1412,7 +1379,6 @@ def test_n50_w27_n51_current_checks_ignore_labeled_historical_snapshot_and_polic
     findings = run(
         build(tmp_path, Spec(report=[historical_only])),
         expected,
-        repo_root=_policy_fixture(tmp_path / "equal-policy", "1", "1"),
     )
     assert not [
         finding
@@ -1458,7 +1424,7 @@ def test_n50_w27_n51_rejects_missing_or_unknown_historical_weight_labels(
         ("LIVE_PLUS_BACKTEST", "central_case"),
     ],
 )
-def test_n50_w27_n51_policy_weight_is_checked_against_independent_authority(
+def test_n50_w27_n51_stress_weight_is_checked_against_current_capital(
     tmp_path, mode, block
 ):
     def change(report):
@@ -1474,65 +1440,22 @@ def test_n50_w27_n51_policy_weight_is_checked_against_independent_authority(
 
 
 @pytest.mark.parametrize(
-    "fault", ["missing", "negative", "nan", "zero", "duplicate", "wrong_id"]
+    "fault", ["missing_basis", "unknown_basis", "policy_basis", "older_weights"]
 )
-def test_n50_w27_n51_unusable_policy_fails_closed(tmp_path, fault):
-    root = _policy_fixture(tmp_path / "policy")
-    path = root / "contracts" / "portfolio-dependence-policy-v1.json"
-    data = json.loads(path.read_text())
-    if fault == "missing":
-        path.unlink()
-    else:
-        if fault in {"negative", "nan", "zero"}:
-            for row in data["series"]:
-                row["allocation_weight"] = {
-                    "negative": "-1",
-                    "nan": "NaN",
-                    "zero": "0",
-                }[fault]
-        elif fault == "duplicate":
-            data["series"].append(data["series"][0].copy())
-        else:
-            data["policy_id"] = "WRONG"
-        path.write_bytes(_dump(data))
-    found = run(build(tmp_path / "generation"), repo_root=root)
-    assert any(
-        f.check_id == "returns.allocation_weight_sets" and f.klass in checks.BLOCKERS
-        for f in found
-    )
+def test_n50_w27_n51_stress_weights_other_than_the_cutoff_fail_closed(tmp_path, fault):
+    """Kill test: a stress figure on an August weight set passed as a December figure."""
 
-
-@pytest.mark.parametrize(
-    "fault",
-    [
-        "missing_basis",
-        "unknown_basis",
-        "wrong_date",
-        "wrong_policy",
-        "wrong_normalization",
-    ],
-)
-def test_n50_w27_n51_dependence_basis_and_present_authority_fail_closed(
-    tmp_path, fault
-):
     def change(report):
         block = report["dependence_analysis"]
         if fault == "missing_basis":
             block.pop("weight_basis")
-        elif fault == "unknown_basis":
-            block["weight_basis"] = "UNKNOWN"
+        elif fault == "older_weights":
+            block["weight_authority"] = {"as_of_date": "2026-08-16"}
         else:
-            block["weight_authority"] = {
-                "as_of_date": "2026-08-16",
-                "policy_id": "PORT-DEPENDENCE-1",
-                "normalization": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER",
-            }
-            key, value = {
-                "wrong_date": ("as_of_date", CUTOFF),
-                "wrong_policy": ("policy_id", "WRONG"),
-                "wrong_normalization": ("normalization", "NONE"),
+            block["weight_basis"] = {
+                "unknown_basis": "UNKNOWN",
+                "policy_basis": "POLICY_PORT_DEPENDENCE_1",
             }[fault]
-            block["weight_authority"][key] = value
 
     found = run(build(tmp_path, Spec(report=[change])))
     assert any(
@@ -2026,9 +1949,8 @@ CASES: dict[str, tuple[str, str, Spec]] = {
     ),
     "allocation_weights": (
         "returns.allocation_weight_sets",
-        # The POLICY component contradicts independent policy authority, rather
-        # than another displayed CURRENT weight set.
-        checks.BLOCKER_AUTHORITY,
+        # the stress test weight contradicts the strategy's current share of capital
+        checks.BLOCKER_INVARIANT,
         Spec(
             report=[
                 _set(
@@ -5530,7 +5452,7 @@ def test_without_crosswalk_fails_closed_instead_of_self_reference(
         gen=generation,
         cutoff=checks.date(2026, 9, 17),
         cutoff_source="test",
-        repo_root=_policy_fixture(tmp_path / "policy"),
+        repo_root=tmp_path / "policy",
     )
     findings = checks.run_checks(context)
     assert {(f.check_id, f.klass) for f in findings} == {
@@ -5683,10 +5605,7 @@ def _cli(*args: str) -> int:
 
 
 def test_cli_good_exits_zero_and_writes_contract_document(tmp_path: Path) -> None:
-    def use_current_cutoff_weights(report: dict[str, Any]) -> None:
-        report["dependence_analysis"]["weight_basis"] = "CURRENT_CUTOFF"
-
-    gen_dir = build(tmp_path, Spec(report=[use_current_cutoff_weights]))
+    gen_dir = build(tmp_path)
     assert _cli(str(gen_dir)) == 0
     out = gen_dir.parent.parent / "validation" / GEN / "findings.json"
     raw = out.read_bytes()
@@ -5906,20 +5825,11 @@ def test_n50_w27_n51_default_alias_date_dedup_preserves_divergence(tmp_path, cas
     assert dated[0].klass == checks.BLOCKER_AUTHORITY
 
 
-@pytest.mark.parametrize("surface", ["historical", "policy"])
-def test_n50_w27_n51_date_authority_requires_exact_iso(tmp_path, surface):
-    policy = _policy_fixture(tmp_path / "policy")
-
+def test_n50_w27_n51_date_authority_requires_exact_iso(tmp_path):
     def mutate(report):
-        if surface == "historical":
-            report["allocation_history"][1]["as_of_date"] = CUTOFF + "garbage"
+        report["allocation_history"][1]["as_of_date"] = CUTOFF + "garbage"
 
-    if surface == "policy":
-        path = policy / "contracts" / "portfolio-dependence-policy-v1.json"
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        payload["allocation_authority"]["as_of_date"] = "2026-08-16garbage"
-        path.write_bytes(_dump(payload))
-    found = run(build(tmp_path, Spec(report=[mutate])), repo_root=policy)
+    found = run(build(tmp_path, Spec(report=[mutate])))
     assert any(
         f.check_id == "returns.allocation_weight_sets"
         and f.klass == checks.BLOCKER_AUTHORITY

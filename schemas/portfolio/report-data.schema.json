@@ -406,7 +406,7 @@
           }
         },
         "weight_authority": {"$ref": "#/$defs/weight_authority"},
-        "weight_basis": {"const": "POLICY_PORT_DEPENDENCE_1"}
+        "weight_basis": {"enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"]}
       },
       "allOf": [
         {
@@ -2782,14 +2782,24 @@
     "historical_weight_basis": {"type": "string", "pattern": "^HISTORICAL_SNAPSHOT_[0-9]{4}_[0-9]{2}_[0-9]{2}$"},
     "weight_basis": {"type": "string", "pattern": "^(?:CURRENT_CUTOFF|POLICY_PORT_DEPENDENCE_1|HISTORICAL_SNAPSHOT_[0-9]{4}_[0-9]{2}_[0-9]{2})$"},
     "weight_authority": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["as_of_date", "normalization", "policy_id"],
-      "properties": {
-        "as_of_date": {"type": "string", "format": "date"},
-        "normalization": {"const": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER"},
-        "policy_id": {"const": "PORT-DEPENDENCE-1"}
-      }
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["as_of_date", "normalization", "policy_id"],
+          "properties": {
+            "as_of_date": {"type": "string", "format": "date"},
+            "normalization": {"const": "NORMALIZE_WITHIN_OWNER_APPROVED_REQUIRED_DEPENDENCE_PERIMETER"},
+            "policy_id": {"const": "PORT-DEPENDENCE-1"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["as_of_date", "normalization", "unallocated_cash_weight"],
+          "properties": {"as_of_date": {"type": "string", "format": "date"}, "normalization": {"const": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH"}, "unallocated_cash_weight": {"$ref": "#/$defs/decimal"}}
+        }
+      ]
     },
     "dependence_age_evidence": {
       "type": "object",
@@ -3705,8 +3715,8 @@
               "if": {"properties": {"metric": {"const": "Correlation-one stress"}}, "required": ["metric"]},
               "then": {
                 "required": ["weight_basis"],
-                "properties": {"weight_basis": {"anyOf": [{"const": "POLICY_PORT_DEPENDENCE_1"}, {"$ref": "#/$defs/historical_weight_basis"}]}},
-                "allOf": [{"if": {"properties": {"weight_basis": {"const": "POLICY_PORT_DEPENDENCE_1"}}, "required": ["weight_basis"]}, "then": {"required": ["weight_authority"]}}]
+                "properties": {"weight_basis": {"anyOf": [{"enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"]}, {"$ref": "#/$defs/historical_weight_basis"}]}},
+                "allOf": [{"if": {"properties": {"weight_basis": {"enum": ["CURRENT_CUTOFF", "POLICY_PORT_DEPENDENCE_1"]}}, "required": ["weight_basis"]}, "then": {"required": ["weight_authority"]}}]
               }
             }
           }

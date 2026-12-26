@@ -911,6 +911,27 @@ def test_correlation_one_stress_row_is_labeled_with_the_policy_weights() -> None
     }
 
 
+def test_correlation_one_stress_row_is_labeled_with_the_current_weights() -> None:
+    current = {"as_of_date": "2026-12-18", "unallocated_cash_weight": "0.25"}
+    dependence = {
+        "status": "AVAILABLE",
+        "mode_summaries": {
+            "LIVE_ONLY": {
+                "correlation_one": {"loss": "0.31", "current_weights": current},
+                "central_case": {"loss": "0.2"},
+            }
+        },
+    }
+    rows = reporter._portfolio_summary(_world(), None, dependence, _controls())
+
+    stress = _summary(rows, "Correlation-one stress")
+    assert stress["weight_basis"] == "CURRENT_CUTOFF"
+    assert stress["weight_authority"] == {
+        **current,
+        "normalization": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH",
+    }
+
+
 def test_dependence_components_are_labeled_with_the_policy_weight_authority(
     tmp_path: Path, full: Any
 ) -> None:

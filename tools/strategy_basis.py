@@ -46,13 +46,9 @@ NOT_RESTATED: Final[tuple[str, ...]] = (
     "implementation_reconciliation_trades",
 )
 # Owner-approved policy inputs (PORT-DEPENDENCE-1) are static owner inputs, not
-# measurements: the dependence allocation weight and the conservative loss fractions of
-# the stress bound.  They are never restated; the dependence payload carries a data
-# derived sensitivity beside them.
-POLICY_CONSTANTS: Final = (
-    "dependence_policy_weight",
-    "dependence_conservative_loss_bound",
-)
+# measurements: the conservative loss fractions of the stress bound.  They are never
+# restated.
+POLICY_CONSTANTS: Final = ("dependence_conservative_loss_bound",)
 _NAMES: Final = {
     "execution_cost": "the execution cost (the parent account's ledger commissions)",
     "model_vs_actual": "the model-versus-actual windows, epochs and portfolio bridge",
@@ -61,7 +57,6 @@ _NAMES: Final = {
         "trade reconciliation"
     ),
     "hwm_numerical_envelope": "the HWM numerical envelope",
-    "dependence_policy_weight": "the dependence policy weight",
     "dependence_conservative_loss_bound": "the dependence conservative loss bound",
 }
 
@@ -225,6 +220,26 @@ def closed_weights(
         context.prec = _NAV_PRECISION
         weights[ids[-1]] = Decimal(1) - sum(weights.values(), Decimal(0))
     return weights
+
+
+def current_weight_label(correlation_one: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The label of dependence components weighted by the current capital.
+
+    ``None`` when the generation does not state cutoff weights: those are the weights the
+    dependence policy pinned, and the caller names that policy instead.
+    """
+
+    current = correlation_one.get("current_weights")
+    if current is None:
+        return None
+    return {
+        "weight_authority": {
+            "as_of_date": str(current["as_of_date"]),
+            "normalization": "SHARE_OF_SYSTEMATIC_CAPITAL_INCLUDING_UNALLOCATED_CASH",
+            "unallocated_cash_weight": str(current["unallocated_cash_weight"]),
+        },
+        "weight_basis": "CURRENT_CUTOFF",
+    }
 
 
 def restate_returns(
