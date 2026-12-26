@@ -226,17 +226,19 @@ def _ai_factor() -> Files:
     }
     held = {
         "positions": [
-            {"ticker": "AAA", "shares": 4, "currentPrice": 10.0, "value": 40.0}
+            {"ticker": "AAA:USA", "shares": 4.4, "currentPrice": 10.0, "value": 44.0}
         ]
     }
     return {
         f"{stem}perfdata_init.json": json.dumps(curve),
-        f"{stem}resource.json": json.dumps({"posCnt": 1, "stats": {"mktVal": 40.0}}),
+        f"{stem}resource.json": json.dumps({"posCnt": 1, "stats": {"mktVal": 44.0}}),
         f"{stem}holdings.json": json.dumps(held),
         f"{stem}trans.csv": _csv(
             "Date,Type,Ticker,Name,Shares,Price,Commiss,Amount,Note",
-            "2026-12-16,BUY,AAA,Name,5,10,0,-50,",
-            "2026-12-17,SELL,AAA,Name,1,10,0,10,",
+            "2026-12-18,SPLIT,AAA,Name,-39.6,,,,Split 0.1 for 1",
+            "2026-12-17,SELL,AAA,Name,-6.0,1,0,6,REBAL",
+            "2026-12-16,BUY,AAA,Name,50.0,1,0,-50,NEW",
+            "2026-12-16,DIV,AAA,Name,,,,5,",
         ),
     }  # fmt: skip
 
@@ -321,8 +323,10 @@ BROKEN: list[tuple[str, str, Callable[[str], str] | None, str, str]] = [
     ("eu_model", "r2g_1764562_transactions_page_0001.json", _swap('"shares": 2', '"shares": 1'), "p123_1764562_trades", "SHARES_DIFFER_FROM_TRADES"),
     ("eu_model", "r2g_1764562_holdings.json", _swap("12/18", "12/14"), "p123_1764562_holdings", "HOLDINGS_OLDER_THAN_THE_MODEL"),
     ("eu_model", "r2g_1764562_perf-full.json", _swap("1.2", "1.3"), "p123_1764562_returns", "CURVE_DOES_NOT_END_ON_THE_MODEL_VALUE"),
-    ("ai_factor", "strategy_1913284_app_investment_holdings.json", _swap('"value": 40.0', '"value": 40.03'), "p123_1913284_account", "VALUE_IS_NOT_CASH_PLUS_POSITIONS"),
+    ("ai_factor", "strategy_1913284_app_investment_holdings.json", _swap('"value": 44.0', '"value": 44.03'), "p123_1913284_account", "VALUE_IS_NOT_CASH_PLUS_POSITIONS"),
     ("ai_factor", "strategy_1913284_app_investment_trans.csv", _without("SELL"), "p123_1913284_trades", "SHARES_DIFFER_FROM_TRADES"),
+    ("ai_factor", "strategy_1913284_app_investment_trans.csv", _without("SPLIT"), "p123_1913284_trades", "SHARES_DIFFER_FROM_TRADES"),
+    ("ai_factor", "strategy_1913284_app_investment_trans.csv", lambda t: t + "2026-12-16,BUY,BBB,Name,9.0,1,0,-9,NEW\n", "p123_1913284_trades", "SHARES_DIFFER_FROM_TRADES"),
     ("tt_qsi_series", "tt-hokey-pokey__holdings-history.json", lambda _t: "<html>", "tt_hokey_pokey_trades", "UNREADABLE"),
 ]  # fmt: skip
 

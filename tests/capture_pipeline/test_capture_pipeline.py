@@ -1069,7 +1069,7 @@ def test_an_item_that_stops_before_the_cutoff_is_stale_and_edited_bytes_do_not_c
     write_captures(cp, tmp_path, p123, "2026-12-11")
     late = {r["item"]: (r["reason"], r["as_of"]) for r in table(p123, tmp_path)}
     assert late["p123_1853536_returns"] == ("ITEM_STALE", "2026-12-11")
-    assert "p123_1853549_returns" not in late  # stopped 2026-11-10, reason stated
+    assert "p123_1942194_returns" not in late  # stopped 2026-10-19, reason stated
     tt = {"tt_qsi_series": real_sources["tt_qsi_series"]}
     write_captures(cp, tmp_path, tt, CUT18)
     chart = "tt-hot-sauce__performance-chart.json"

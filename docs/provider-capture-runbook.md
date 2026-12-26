@@ -85,7 +85,8 @@ stopped simulations are held to the day they ended.
 - **Get:** for each book in the contract, three files taken **together**: daily performance, transactions,
   holdings. Also the dated holdings page of two books, the EU designer model (summary, performance, every
   ledger page, holdings) and the followed AI Factor strategy (performance, account, trades, holdings).
-- **How:** one allowlist with all of it, then **one** run (rehearse it with `run --dry-run`, no login needed):
+- **How:** two allowlists, two runs, one login: the books with `--page-record`, and all `--route` entries (the tool
+  refuses a mixed list). Rehearse both with `run --dry-run`, no login needed:
   `python -m tools.p123_cdp_fetcher make-allowlist --out <a.json> --page-record --book <id> ... --designer-model <id> --route <kind>:<id> ...`,
   then `python -m tools.p123_cdp_fetcher run --cdp-url <port> --allowlist <a.json> --allowlist-sha256 <printed hash> --download-dir <run dir> --as-of <D> --no-reference`.
   Details: `docs/providers/p123-capture.md`.
@@ -98,11 +99,14 @@ stopped simulations are held to the day they ended.
   - EU designer model: the ledger holds as many trades as the site states; the trades net to the held
     shares; the holdings carry the model's last rebalance date; the curve ends on the model's value;
   - AI Factor strategy: as many positions as the site states, adding up to its market value; the trades net
-    to the held shares. **No real trade file of it was ever captured before 2026-12: if this check refuses
-    a file that looks right, keep the login open and compare the two by hand.**
+    to the held shares, splits included (a split row states the change in shares).
 - **Traps:** an empty file with only a header is what the site returns when its page was not ready;
-  download it again. Two stopped simulations hold nothing: the site serves "no rows" and one cash row, and
-  exactly that is accepted.
+  download it again. Two books have no trades or positions to export: the site serves "no rows" and one
+  cash row, and exactly that is accepted. One (1853549) holds other books and is still running; the other
+  (1942194) stopped 2026-10-19 and the site has since emptied its series: keep the capture of 2026-12-20.
+- **`STOP_REAUTH ... an HTML page was served` while signed in** means the site changed what a data address
+  answers, not that the login ended. In 2026-12 it began to send the page shell unless the request carries
+  the page's own headers (`fetch_expression`). Fix the request; do not ask for another login.
 
 ## Quantbase
 

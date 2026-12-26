@@ -662,6 +662,8 @@ ROUTES: tuple[Route, ...] = (
     Route("account_pages", "/app/account/details?id={id}", "", "", "visit"),
 )
 ROUTE_BY_NAME = {item.name: item for item in ROUTES}
+# The page record (``page_record_url``) is read the same way, but only by a book run.
+PAGE_RECORD = Route("page_record", "", "", "p123_investment_resource.json", "json_list")
 # shortcut: every page URL is pinned up front, so a ledger over 200 pages (4,000 rows) stops; raise it then.
 LEDGER_MAX_PAGES = 200
 
@@ -671,14 +673,19 @@ PROBE_EXPRESSION = (
 )
 
 
+_PAGE_REQUEST = re.compile(
+    r"/spr/strategy/model/|/app/investment/(?:perf-data|resource|holdings|transResource)[/?]"
+)
+
+
 def fetch_expression(url: str) -> str:
     """The one pinned in-page GET: same origin, cookies, no redirect, bytes as base64."""
 
-    # The designer JSON endpoints answer HTTP 400 unless the request carries the page's own
-    # angular_req marker and a JSON accept header (a bare fetch is refused by the server).
+    # These JSON endpoints need the page's own angular_req marker and a JSON accept header: a
+    # bare fetch gets HTTP 400 (designer) or the HTML page shell (investment), signed in or not.
     headers = (
         ",headers:{accept:'application/json, text/plain, */*',angular_req:'1'}"
-        if "/spr/strategy/model/" in url
+        if _PAGE_REQUEST.search(url)
         else ""
     )
     return (
@@ -1563,7 +1570,7 @@ def run_p123(
             raise FetchRefused("REFERENCE_UNREADABLE") from exc
     fetch_designers = bool(allowlist.designer_models) and not skip_designer_models
     fetch_page = allowlist.page_record
-    network_read = fetch_designers or fetch_page
+    network_read = fetch_designers
     if not allowlist.books and not fetch_designers and not fetch_page:
         raise FetchRefused("ALLOWLIST_EMPTY")
     urls = allowed_p123_urls(allowlist)
@@ -1578,8 +1585,6 @@ def run_p123(
     navigable = set(urls)
     if fetch_designers:
         navigable |= set(designer_urls)
-    if page_url:
-        navigable.add(page_url)
     incoming, capture, base = _prepare_root(root)
     session = Session(
         transport,
@@ -1591,6 +1596,7 @@ def run_p123(
         no_download_code="STOP_REAUTH",
         clock=clock,
         download_timeout=download_timeout,
+        inpage_expressions=frozenset({fetch_expression(page_url)} if page_url else ()),
     )
     landed: list[Landed] = []
     books: dict[str, dict[str, Any]] = {}
@@ -1616,7 +1622,8 @@ def run_p123(
             session.enable_network()
         if fetch_page:
             relative = "raw/p123_investment_resource.json"
-            digest, size = session.read_json(page_url, capture / relative, list)
+            data, _ = session.fetch_in_page(page_url, PAGE_RECORD, 0)
+            digest, size = _write_new(capture / relative, data), len(data)
             landed.append(Landed("page_record_json", "-", relative, digest, size, None))
             page_info = {
                 "relative_path": relative,
@@ -1758,11 +1765,12 @@ def run_p123(
         ],
         "safety": {
             "cdp_methods": sorted(
-                ALLOWED_CDP_METHODS - (set() if network_read else NETWORK_CDP_METHODS)
+                (ALLOWED_CDP_METHODS - (set() if network_read else NETWORK_CDP_METHODS))
+                | (INPAGE_CDP_METHODS if fetch_page else set())
             ),
             "body_reads": (
                 "allowlisted page-record and designer-model requests only"
-                if network_read
+                if network_read or fetch_page
                 else "none"
             ),
             "input_events": False,
@@ -2185,12 +2193,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         allowlist = load_allowlist(args.allowlist, args.allowlist_sha256)
         timeout = args.download_timeout
         extra: dict[str, Any] = {"download_timeout": timeout} if timeout else {}
+        if (
+            args.command == "run"
+            and allowlist.routes
+            and (allowlist.books or allowlist.designer_models or allowlist.page_record)
+        ):  # before the dry run, so a rehearsal cannot pass a list the real run refuses
+            raise FetchRefused("ROUTES_MIXED_WITH_BOOKS", "use separate allowlists")
         if args.command == "run" and args.dry_run:
             print(json.dumps(dry_run_plan(allowlist), sort_keys=True))
             return 0
         if args.command == "run" and allowlist.routes:
-            if allowlist.books or allowlist.designer_models or allowlist.page_record:
-                raise FetchRefused("ROUTES_MIXED_WITH_BOOKS", "use separate allowlists")
             args.command = "routes"  # route-only allowlist: no identity check, no as-of
             args.dry_run = False
         if args.command == "routes":

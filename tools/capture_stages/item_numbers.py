@@ -136,12 +136,15 @@ def _p123_other(path: Path) -> None:
         held = _beside(path, "holdings")["positions"]
         net: Counter[str] = Counter()
         for r in trades:
-            net[r["Ticker"]] += {"BUY": 1, "SELL": -1}.get(r["Type"].upper(), 0) * abs(_n(r["Shares"]))  # type: ignore[assignment]  # fmt: skip
-        other = {r["Ticker"] for r in trades if r["Type"].upper() == "SPLIT"}
-        _need(
-            all(abs(net[r["ticker"]] - r["shares"]) <= 0.51 for r in held if r["ticker"] not in other),
-            "SHARES_DIFFER_FROM_TRADES",
-        )  # fmt: skip
+            if r["Type"].upper() in (
+                "BUY",
+                "SELL",
+                "SPLIT",
+            ):  # signed; a split row is the change
+                net[r["Ticker"]] += _n(r["Shares"])  # type: ignore[assignment]
+        for r in held:  # holdings say AKO.B:USA, trades AKO.B
+            net[r["ticker"].partition(":")[0]] -= r["shares"]
+        _need(all(abs(n) <= 0.51 for n in net.values()), "SHARES_DIFFER_FROM_TRADES")
         return
     doc = _json(path)
     _need(bool(doc), "NO_ROWS")
@@ -509,10 +512,17 @@ CHECKS: dict[str, Callable[[Path, Path, str], None]] = {
 }
 
 
+# a book that holds other books: the site exports no trades or positions for it
+BOOK_OF_BOOKS = "strategy_1853549_"
+
+
 def problem(source_id: str, item: cp.Item, path: Path, root: Path) -> str | None:
     """The stable code of what is wrong with ``path``, or None. ``root`` is the recorded run that holds it."""
-    if source_id == "p123_model_live" and item.ends_on and item.kind != "returns":
-        # a stopped simulation: the site serves "no rows" and the starting cash, nothing else will do
+    if (
+        source_id == "p123_model_live"
+        and (item.ends_on or path.name.startswith(BOOK_OF_BOOKS))
+        and item.kind != "returns"
+    ):  # nor for a stopped simulation: "no rows" and the starting cash, nothing else will do
         text = path.read_text(encoding="utf-8-sig").replace('"', "")
         empty = "no rows" if item.kind == "holdings" else "Date,Symbol,Type"
         whole = item.kind == "holdings" or ",CASH," in text
