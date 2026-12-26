@@ -64,6 +64,8 @@ def _jh_text(
         f"STATEMENT PERIOD: {start:%m/%d/%Y} - {end:%m/%d/%Y}   {PLAN}",
         f"Opening Balance   $ {opening}",
         f"Closing Balance   ${closing}",
+        # nine tenths of the plan sits in the brokerage account Schwab reports itself
+        f"Brokerage Account   ${Decimal(closing.replace(',', '')) * 9 / 10:,.2f}  90.00% 90%",
         "For the period",
         *rows,
     ]
@@ -315,7 +317,7 @@ def test_a_changed_source_is_refused_by_hash(tmp_path: Path) -> None:
 def test_john_hancock_points_and_carried_difference(tmp_path: Path) -> None:
     catalog, _, _ = gen.build_generation(_jh(tmp_path, second_opening="1,000.00"))
     points = {p["as_of_date"]: p["nav"]["value"] for p in catalog["nav_observations"]}  # type: ignore[index, attr-defined]
-    assert points == {"2026-03-31": "1010.00", "2026-06-30": "1050.00"}
+    assert points == {"2026-03-31": "101.00", "2026-06-30": "105.00"}
     # the second opening is 10.00 below the first closing: carried, never filled
     assert catalog["continuity_breaks"] == [  # type: ignore[comparison-overlap]
         {"statement_id": "jh-2026q2", "opening_minus_prior_closing": "-10.00"}
@@ -376,3 +378,120 @@ def test_nav_rows_have_the_shape_the_ledger_reader_needs(tmp_path: Path) -> None
     assert row["value_basis"] == "ACCOUNT_VALUE"
     assert row["source_artifact_id"] in ids
     assert not {"mapping_status", "provider_id"} & set(row)
+
+
+PAGE = f"""{PLAN}
+Account Overview as of 07/10/2026
+$1,100.00
+Total Account Balance
+Investment Option
+Category
+Market Value
+500 Index Fund (FXAIX)
+$90.00
+8.18%
+Brokerage Account
+$1,010.00
+91.82%
+Total
+$1,100.00
+"""
+
+
+def _with_page(tmp_path: Path, page: str, day: str = "2026-07-10") -> Path:
+    spec_path = _jh(tmp_path)
+    spec = json.loads(spec_path.read_text())
+    spec["sources"].append(
+        {
+            "artifact_id": "john_hancock/account_overview.txt",
+            "as_of_date": day,
+            "role": "BALANCE_PAGE_TEXT",
+            "root_id": "statements",
+            "statement_id": "jh-balance",
+            **_write(tmp_path / "statements", "account_overview.txt", page),
+        }
+    )
+    spec_path.write_text(json.dumps(spec))
+    return spec_path
+
+
+def test_the_balance_page_gives_the_cutoff_value_without_the_brokerage_part(
+    tmp_path: Path,
+) -> None:
+    """Kill test: the 12/18 release counted the brokerage account here and again at Schwab."""
+    catalog, _, _ = gen.build_generation(_with_page(tmp_path, PAGE))
+    last = gen.latest_on_or_before(catalog, ACCOUNT, date(2026, 7, 10))
+    assert last is not None
+    assert (last["as_of_date"], last["nav"]["value"]) == ("2026-07-10", "90.00")
+
+
+@pytest.mark.parametrize(
+    ("page", "day", "match"),
+    [
+        (PAGE.replace("$90.00", "$91.00"), "2026-07-10", "differ from balance"),
+        (PAGE.replace("Brokerage Account", "Other"), "2026-07-10", "not recognised"),
+        (PAGE, "2026-07-09", "not the declared date"),
+        (PAGE.replace(PLAN, "Other Plan"), "2026-07-10", "not the declared plan"),
+    ],
+)
+def test_a_wrong_balance_page_is_refused(
+    tmp_path: Path, page: str, day: str, match: str
+) -> None:
+    with pytest.raises(gen.StatementGenerationError, match=match):
+        gen.build_generation(_with_page(tmp_path, page, day))
+
+
+def test_a_statement_without_its_brokerage_part_is_refused() -> None:
+    text = _jh_text(
+        date(2026, 1, 1), date(2026, 3, 31), opening="1.00", items=[], closing="1.00"
+    )
+    with pytest.raises(gen.StatementGenerationError, match="part is not shown"):
+        gen.parse_john_hancock(text.replace("Brokerage Account", "Other"))
+    with pytest.raises(gen.StatementGenerationError, match="does not tie"):
+        gen.parse_john_hancock(text.replace("90.00%", "80.00%"))
+
+
+COMPOSER_PAGE = """Individual
+$100.00
+Jan 1, 2026
+\u2192
+Apr 10, 2026
+Available Cash
+$5.00
+One Strategy
++1.00%
+($1.00)
+$90.00
+$95.00
+"""
+
+
+@pytest.mark.parametrize(
+    ("page", "match"),
+    [(COMPOSER_PAGE, ""), (COMPOSER_PAGE.replace("$95.00", "$85.00"), "differ")],
+)
+def test_the_composer_page_gives_the_cutoff_value(
+    tmp_path: Path, page: str, match: str
+) -> None:
+    """Kill test: the 12/18 release carried Composer's 10/31 statement."""
+    spec_path = _composer(tmp_path)
+    spec = json.loads(spec_path.read_text())
+    spec["sources"].append(
+        {
+            "artifact_id": "composer/portfolio.txt",
+            "as_of_date": "2026-04-10",
+            "role": "BALANCE_PAGE_TEXT",
+            "root_id": "statements",
+            "statement_id": "composer-balance",
+            **_write(tmp_path / "statements", "portfolio.txt", page),
+        }
+    )
+    spec_path.write_text(json.dumps(spec))
+    if match:
+        with pytest.raises(gen.StatementGenerationError, match=match):
+            gen.build_generation(spec_path)
+        return
+    catalog, _, _ = gen.build_generation(spec_path)
+    last = gen.latest_on_or_before(catalog, ACCOUNT, date(2026, 4, 10))
+    assert last is not None
+    assert (last["as_of_date"], last["nav"]["value"]) == ("2026-04-10", "100.00")

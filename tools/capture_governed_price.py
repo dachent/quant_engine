@@ -19,6 +19,7 @@ import sys
 import time
 from typing import Any
 import urllib.request
+from zoneinfo import ZoneInfo
 
 URL = (
     "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
@@ -73,10 +74,12 @@ def pull(
             raise CaptureError(f"no usable chart for {symbol}") from exc
         if len(stamps) != len(closes):
             raise CaptureError(f"{symbol} timestamps and closes differ in length")
+        # a currency bar starts at local midnight: in summer its UTC day is the day before
+        zone = ZoneInfo(res.get("meta", {}).get("exchangeTimezoneName", "UTC"))
         got = 0
         seen: set[str] = set()
         for ts, close in zip(stamps, closes):
-            day = dt.datetime.fromtimestamp(ts, dt.timezone.utc).date().isoformat()
+            day = dt.datetime.fromtimestamp(ts, zone).date().isoformat()
             if start <= day <= end and close is not None:
                 if not isinstance(close, (int, float)) or not math.isfinite(close):
                     raise CaptureError(f"{symbol} has a non-finite close on {day}")

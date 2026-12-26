@@ -5,13 +5,15 @@ Read-only: the CDP probe only lists tabs (one GET to loopback, no proxy) and rea
 reports success; the public probe is one GET of the declared URL.
 
     python tools/capture_refresh.py --cutoff 2026-11-06 --pins <pins.json> --evidence-root <dir> [--contracts <file>]
-    python tools/capture_refresh.py --record <run dir> --source <source_id>
+    python tools/capture_refresh.py --record <run dir> --source <source_id> --cutoff 2026-11-06
+        (IBKR also needs --since <the last release's cutoff>: its statements are pulled day by day)
 
-``--record`` writes the S2 manifest of a finished capture run, ``<evidence root>/<source_id>/<run>/``; the table counts
-only recorded runs. The last line says whether every item is there.
+``--record`` writes the S2 manifest of a finished capture run, ``<evidence root>/<source_id>/<run>/``, and at once checks
+the source: every item there, new enough, numbers closing. ``KEEP <LOGIN> OPEN`` (exit 1) names what to download again;
+``RELEASE <LOGIN>`` (exit 0) is the only signal that a login may be let go. The table counts only recorded runs.
 
-Exit code: 0 fresh; 3 owner action needed (login, window, credential, unreachable, probe error; the table names the
-owner step); 4 ready to capture; 5 only not-wired or unverifiable-by-design sources remain.
+Exit code: 0 fresh; 3 owner action needed (login, window, credential, unreachable, probe error, a file only the owner
+can export; the table names the owner step); 4 ready to capture; 5 only not-wired or unverifiable-by-design sources remain.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ try:  # run as a script or imported as ``tools.capture_refresh``
         CaptureRefused,
         Source,
         hash_files,
+        item_gaps,
         load_sources,
         refresh_table,
     )
@@ -50,6 +53,7 @@ except ImportError:  # pragma: no cover
         CaptureRefused,
         Source,
         hash_files,
+        item_gaps,
         load_sources,
         refresh_table,
     )
@@ -200,6 +204,7 @@ def exit_code(rows: list[dict[str, str]]) -> int:
         "BLOCKED_CREDENTIAL",
         "BLOCKED_UNREACHABLE",
         "BLOCKED_PROBE_ERROR",
+        "NO_CAPTURE_TOOL",  # exported by hand, so only the owner can supply it
     )
     statuses = {r["status"] for r in rows}
     if statuses & set(owner):
@@ -227,7 +232,13 @@ def verdict(rows: Sequence[Mapping[str, str]]) -> str:
     if not gaps:
         return "ITEMS COMPLETE: every declared item reaches the cutoff"
     logins = sorted({r["login"] for r in gaps} - {"-"})
-    return (
+    by_hand = "".join(
+        f"CANNOT PROCEED: {r['item']} is {'missing' if not r['as_of'] else 'too old, it ends ' + r['as_of']}. "
+        f"{r['owner_step']}\n"
+        for r in gaps
+        if r["status"] == "NO_CAPTURE_TOOL"
+    )
+    return by_hand + (
         f"NOT READY TO BUILD: {len(gaps)} item(s) missing or stale; "
         f"logins: {', '.join(logins) or 'none'}"
     )
@@ -249,6 +260,42 @@ def record(run_dir: Path, source: Source) -> int:
     return 0
 
 
+def ibkr_first_day(run_dir: Path) -> str:
+    """The first day the run's Flex statements report, ISO."""
+    days = [
+        f"{d[:4]}-{d[4:6]}-{d[6:]}"
+        for file in run_dir.rglob("*statement.xml")
+        for d in re.findall(r'reportDate="(\d{8})"', file.read_text(encoding="utf-8"))
+    ]
+    return min(days, default="")
+
+
+def release_login(
+    source: Source,
+    sources: Mapping[str, Source],
+    evidence_root: Path,
+    cutoff: str,
+    late: Sequence[tuple[str, str, str, str]] = (),
+) -> int:
+    """QC right after the extract, while the login is live: 0 only when nothing behind this login is missing or wrong."""
+    login = source.provider if source.login_stop else source.source_id
+    behind = [s for s in sources.values() if s.login_stop and s.provider == login]
+    gaps = [*late] + [
+        (s.source_id, item.item_id, reason, end)
+        for s in behind or [source]
+        for item, reason, end in item_gaps(
+            s, pins={}, evidence_root=evidence_root, cutoff=cutoff
+        )
+    ]
+    for gap in gaps:
+        print("  " + "  ".join(gap).rstrip())
+    if gaps:
+        print(f"KEEP {login} OPEN: {len(gaps)} item(s) to download (again)")
+        return 1
+    print(f"RELEASE {login}: every item is here and its numbers close")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cutoff")
@@ -256,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--evidence-root", type=Path)
     ap.add_argument("--record", type=Path, metavar="RUN_DIR")
     ap.add_argument("--source")
+    ap.add_argument("--since", help="the last release's cutoff (IBKR)")
     ap.add_argument(
         "--contracts",
         type=Path,
@@ -268,8 +316,26 @@ def main(argv: list[str] | None = None) -> int:
     if a.record:
         if a.source not in sources:
             ap.error("--record needs --source, one of: " + ", ".join(sorted(sources)))
+        if not a.cutoff:
+            ap.error("--record needs --cutoff: the QC runs with it")
+        ibkr = a.source == "ibkr_flex_history"
+        if ibkr and not a.since:
+            ap.error("IBKR needs --since: the last release's cutoff")
         try:
-            return record(a.record, sources[a.source])
+            record(a.record, sources[a.source])
+            first = ibkr_first_day(a.record) if ibkr else ""
+            late = (
+                [(a.source, "ibkr_flex_statement", "ITEM_STARTS_LATE", first)]
+                if ibkr and not "" < first <= a.since
+                else []
+            )
+            return release_login(
+                sources[a.source],
+                sources,
+                a.record.resolve().parents[1],
+                a.cutoff,
+                late,
+            )
         except CaptureRefused as exc:
             hint = (
                 " (a tool wrote its own manifest here: record the directory above it)"

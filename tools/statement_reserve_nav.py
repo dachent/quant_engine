@@ -4,7 +4,7 @@ John Hancock publishes quarterly statements, not a daily feed, and is not a prov
 financial MVP source contract.  The release pins the staged statement generation's catalog
 (path, sha256, size) and the baseline reads it here: each statement closing is an
 account-live NAV point, authoritative from its period end until the day before the next
-point (the last point until the cutoff).  A point dated after the cutoff is never used, and
+point (the last point must be the cutoff itself: an older reserve value is refused).  A point dated after the cutoff is never used, and
 a catalog whose bytes differ from the pin is refused.  A pure function of its inputs.
 """
 
@@ -74,6 +74,10 @@ def statement_reserve_facts(
     if not points:
         return empty
     provider = str(account.get("provider", "")).upper().replace("_", " ")
+    if points[-1][0] != cutoff:
+        raise StatementReserveError(
+            f"{provider} value ends {points[-1][0]}, before the cutoff {cutoff}"
+        )
     if role == "EXCLUDED_IMMATERIAL":
         # Its latest point on or before the cutoff only.  The baseline binds it to the census
         # account, a member of a retained-excluded strategy, so it is counted once, there.

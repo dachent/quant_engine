@@ -6,6 +6,7 @@ asserts that the row for it is FAIL and every other row is still PASS.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
 import hashlib
 import json
@@ -95,7 +96,7 @@ def _prepare(coordination: Path, root: Path, label: str) -> Any:
 
 
 def _roles(tmp: Path, end: str, as_of: str = "2026-08-02") -> Path:
-    """SYNTHETIC financing declaration: one live reserve and one quarterly statement reserve."""
+    """SYNTHETIC financing declaration: one live reserve and one statement reserve."""
 
     def role(alias: str, authority: str, account: str | None, last: str) -> Any:
         window = {"start": "2026-01-01", "end": last, "basis": "STATEMENT_POINTS"}
@@ -117,7 +118,7 @@ def _roles(tmp: Path, end: str, as_of: str = "2026-08-02") -> Path:
         ],
         "sleeve_roles": [
             role("live-01", "ACCOUNT_LIVE", account, end),
-            role("statement-01", "STATEMENT", None, "2026-06-30"),
+            role("statement-01", "STATEMENT", None, end),
         ],
     }  # fmt: skip
     path = tmp / "roles.json"
@@ -126,12 +127,15 @@ def _roles(tmp: Path, end: str, as_of: str = "2026-08-02") -> Path:
 
 
 @pytest.fixture(scope="session")
-def captures(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def captures(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
     """Read-only: every item of the real contract, captured on AS_OF. A test that breaks one copies it first."""
 
     sources = cp.load_sources(pf.CAPTURE_CONTRACT, repo_root=REPO_ROOT)
     root = tmp_path_factory.mktemp("captures")
-    return write_captures(cp, root, sources, AS_OF.isoformat())
+    with pytest.MonkeyPatch.context() as mp:
+        # the stub files hold a date only; test_item_numbers.py covers the numbers
+        mp.setattr(cp, "_numbers_problem", lambda *_a: None)
+        yield write_captures(cp, root, sources, AS_OF.isoformat())
 
 
 def _admissions(tmp: Path) -> list[dict[str, Any]]:
@@ -277,8 +281,7 @@ def test_kill_the_reserve_windows_that_ended_2026_11_06_under_a_new_as_of_date(
     raw = _roles(gworld["tmp"], "2026-11-06", as_of="2026-12-18").read_bytes()
     end, stale = bd._reserve_windows(raw, date(2026, 12, 18), {})
     assert "live-01 admit window ends 2026-11-06" in stale
-    # statement-01 ended more than 100 days before that cutoff too
-    assert "statement-01" in stale and end == "2026-06-30"
+    assert "statement-01" in stale and end == "2026-11-06"
 
 
 def test_kill_the_dependence_snapshot_of_2026_08_16_when_the_build_weights_by_it(
@@ -582,6 +585,18 @@ def test_the_authority_release_and_a_terminal_one_are_never_retired(
         )
 
 
+def _earlier_cutoff(w: dict[str, Any], captures: Path, day: str) -> str:
+    """The captures, with the one-day pages (John Hancock, Composer) taken on that earlier cutoff."""
+
+    copy = w["tmp"] / "captures"
+    shutil.copytree(captures, copy)
+    sources = cp.load_sources(pf.CAPTURE_CONTRACT, repo_root=REPO_ROOT)
+    for sid in ("john_hancock_nav", "composer_balance"):
+        shutil.rmtree(copy / sid)
+        write_captures(cp, copy, {sid: sources[sid]}, day)
+    return str(copy)
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -595,15 +610,22 @@ def test_the_authority_release_and_a_terminal_one_are_never_retired(
     ],
 )
 def test_the_run_cutoff_must_be_the_stated_one_of_release_a_or_b(
-    gworld: dict[str, Any], changes: dict[str, Any]
+    gworld: dict[str, Any], captures: Path, changes: dict[str, Any]
 ) -> None:
+    if day := changes.get("requested_as_of"):
+        root = _earlier_cutoff(gworld, captures, day)
+        _config(gworld, capture_evidence_root=root)
     _config(gworld, **changes)
     _only_fails(gworld, "inputs:cutoff-stated")
 
 
-def test_release_b_is_a_stated_cutoff_too(gworld: dict[str, Any]) -> None:
+def test_release_b_is_a_stated_cutoff_too(
+    gworld: dict[str, Any], captures: Path
+) -> None:
     # B's cutoff lies inside the synthetic captures; a later one fails the capture rows too
     cutoffs = {"A": "2026-08-02", "B": "2026-07-26"}
+    root = _earlier_cutoff(gworld, captures, "2026-07-26")
+    _config(gworld, capture_evidence_root=root)
     _config(
         gworld, release_label="B", requested_as_of="2026-07-26", release_cutoffs=cutoffs
     )

@@ -84,25 +84,23 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    the item to the contract in the same change.
 2. **Log in once.** Exit code 3 means a login or credential is needed: ask the owner for all of them
    in one message. Stages never type credentials, 2FA or captchas.
-3. **Capture every listed item while the logins are live.** Give each tool an output directory
-   `<evidence root>\<source_id>\<run>\`, then record it:
+3. **Capture and check, one login at a time**, as `docs/provider-capture-runbook.md` says for each
+   provider. Give each tool an output directory `<evidence root>\<source_id>\<run>\`, then at once:
 
    ```powershell
-   python tools/capture_refresh.py --record <evidence root>\<source_id>\<run> --source <source_id>
+   python tools/capture_refresh.py --record <evidence root>\<source_id>\<run> --source <source_id> --cutoff <cutoff>
    ```
 
-   Only recorded runs count, and edited bytes do not. A source may have several runs. If the tool
-   wrote its own `capture-manifest.json` in the run directory, give it a subdirectory and record the
-   directory above. A row with status `NO_CAPTURE_TOOL` is exported by hand under the name the
-   contract gives, then recorded the same way.
+   It checks every item behind that login: present, unchanged, new enough, numbers closing.
+   `KEEP <LOGIN> OPEN` means download the named items again now. Only `RELEASE <LOGIN>` lets a login go.
+   Only recorded runs count, and edited bytes do not. If the tool wrote its own
+   `capture-manifest.json` in the run directory, give it a subdirectory and record the directory above.
+   `CANNOT PROCEED: <item>` is a file only the owner can export; ask for it with the logins in step 2.
 4. **Run the table again** until its last line is `ITEMS COMPLETE`. `NOT READY TO BUILD` means
    another capture, never a build with the older file. `CAPTURED_NOT_ADMITTED` means the items are
    there and only S3 and S4 are left: S3 runs the source's freshness rule and closure checks, S4
    copies the hashed files to the evidence root and pins them (`tools/capture_pipeline.py`). Readers
-   open an admitted file only through `captured_input(source_id, name, ...)`. Portfolio123,
-   TuringTrader, Quantbase, Matrixport, GrizzlyBulls, French, Yahoo and the Schwab balances have no
-   S3 adapter yet, so for them the item check is the only gate: it proves the file is there,
-   unchanged and new enough, not that its numbers close.
+   open an admitted file only through `captured_input(source_id, name, ...)`.
 5. **Gate.** Update every hand-kept declaration, then run
 
    ```powershell

@@ -185,6 +185,7 @@ _PATH_STAGES = {
     "schemas/portfolio/model-vs-actual-derive-spec.schema.json": ["panel"],
     # Offline producers and generators: none is imported by a stage handler.
     "tools/capture_governed_price.py": [],
+    "tools/robuxio_capture.py": [],
     "tools/statement_nav_generation.py": [],
     "tools/release_note.py": [],
     "tools/portfolio_model_vs_actual_derive.py": ["panel"],
@@ -291,6 +292,7 @@ _PATH_STAGES = {
     "tools/capture_stages/statement_browser.py": [],
     "tools/capture_stages/recorders.py": [],
     "tools/capture_stages/adapters.py": [],
+    "tools/capture_stages/item_numbers.py": [],
     "tools/capture_stages/chain.py": [],
     # Attaches to the owner's signed-in Portfolio123 tab and saves a fixed,
     # hash-pinned allowlist of read-only exports into a create-only directory; the

@@ -290,6 +290,7 @@ jobs:
           tools/check_plausibility.py
           tools/owner_eyes_render.py
           tools/capture_governed_price.py
+          tools/robuxio_capture.py
           tools/portfolio_model_vs_actual_derive.py
           tools/portfolio_cash_drag.py
           tools/portfolio_cash_drag_spec.py

@@ -121,16 +121,31 @@ QSI_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("qsi-uge", "2007-02-01", ("UGE",), "weekday"),
     ("qsi-upw", "2007-02-01", ("UPW",), "weekday"),
 )
-# Quantbase position-closes closure check: SH, GLD and TQQQ, one group each from first bar.
+# Quantbase position-closes closure check, one group each from first bar.
 QB_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("qb-sh", "2006-06-21", ("SH",), "weekday"),
     ("qb-gld", "2004-11-18", ("GLD",), "weekday"),
     ("qb-tqqq", "2010-02-11", ("TQQQ",), "weekday"),
+    ("qb-shv", "2007-01-11", ("SHV",), "weekday"),
+    ("qb-uvxy", "2011-10-04", ("UVXY",), "weekday"),
 )
 # FX authority for the Matrixport series: Yahoo daily USDC-USD and USDT-USD closes, every UTC day
 # from the FX generation's observed start (portfolio_fx_rates --observed-start 2025-01-01).
 FX_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("fx-usd-stables", "2025-01-01", ("USDC-USD", "USDT-USD"), "every_day"),
+)
+# Every ticker the TuringTrader strategies held since the account opened (2025-11-25) plus a week; the capture QC
+# refuses the file when a strategy holds one that is not here (``TICKER_MISSING``): add it.
+TT_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    (
+        "tt-daily",
+        "2025-11-18",
+        tuple(
+            "ABBV ABT BIL BLK BNY BRK-B CL CMCSA COST DUK GD IBIT JNJ JNK LIN LMT MA MCD MDLZ MDT NEE PEP PFE PG "
+            "SCHW SHY SO SPY TIP TNA TQQQ UBT UDOW UMDD UPRO XLB XLE XLF XLI XLK XLP XLU XLV XLY".split()
+        ),
+        "weekday",
+    ),
 )
 KINDS: Mapping[str, tuple[tuple[str, str, tuple[str, ...], str], ...]] = {
     "base": BASE_GROUPS,
@@ -140,6 +155,7 @@ KINDS: Mapping[str, tuple[tuple[str, str, tuple[str, ...], str], ...]] = {
     "qsi": QSI_GROUPS,
     "qb": QB_GROUPS,
     "fx": FX_GROUPS,
+    "tt": TT_GROUPS,
 }
 MONTHLY_PAYERS = ("BIL", "HYG", "IEF", "LQD", "TLT")
 CRYPTO = ("BTC-USD", "ETH-USD", "USDC-USD", "USDT-USD")

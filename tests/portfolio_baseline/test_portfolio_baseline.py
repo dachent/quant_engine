@@ -5882,9 +5882,9 @@ def test_statement_reserve_pin_carrying_a_role_is_read(tmp_path: Path) -> None:
         "nav_observations": [
             {
                 "account_id": account,
-                "as_of_date": "2026-08-31",
+                "as_of_date": "2026-09-17",
                 "nav": {"currency": "USD", "status": "AVAILABLE", "value": "20"},
-                "record_id": "composer:2026-08-31",
+                "record_id": "composer:2026-09-17",
             }
         ],
     }
@@ -5915,7 +5915,7 @@ def test_statement_reserve_pin_with_a_misspelled_key_is_refused(tmp_path: Path) 
 
 
 def _statement_pin(
-    tmp_path: Path, letter: str, provider: str, role: str
+    tmp_path: Path, letter: str, provider: str, role: str, day: str = "2026-06-30"
 ) -> dict[str, Any]:
     account = "account-" + letter * 16
     catalog = {
@@ -5924,9 +5924,9 @@ def _statement_pin(
         "nav_observations": [
             {
                 "account_id": account,
-                "as_of_date": "2026-06-30",
+                "as_of_date": day,
                 "nav": {"currency": "USD", "status": "AVAILABLE", "value": "20"},
-                "record_id": f"{letter}:2026-06-30",
+                "record_id": f"{letter}:{day}",
             }
         ],
     }
@@ -5948,7 +5948,7 @@ def test_statement_points_bind_to_the_census_account_of_the_provider(
     statement account id never reaches accounts, assignments or NAV rows."""
 
     pin = _statement_pin(tmp_path, "c", "JOHN_HANCOCK", "RESERVE")
-    facts = baseline._statement_reserve_facts([pin], date(2026, 11, 6))
+    facts = baseline._statement_reserve_facts([pin], date(2026, 6, 30))
     assert facts["assignments"] == []
     census = [
         {
@@ -5979,7 +5979,7 @@ def test_statement_reserve_with_census_account_builds_end_to_end(
     spec["schema_version"] = 3
     spec["provider_ledger"] = ref
     spec["statement_reserves"] = [
-        _statement_pin(tmp_path, "c", "JOHN_HANCOCK", "RESERVE"),
+        _statement_pin(tmp_path, "c", "JOHN_HANCOCK", "RESERVE", "2026-07-30"),
     ]
     spec_path.write_text(json.dumps(spec), encoding="utf-8")
 
@@ -6013,7 +6013,7 @@ def test_statement_reserve_with_census_account_builds_end_to_end(
         for r in jh_points
     )
     assert members["account-jh"]["authority"] == "AUTHORITATIVE"
-    assert members["account-jh"]["as_of_date"] == "2026-06-30"
+    assert members["account-jh"]["as_of_date"] == "2026-07-30"
 
 
 def _hist_assignment(
@@ -6868,7 +6868,7 @@ def test_statement_excluded_point_binds_to_the_retained_member_and_counts_once(
     account, so the retained-excluded value is that point exactly once (no extra statement
     addend) and the independent recompute agrees; bound elsewhere it is refused."""
 
-    pin = _statement_pin(tmp_path, "d", "COMPOSER", "EXCLUDED_IMMATERIAL")
+    pin = _statement_pin(tmp_path, "d", "COMPOSER", "EXCLUDED_IMMATERIAL", "2026-09-17")
     facts = baseline._statement_reserve_facts([pin], date(2026, 9, 17))
     assert facts["excluded"] == []
     census = [{"account_id": "acct-z1", "provider": "COMPOSER", "role": "INVESTMENT"}]

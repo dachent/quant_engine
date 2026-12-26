@@ -7,6 +7,7 @@ transport that replays scripted replies and download events. No browser, no netw
 from __future__ import annotations
 
 from collections import deque
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -112,6 +113,16 @@ class FakeBrowser:
                 "body": self.bodies[message["params"]["requestId"]],
                 "base64Encoded": False,
             }
+        elif method == "Runtime.evaluate":
+            url = json.loads(message["params"]["expression"].split("fetch(")[1].split(",{")[0])  # fmt: skip
+            sent, got, _ = (e["params"] for e in self.on_navigate(url, self))
+            reply = {
+                "s": got["response"]["status"],
+                "t": got["response"]["mimeType"],
+                "u": url,
+                "b": base64.b64encode(self.bodies[sent["requestId"]].encode()).decode(),
+            }
+            result = {"result": {"value": json.dumps(reply)}}
         elif method == "Page.navigate":
             if not self.omit_frame_id:
                 result = {"frameId": "FRAME-1"}
@@ -1512,13 +1523,12 @@ def test_page_record_is_saved_first_unmodified_and_listed(tmp_path: Path) -> Non
     assert "raw/p123_investment_resource.json" in {
         a["relative_path"] for a in index["artifacts"]
     }
-    navigations = [
-        m["params"]["url"] for m in browser.sent if m["method"] == "Page.navigate"
-    ]
-    assert navigations[0] == PAGE_URL
-    sent = [m["method"] for m in browser.sent]
-    assert sent.count("Network.enable") == 1
-    assert sent.count("Network.getResponseBody") == 1
+    # opened as a page, the address answers with the HTML shell; only an in-page GET gets JSON
+    reads = [m["params"].get("expression") for m in browser.sent if m["method"] == "Runtime.evaluate"]  # fmt: skip
+    assert reads == [fetcher.fetch_expression(PAGE_URL)]
+    assert "angular_req:'1'" in reads[0]
+    assert "Runtime.evaluate" in manifest["safety"]["cdp_methods"]
+    assert not [m for m in browser.sent if m["params"].get("url") == PAGE_URL]
     assert "Book" not in (root / "p123-fetch-manifest.json").read_text(encoding="utf-8")
 
 
@@ -1558,8 +1568,8 @@ def test_page_record_route_is_in_the_reviewed_contract() -> None:
     [
         ({"mime": "text/html"}, "STOP_REAUTH"),
         ({"status": 401}, "STOP_REAUTH"),
-        ({"body": "{}"}, "STOP_DOWNLOAD_NOT_EXACT"),
-        ({"body": "garbage"}, "STOP_DOWNLOAD_NOT_EXACT"),
+        ({"body": "{}"}, "STOP_SHAPE_UNEXPECTED"),
+        ({"body": "garbage"}, "STOP_SHAPE_UNEXPECTED"),
     ],
 )
 def test_page_record_response_must_be_a_json_list(
@@ -1585,16 +1595,21 @@ def test_page_record_response_must_be_a_json_list(
 def test_page_record_guard_refuses_a_different_stamp() -> None:
     guard = GuardedTransport(
         _Inner(),
-        allowed_urls=frozenset({PAGE_URL}),
+        allowed_urls=frozenset(),
         download_path="D",
-        network_read=True,
+        inpage_expressions=frozenset({fetcher.fetch_expression(PAGE_URL)}),
     )
+    other = fetcher.fetch_expression(PAGE_URL.replace("730", "731"))
     with pytest.raises(FetchRefused):
         guard.send(
             {
                 "id": 1,
-                "method": "Page.navigate",
-                "params": {"url": PAGE_URL.replace("730", "731")},
+                "method": "Runtime.evaluate",
+                "params": {
+                    "expression": other,
+                    "awaitPromise": True,
+                    "returnByValue": True,
+                },
             }
         )
 

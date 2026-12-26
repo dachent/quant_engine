@@ -789,15 +789,20 @@ def test_every_saved_name_carries_the_id() -> None:
             assert "{id}" in route.saved
 
 
-def test_designer_fetch_carries_the_page_request_headers() -> None:
-    designer = fetcher.fetch_expression(
-        "https://www.portfolio123.com/spr/strategy/model/1?dm=true"
-    )
-    other = fetcher.fetch_expression(
-        "https://www.portfolio123.com/app/investment/resource/1"
-    )
-    assert "angular_req:'1'" in designer
-    assert "angular_req" not in other
+@pytest.mark.parametrize(
+    ("path", "marked"),
+    [
+        ("/spr/strategy/model/1?dm=true", True),
+        ("/app/investment/perf-data/1?init=1", True),
+        ("/app/investment/resource/1", True),
+        ("/app/investment/holdings/1", True),
+        ("/app/investment/trans.csv?id=1", False),
+        ("/port_summary.jsp?portid=1", False),
+    ],
+)
+def test_json_fetches_carry_the_page_request_headers(path: str, marked: bool) -> None:
+    expression = fetcher.fetch_expression("https://www.portfolio123.com" + path)
+    assert ("angular_req:'1'" in expression) is marked
 
 
 def test_book_port_summary_route_is_a_named_html_route() -> None:
@@ -875,3 +880,19 @@ def test_a_ledger_route_needs_its_holdings_route_in_the_allowlist() -> None:
     with pytest.raises(FetchRefused) as info:
         _allowlist([("designer_transactions", MODEL)])
     assert info.value.code == "ALLOWLIST_INVALID"
+
+
+@pytest.mark.parametrize("extra", [[], ["--dry-run"]])
+def test_books_and_routes_in_one_list_are_refused_also_by_the_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    payload = fetcher.build_allowlist_bytes([1], routes=[("book_port_summary", 1)])
+    listed = tmp_path / "a.json"
+    listed.write_bytes(payload)
+    fetcher.main(
+        ["run", "--cdp-url", "http://127.0.0.1:9333", "--allowlist", str(listed)]
+        + ["--allowlist-sha256", hashlib.sha256(payload).hexdigest()]
+        + ["--download-dir", str(tmp_path / "out"), "--no-reference"]
+        + ["--as-of", "2026-12-18", *extra]
+    )
+    assert "ROUTES_MIXED_WITH_BOOKS" in capsys.readouterr().out

@@ -33,7 +33,7 @@ from pathlib import Path
 import re
 import shutil
 import time
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import urlsplit
 import uuid
 
@@ -57,7 +57,7 @@ REQUIRED_KEYS = (
 ITEM_KINDS = (
     "returns", "trades", "holdings", "nav", "cash", "prices", "signals", "factors", "model",
 )  # fmt: skip
-END_RULES = ("LAST_DATE", "CAPTURED", "ENDED")
+END_RULES = ("LAST_DATE", "ON_CUTOFF", "CAPTURED", "ENDED")
 SOURCE_KEYS = set(REQUIRED_KEYS) | {
     "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params",
 }  # fmt: skip
@@ -135,6 +135,7 @@ class Item:
     max_lag_days: int = 0
     ends_on: str | None = None
     reason: str | None = None
+    dated_by: str | None = None  # the item of the same run that carries the date
 
 
 @dataclass(frozen=True)
@@ -224,7 +225,8 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         end = r["end"]
         if (
             set(r) != {"id", "kind", "file", "tool", "end"}
-            or set(end) - {"rule", "field", "max_lag_days", "ends_on", "reason"}
+            or set(end)
+            - {"rule", "field", "max_lag_days", "ends_on", "reason", "dated_by"}
             or not ID_RE.fullmatch(r["id"])
             or r["id"] in out
             or r["kind"] not in ITEM_KINDS
@@ -240,9 +242,12 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
             raise CaptureRefused("CONTRACT_ITEMS", f"{sid}:{r['id']}")
         if "ends_on" in end:
             _iso(end["ends_on"], "CONTRACT_ITEMS")
-        if (lag or "ends_on" in end or tool is None) and not (
-            isinstance(reason, str) and reason.strip()
-        ):
+        # a file time proves nothing (unzipping resets it): an item without a date of its own names the one that has it
+        undated = end["rule"] in ("CAPTURED", "ENDED") and "field" not in end
+        if (
+            (lag or "ends_on" in end or tool is None)
+            or (undated and "dated_by" not in end)
+        ) and not (isinstance(reason, str) and reason.strip()):
             raise CaptureRefused("CONTRACT_ITEM_REASON", f"{sid}:{r['id']}")
         if (
             tool is not None
@@ -251,8 +256,15 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         ):
             raise CaptureRefused("CONTRACT_STAGE_TOOL_MISSING", f"{sid}:{r['id']}")
         out[r["id"]] = Item(
-            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason,
+            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason, end.get("dated_by"),
         )  # fmt: skip
+    for item in out.values():
+        if item.dated_by is not None and (
+            item.dated_by not in out
+            or out[item.dated_by].dated_by is not None
+            or out[item.dated_by].rule == "CAPTURED"
+        ):
+            raise CaptureRefused("CONTRACT_DATED_BY", f"{sid}:{item.item_id}")
     return tuple(out.values())
 
 
@@ -1255,11 +1267,36 @@ _DAY_RE = re.compile(
 )
 
 
-def _qsi_archive_end(path: Path) -> date:
+_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+_MONTH_RE = re.compile(rf"\b({'|'.join(_MONTHS)}) (\d{{1,2}}), (\d{{4}})\b")
+
+
+def _iso_day(found: re.Match[str]) -> str:
+    return f"{found[3]}-{_MONTHS.index(found[1]) + 1:02d}-{int(found[2]):02d}"
+
+
+def _qsi_archive_end(path: Path) -> date | None:
     """The newest week of a QSI subscription archive, read by the history builder's own reader."""
     import portfolio_strategy_history
 
-    return portfolio_strategy_history.qsi_archive_end(path)
+    try:
+        return portfolio_strategy_history.qsi_archive_end(path)
+    except portfolio_strategy_history.StrategyHistoryError:
+        return None  # not a whole archive: refused as ITEM_NO_DATE
+
+
+def _numbers_problem(source_id: str, item: Item, path: Path, root: Path) -> str | None:
+    """The per-provider numbers check (``capture_stages/item_numbers.py``); imported late, it imports this module."""
+    if TYPE_CHECKING:  # mypy reads this module under its bare name only
+        item_numbers: Any = None
+    else:
+        try:
+            from tools.capture_stages import item_numbers
+        except ImportError:  # a script in tools/ is running
+            from capture_stages import item_numbers
+
+    problem: str | None = item_numbers.problem(source_id, item, path, root)
+    return problem
 
 
 def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
@@ -1268,7 +1305,9 @@ def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
     never an observation, so it does not count."""
     if path.suffix == ".zip":
         return _qsi_archive_end(path)
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    text = _MONTH_RE.sub(
+        _iso_day, path.read_text(encoding="utf-8-sig", errors="replace")
+    )
     if column is None:
         found: Iterable[str] = [text]
     elif path.suffix == ".csv":
@@ -1276,7 +1315,12 @@ def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
     elif path.suffix in (".json", ".xml"):
         found = re.findall(rf"\b{re.escape(column)}\"?\s*[:=]\s*\"([^\"]*)", text)
     else:
-        found = [line for line in text.splitlines() if column in line]
+        lines = text.splitlines()
+        found = [line for line in lines if column in line]
+        # a page puts the value under its label: the label alone on a line dates the next one
+        found += [
+            b for a, b in zip(lines, lines[1:], strict=False) if a.strip() == column
+        ]
     days = []
     for value in found:
         for y1, m1, d1, m2, d2, y2, y3, m3, d3 in _DAY_RE.findall(value):
@@ -1319,13 +1363,27 @@ def item_gaps(
     source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
 ) -> list[tuple[Item, str, str]]:
     """The items of ``source`` the evidence does not hold up to the cutoff, as (item, reason, newest end found). Reasons:
-    ``ITEM_MISSING``, ``ITEM_TAMPERED`` (bytes differ from the manifest), ``ITEM_NO_DATE``, ``ITEM_STALE``."""
+    ``ITEM_MISSING``, ``ITEM_TAMPERED`` (bytes differ from the manifest), ``ITEM_NO_DATE``, ``ITEM_STALE``,
+    ``ITEM_NUMBERS_<code>`` (new enough, but its numbers do not close: download it again)."""
     cut = _iso(cutoff, "BAD_CUTOFF")
     runs = (
         _capture_runs(source.source_id, pins=pins, evidence_root=evidence_root)
         if evidence_root is not None
         else []
     )
+    by_id = {item.item_id: item for item in source.items}
+
+    def dated(
+        item: Item, root: Path, captured_on: date, files: Mapping[str, Any]
+    ) -> date | None:
+        ends = [
+            _last_date(root / name, item.field, captured_on)
+            for name in files
+            if fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}")
+            and (root / name).is_file()
+        ]
+        return max((e for e in ends if e is not None), default=None)
+
     gaps = []
     for item in source.items:
         need = cut - timedelta(days=item.max_lag_days)
@@ -1341,11 +1399,20 @@ def item_gaps(
                     reason = "ITEM_TAMPERED" if best is None else reason
                     continue
                 end: date | None = captured_on
-                if item.rule == "LAST_DATE" or item.field is not None:
+                if item.dated_by is not None:
+                    end = dated(by_id[item.dated_by], root, captured_on, files)
+                elif item.rule == "LAST_DATE" or item.field is not None:
                     end = _last_date(path, item.field, captured_on)
                 if end is None:
                     reason = "ITEM_NO_DATE" if best is None else reason
+                elif item.rule == "ON_CUTOFF" and end > cut:
+                    reason = "ITEM_AFTER_CUTOFF" if best is None else reason
                 elif best is None or end > best:
+                    if end >= need and (
+                        bad := _numbers_problem(source.source_id, item, path, root)
+                    ):
+                        reason = f"ITEM_NUMBERS_{bad}"
+                        continue
                     reason, best = "ITEM_STALE", end
         if best is None or best < need:
             gaps.append((item, reason, best.isoformat() if best else ""))
