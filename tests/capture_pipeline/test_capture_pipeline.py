@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 import json
+import os
 import shutil
 from pathlib import Path
+import sys
 import threading
 
 import pytest
@@ -19,6 +22,9 @@ from tools.capture_stages import statement_browser as sb
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "contracts" / "capture-sources-v1.json"
 CUT = "2026-11-06"
+sys.path[:0] = [str(ROOT / "tools"), str(Path(__file__).parent)]
+
+from synthetic_captures import write_captures  # noqa: E402
 
 
 def write_contract(tmp_path: Path, mutate=None) -> Path:
@@ -56,7 +62,11 @@ def sources_of(s):
 
 def test_real_contract_loads_with_real_readers_and_tools():
     s = cp.load_sources(CONTRACT, repo_root=ROOT)
-    assert len(s) == 11 and all(x.closure_checks for x in s.values())
+    assert (
+        len(s) == 14
+        and all(x.items for x in s.values())
+        and all(x.closure_checks for x in s.values())
+    )
     assert s["matrixport_margin"].transport == "CREDENTIAL_MANAGER"
 
 
@@ -980,7 +990,8 @@ def test_cli_real_contract_exit_code_and_table(tmp_path, capsys, monkeypatch):
     for token in (
         "BLOCKED_LOGIN",
         "sign in to SCHWAB",
-        "BLOCKED_NOT_WIRED",
+        "NO_CAPTURE_TOOL",
+        "NOT READY TO BUILD",
         "BLOCKED_CREDENTIAL",
         "BIT.com-API",
         "schwab_daily_cash",
@@ -993,6 +1004,149 @@ def test_cli_real_contract_exit_code_and_table(tmp_path, capsys, monkeypatch):
     pins.write_text('{"schema_version": 1, "pins": {}}')
     with pytest.raises(SystemExit, match="PIN_SCHEMA"):
         cr.main([*argv[:3], str(pins), *argv[4:]])
+
+
+# ------------------------------------------------------------------ items
+
+CUT18 = "2026-12-18"
+# the P123 items the 2026-12-18 refresh never captured, while its table read as done
+MISSED_ON_2026_12_18 = {
+    "p123_1764562_trades",
+    "p123_1764562_holdings",
+    "p123_1853536_dated_holdings",
+    "p123_1853549_dated_holdings",
+    "p123_1913284_returns",
+    "p123_1913284_account",
+    "p123_1913284_trades",
+    "p123_1913284_holdings",
+}
+
+
+@pytest.fixture
+def real_sources(monkeypatch):
+    monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 12, 14))
+    return cp.load_sources(CONTRACT, repo_root=ROOT)
+
+
+def table(sources, ev, window=cp.WINDOW_LOGIN_WALL):
+    return cp.refresh_table(
+        sources, pins={}, cutoff=CUT18, window_state=lambda _s: window, vault_ok=lambda _r: True,
+        http_ok=lambda _s: True, store_ok=lambda _n: True, evidence_root=ev,
+    )  # fmt: skip
+
+
+def test_kill_the_2026_12_18_capture_names_every_item_it_missed(tmp_path, real_sources):
+    ev = write_captures(cp, tmp_path, real_sources, CUT18, skip=MISSED_ON_2026_12_18)
+    rows = table(real_sources, ev)
+    gaps = [r for r in rows if r["item"] != "*"]
+    assert {r["item"] for r in gaps} == MISSED_ON_2026_12_18
+    assert {r["login"] for r in gaps} == {"PORTFOLIO123"}
+    assert {r["reason"] for r in gaps} == {"ITEM_MISSING"}
+    by_hand = [r["item"] for r in gaps if r["status"] == "NO_CAPTURE_TOOL"]
+    assert by_hand == ["p123_1764562_trades"]
+    assert cr.exit_code(rows) == 3
+    assert cr.verdict(rows).startswith("NOT READY TO BUILD: 8 item(s)")
+    assert "PORTFOLIO123" in cr.verdict(rows)
+
+
+def test_a_complete_capture_asks_for_no_login_and_is_not_called_admitted(
+    tmp_path, real_sources
+):
+    rows = table(real_sources, write_captures(cp, tmp_path, real_sources, CUT18))
+    assert {r["status"] for r in rows} == {"CAPTURED_NOT_ADMITTED"}
+    assert cr.verdict(rows).startswith("ITEMS COMPLETE")
+    assert cr.exit_code(rows) == 5
+
+
+def test_an_item_that_stops_before_the_cutoff_is_stale_and_edited_bytes_do_not_count(
+    tmp_path, real_sources
+):
+    p123 = {"p123_model_live": real_sources["p123_model_live"]}
+    write_captures(cp, tmp_path, p123, "2026-12-11")
+    late = {r["item"]: (r["reason"], r["as_of"]) for r in table(p123, tmp_path)}
+    assert late["p123_1853536_returns"] == ("ITEM_STALE", "2026-12-11")
+    assert "p123_1853549_returns" not in late  # stopped 2026-11-10, reason stated
+    tt = {"tt_qsi_series": real_sources["tt_qsi_series"]}
+    write_captures(cp, tmp_path, tt, CUT18)
+    chart = "tt-hot-sauce__performance-chart.json"
+    (tmp_path / "tt_qsi_series/run1/raw" / chart).write_text('{"x": "2026-12-18" }')
+    gaps = {r["item"]: r["reason"] for r in table(tt, tmp_path) if r["item"] != "*"}
+    assert gaps == {"tt_hot_sauce_returns": "ITEM_TAMPERED"}
+
+
+def test_an_old_subscription_archive_is_stale(tmp_path, real_sources, monkeypatch):
+    tt = {"tt_qsi_series": real_sources["tt_qsi_series"]}
+    write_captures(cp, tmp_path, tt, CUT18)
+    monkeypatch.setattr(cp, "_qsi_archive_end", lambda _p: date(2026, 11, 9))
+    gaps = [r["item"] for r in table(tt, tmp_path) if r["item"] != "*"]
+    assert gaps == ["qsi_subscription_archive"]
+
+
+@pytest.mark.parametrize(
+    "name,text,column,want",
+    [
+        ("a.csv", "\ufefftime,v\n12/17/2026,1\n12/18/2026,2\n", "time", "2026-12-18"),
+        ("a.csv", "d,v\n2026-12-18,1\n", "time", None),
+        ("a.xml", '<r reportDate="20261218" toDate="20261231"/>', "reportDate", "2026-12-18"),
+        ("a.json", '{"dateLast": "2026-12-31", "endDt": "12/18/2026"}', "endDt", "2026-12-18"),
+        ("a.json", '{"1/9/2026": 1, "12/18/2026": 2, "12/31/2026": 3, "n": 20261220}', None, "2026-12-18"),
+        ("a.txt", "Printed 12/20/2026\nSTATEMENT PERIOD: 07/01/2026 - 09/30/2026\n", "STATEMENT PERIOD", "2026-09-30"),
+    ],
+)  # fmt: skip
+def test_last_date_reads_the_named_field_and_ignores_dates_after_the_capture(
+    tmp_path, name, text, column, want
+):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    got = cp._last_date(tmp_path / name, column, date(2026, 12, 21))
+    assert (got.isoformat() if got else None) == want
+
+
+@pytest.mark.parametrize(
+    "mutate,code",
+    [
+        (lambda d: _src(d).pop("items"), "CONTRACT_FIELD_MISSING"),
+        (lambda d: _src(d).update(items=[]), "CONTRACT_ITEMS"),
+        (lambda d: _src(d)["items"][0].update(kind="gossip"), "CONTRACT_ITEMS"),
+        (lambda d: _src(d)["items"][0].update(tool=None), "CONTRACT_ITEM_REASON"),
+        (lambda d: _src(d)["items"][0].update(tool="tools/no.py"), "CONTRACT_STAGE_TOOL_MISSING"),
+        (lambda d: _src(d)["items"][0]["end"].update(max_lag_days=30), "CONTRACT_ITEM_REASON"),
+        (lambda d: _src(d)["items"][0]["end"].update(ends_on=CUT), "CONTRACT_ITEMS"),
+    ],
+)  # fmt: skip
+def test_item_lint(tmp_path, mutate, code):
+    path = write_contract(tmp_path, mutate)
+    assert code_of(cp.load_sources, path, repo_root=ROOT) == code
+
+
+def test_yahoo_items_are_exactly_the_groups_the_capture_tool_fetches(real_sources):
+    import yahoo_refresh_capture as y
+
+    groups = [
+        g[0]
+        for gs in (
+            y.BASE_GROUPS, y.STYLE_GROUPS, y.SECTOR_GROUPS, y.HELD_GROUPS, y.QSI_GROUPS, y.QB_GROUPS, y.FX_GROUPS,
+        )
+        for g in gs
+    ]  # fmt: skip
+    assert [i.file for i in real_sources["yahoo_market_data"].items] == [
+        f"yahoo-{g}-history.json" for g in groups
+    ]
+
+
+def test_record_dates_a_run_by_its_oldest_file(tmp_path, capsys):
+    run = tmp_path / "composer_balance" / "run1"
+    run.mkdir(parents=True)
+    for name, day in (("portfolio.txt", 10), ("documents_2026.txt", 20)):
+        (run / name).write_text("x")
+        stamp = date(2026, 12, day).toordinal() - date(1970, 1, 1).toordinal()
+        os.utime(run / name, (stamp * 86400 + 43200,) * 2)
+    argv = ["--record", str(run), "--source", "composer_balance"]
+    assert cr.main(argv) == 0
+    assert json.loads((run / cp.MANIFEST_NAME).read_text())["captured_on"] == (
+        "2026-12-10"
+    )
+    assert cr.main(argv) == 2 and "CREATE_ONLY_EXISTS" in capsys.readouterr().out
+    assert cr.main([*argv[:3], "p123_model_live"]) == 2
 
 
 def test_exit_code_classes():

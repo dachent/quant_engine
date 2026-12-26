@@ -32,6 +32,8 @@ import shutil
 import sys
 from typing import Any
 
+import build_declarations
+import capture_pipeline
 import release_canary as canary_tool
 import release_driver as driver
 from release_preflight_g1a import G1A_ROWS
@@ -243,6 +245,65 @@ def row_release_inputs(run: driver.Run, env: Env) -> None:
     run.recheck_release_inputs()
 
 
+CAPTURE_CONTRACT = (
+    Path(__file__).resolve().parents[1] / "contracts" / "capture-sources-v1.json"
+)
+
+
+def _first(problems: Sequence[str]) -> str:
+    more = f" and {len(problems) - 8} more" if len(problems) > 8 else ""
+    return "; ".join(problems[:8]) + more
+
+
+def row_capture_items(run: driver.Run, env: Env) -> None:
+    """No build until nothing is missing: every item of the capture contract is recorded, unchanged and reaches the
+    cutoff. ``capture_refresh.py`` prints the same gaps with the logins they need."""
+
+    cutoff = _cutoff(run)
+    pins = capture_pipeline.read_pins(_path(run, "capture_pins"))
+    evidence = _path(run, "capture_evidence_root")
+    sources = capture_pipeline.load_sources(
+        CAPTURE_CONTRACT, repo_root=CAPTURE_CONTRACT.parents[1]
+    )
+    gaps = [
+        f"{sid}/{item.item_id} {reason} {end}".rstrip()
+        for sid, source in sources.items()
+        for item, reason, end in capture_pipeline.item_gaps(
+            source, pins=pins, evidence_root=evidence, cutoff=cutoff
+        )
+    ]
+    if gaps:
+        raise driver.Refusal(f"{len(gaps)} capture item(s) not ready: {_first(gaps)}")
+
+
+def _cutoff(run: driver.Run) -> str:
+    if "requested_as_of" not in run.values:
+        raise driver.Refusal("run config lacks requested_as_of")
+    return run.values["requested_as_of"]
+
+
+def row_declarations(run: driver.Run, env: Env) -> None:
+    """A hand-kept declaration carried forward from an earlier cutoff refuses here, not days later in a full build."""
+
+    bad = build_declarations.refused(build_declarations.check(run.config, _cutoff(run)))
+    if bad:
+        raise driver.Refusal(
+            _first([f"{r['name']} {r['status']}: {r['detail']}" for r in bad])
+        )
+
+
+def row_warm_cache(run: driver.Run, env: Env) -> None:
+    """A run that starts from no fits says so (``cold_run: true``); otherwise an empty base would refit everything."""
+
+    if run.config.get("cold_run") is True:
+        return
+    base = _path(run, "retained_cache_base")
+    if not any(item.is_file() for item in base.rglob("*")):
+        raise driver.Refusal(
+            f"retained_cache_base {base} holds no file: seed it (release_cache_base.py seed) or set cold_run: true"
+        )
+
+
 def spec_pair_mismatch(
     real_spec: Any, replica_spec: Any, real_anchor: Path
 ) -> str | None:
@@ -313,6 +374,13 @@ CONFIG_KEYS = (
     "release_label",
     "requested_as_of",
     "release_inputs_root",
+    "capture_pins",
+    "capture_evidence_root",
+    "account_roles",
+    "cycle_manifest",
+    "cycle_roots_file",
+    "retained_cache_base",
+    "cold_run",
 )
 
 
@@ -378,6 +446,9 @@ ROWS: tuple[tuple[str, Row], ...] = (
     ("config:outside-workspace", row_outside_workspace),
     ("inputs:release-inputs", row_release_inputs),
     ("inputs:cutoff-stated", row_cutoff_stated),
+    ("inputs:capture-items", row_capture_items),
+    ("inputs:declarations", row_declarations),
+    ("cache:warm-base", row_warm_cache),
     ("authority:pointer-graph", row_pointer_graph),
     ("authority:no-stale-prepared", row_no_stale_prepared),
 )

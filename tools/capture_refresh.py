@@ -1,10 +1,14 @@
-"""Weekly capture refresh (#913): S0 for every source that needs a refresh, one table, every login at once.
+"""Capture refresh (#913): every missing or stale item of every source, one table, every login at once.
 
 Attended period-refresh step (``docs/period-refresh-runbook.md``), not a CI job: CI has no credentials or windows.
 Read-only: the CDP probe only lists tabs (one GET to loopback, no proxy) and reads their URLs; the vault probe only
 reports success; the public probe is one GET of the declared URL.
 
     python tools/capture_refresh.py --cutoff 2026-11-06 --pins <pins.json> --evidence-root <dir> [--contracts <file>]
+    python tools/capture_refresh.py --record <run dir> --source <source_id>
+
+``--record`` writes the S2 manifest of a finished capture run, ``<evidence root>/<source_id>/<run>/``; the table counts
+only recorded runs. The last line says whether every item is there.
 
 Exit code: 0 fresh; 3 owner action needed (login, window, credential, unreachable, probe error; the table names the
 owner step); 4 ready to capture; 5 only not-wired or unverifiable-by-design sources remain.
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Mapping, Sequence
+from datetime import date
 import json
 import re
 from pathlib import Path
@@ -26,19 +31,25 @@ from urllib.parse import urlsplit
 
 try:  # run as a script or imported as ``tools.capture_refresh``
     from capture_pipeline import (
+        MANIFEST_NAME,
         WINDOW_ABSENT,
         WINDOW_LOGIN_WALL,
         WINDOW_OK,
+        CaptureRefused,
         Source,
+        hash_files,
         load_sources,
         refresh_table,
     )
 except ImportError:  # pragma: no cover
     from tools.capture_pipeline import (
+        MANIFEST_NAME,
         WINDOW_ABSENT,
         WINDOW_LOGIN_WALL,
         WINDOW_OK,
+        CaptureRefused,
         Source,
+        hash_files,
         load_sources,
         refresh_table,
     )
@@ -166,7 +177,7 @@ def cmdkey_ok(name: str) -> bool:
 
 
 def format_table(rows: list[dict[str, str]]) -> str:
-    head = ("source", "reason", "status", "as_of", "owner_step")
+    head = ("login", "source", "item", "reason", "status", "as_of", "owner_step")
     width = (
         [max(len(h), *(len(r[h]) for r in rows)) for h in head]
         if rows
@@ -198,11 +209,53 @@ def exit_code(rows: list[dict[str, str]]) -> int:
     return 5 if statuses - {"SKIP_FRESH"} else 0
 
 
+def load_pins(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(doc, dict)
+        or doc.get("schema_version") != 2
+        or not isinstance(doc.get("pins"), dict)
+    ):
+        raise SystemExit("PIN_SCHEMA: refusing to treat an unknown pin file as empty")
+    return doc["pins"]  # type: ignore[no-any-return]
+
+
+def verdict(rows: Sequence[Mapping[str, str]]) -> str:
+    gaps = [r for r in rows if r["item"] != "*"]
+    if not gaps:
+        return "ITEMS COMPLETE: every declared item reaches the cutoff"
+    logins = sorted({r["login"] for r in gaps} - {"-"})
+    return (
+        f"NOT READY TO BUILD: {len(gaps)} item(s) missing or stale; "
+        f"logins: {', '.join(logins) or 'none'}"
+    )
+
+
+def record(run_dir: Path, source: Source) -> int:
+    """S2 for a finished run. The capture day is the day of its OLDEST file, so recording late never makes a run newer.
+
+    shortcut: a copy that resets file times looks newer, record the run where the tool wrote it."""
+    run = run_dir.resolve()
+    if run.parent.name != source.source_id:
+        raise CaptureRefused("RUN_DIR_NOT_UNDER_SOURCE", source.source_id)
+    times = [p.stat().st_mtime for p in run.rglob("*") if p.is_file()]
+    if not times:
+        raise CaptureRefused("EMPTY_CAPTURE", source.source_id)
+    day = date.fromtimestamp(min(times)).isoformat()
+    doc = hash_files(run, run / MANIFEST_NAME, source_id=source.source_id, captured_on=day, tool=source.stage_tool or source.source_id)  # fmt: skip
+    print(f"recorded {len(doc['files'])} file(s) of {source.source_id}, captured {day}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--cutoff", required=True)
-    ap.add_argument("--pins", type=Path, required=True)
-    ap.add_argument("--evidence-root", type=Path, required=True)
+    ap.add_argument("--cutoff")
+    ap.add_argument("--pins", type=Path)
+    ap.add_argument("--evidence-root", type=Path)
+    ap.add_argument("--record", type=Path, metavar="RUN_DIR")
+    ap.add_argument("--source")
     ap.add_argument(
         "--contracts",
         type=Path,
@@ -211,21 +264,23 @@ def main(argv: list[str] | None = None) -> int:
         / "capture-sources-v1.json",
     )
     a = ap.parse_args(argv)
-    pins: dict[str, Any] = {}
-    if a.pins.exists():
-        doc = json.loads(a.pins.read_text(encoding="utf-8"))
-        if (
-            not isinstance(doc, dict)
-            or doc.get("schema_version") != 2
-            or not isinstance(doc.get("pins"), dict)
-        ):
-            raise SystemExit(
-                "PIN_SCHEMA: refusing to treat an unknown pin file as empty"
+    sources = load_sources(a.contracts, repo_root=Path(__file__).resolve().parents[1])
+    if a.record:
+        if a.source not in sources:
+            ap.error("--record needs --source, one of: " + ", ".join(sorted(sources)))
+        try:
+            return record(a.record, sources[a.source])
+        except CaptureRefused as exc:
+            hint = (
+                " (a tool wrote its own manifest here: record the directory above it)"
             )
-        pins = doc["pins"]
+            print(f"refused: {exc}{hint if exc.code == 'CREATE_ONLY_EXISTS' else ''}")
+            return 2
+    if not (a.cutoff and a.pins and a.evidence_root):
+        ap.error("--cutoff, --pins and --evidence-root are required")
     rows = refresh_table(
-        load_sources(a.contracts, repo_root=Path(__file__).resolve().parents[1]),
-        pins=pins,
+        sources,
+        pins=load_pins(a.pins),
         cutoff=a.cutoff,
         window_state=cdp_window_state,
         vault_ok=vault_ok,
@@ -234,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
         evidence_root=a.evidence_root,
     )
     print(format_table(rows))
+    print(verdict(rows))
     return exit_code(rows)
 
 

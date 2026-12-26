@@ -280,7 +280,7 @@ names, which lie outside the cycle) and the acceptance-input manifests (B9).
 - a script path that points at another repository (the probe clone): a stage script must be a
   file inside `repo_root`;
 - a stale cache base after a root rewrite: `config_paths` requires `retained_cache_base` to exist
-  and every cycle path to lie inside the cycle;
+  and every cycle path to lie inside the cycle (an empty base is refused by G0 row `cache:warm-base`);
 - a HEAD assertion that no longer holds: the repository must be at `code_commit`, clean, before
   and after each stage; `check` reports it without running anything;
 - findings against the wrong generation: `assert_equal` of the run's panel generation and the
@@ -605,6 +605,9 @@ Only PASS and FAIL exist: a row that cannot be checked fails, and there is no de
 | `config:paths` (pins, graph path rules, `evidence_dest` outside the cycle, no links) | 5, 24 |
 | `config:outside-workspace` (`artifact_inputs`, `pinned_files`, `replica_relative_ok`) | 19 |
 | `inputs:release-inputs`, `inputs:cutoff-stated` (`release_cutoffs` for releases A and B, `release_label`) | 6, 16 |
+| `inputs:capture-items` (`capture_pins`, `capture_evidence_root`): every item of `contracts/capture-sources-v1.json` reaches the cutoff | incomplete 2026-12-18 capture |
+| `inputs:declarations` (`account_roles`, `cycle_manifest`, `cycle_roots_file`): `tools/build_declarations.py` | declarations carried forward, 2026-12-18 |
+| `cache:warm-base` (`retained_cache_base`; a deliberate cold run says `cold_run: true`) | empty cache base, 2026-12-18 |
 | `authority:pointer-graph` (`authority_roots`) | 15 |
 | `authority:no-stale-prepared` | stale PREPARED releases |
 

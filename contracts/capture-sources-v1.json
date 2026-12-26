@@ -29,6 +29,11 @@
   "DERIVE_FROM_RETAINED": "no pull: read-only extract from hashed retained source runs, coverage and identity checked",
   "NEW_STAGE_REQUIRED": "no runnable recorder yet (a derivation library may exist); the source is declared so the refresh lists it and S0 reports BLOCKED_NOT_WIRED"
  },
+ "item_end_rules": {
+  "LAST_DATE": "the newest date in the file (in the named column, key or line; anywhere when no field is named) reaches the cutoff, less max_lag_days",
+  "CAPTURED": "the file carries no usable end date: the capture day reaches the cutoff, less max_lag_days",
+  "ENDED": "the item legitimately ends early: its end reaches ends_on, for the stated reason"
+ },
  "sources": [
   {
    "source_id": "schwab_balances_nav",
@@ -54,7 +59,26 @@
    "admits": [
     "reserve_nav"
    ],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "schwab_holdings", "kind": "holdings", "file": "holdings.v2.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE", "field": "priceDate"}},
+    {"id": "schwab_1825d6880d891d57_nav", "kind": "nav", "file": "balances.historical/account-1825d6880d891d57.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_1825d6880d891d57_trades", "kind": "trades", "file": "pages/account-1825d6880d891d57/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_38b653b91ff43a10_nav", "kind": "nav", "file": "balances.historical/account-38b653b91ff43a10.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_38b653b91ff43a10_trades", "kind": "trades", "file": "pages/account-38b653b91ff43a10/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_61092059d066f056_nav", "kind": "nav", "file": "balances.historical/account-61092059d066f056.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_61092059d066f056_trades", "kind": "trades", "file": "pages/account-61092059d066f056/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_702c489650e59956_nav", "kind": "nav", "file": "balances.historical/account-702c489650e59956.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_702c489650e59956_trades", "kind": "trades", "file": "pages/account-702c489650e59956/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_98f5986706ed53c5_nav", "kind": "nav", "file": "balances.historical/account-98f5986706ed53c5.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_98f5986706ed53c5_trades", "kind": "trades", "file": "pages/account-98f5986706ed53c5/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_a13937e26b8ae46d_nav", "kind": "nav", "file": "balances.historical/account-a13937e26b8ae46d.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_a13937e26b8ae46d_trades", "kind": "trades", "file": "pages/account-a13937e26b8ae46d/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_c63d2a487e019790_nav", "kind": "nav", "file": "balances.historical/account-c63d2a487e019790.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_c63d2a487e019790_trades", "kind": "trades", "file": "pages/account-c63d2a487e019790/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}},
+    {"id": "schwab_cff10c44aedcf5e8_nav", "kind": "nav", "file": "balances.historical/account-cff10c44aedcf5e8.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "schwab_cff10c44aedcf5e8_trades", "kind": "trades", "file": "pages/account-cff10c44aedcf5e8/0000.json", "tool": "tools/schwab_capture_driver.py", "end": {"rule": "CAPTURED"}}
+   ]
   },
   {
    "source_id": "schwab_daily_cash",
@@ -79,7 +103,10 @@
     "statement_cash"
    ],
    "admits": [],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "schwab_cash_balances", "kind": "cash", "file": "schwab-balances-*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED"}}
+   ]
   },
   {
    "source_id": "john_hancock_nav",
@@ -111,7 +138,10 @@
     "nav_identity": {
      "chain": false
     }
-   }
+   },
+   "items": [
+    {"id": "john_hancock_statement", "kind": "nav", "file": "stmt-*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "LAST_DATE", "field": "STATEMENT PERIOD", "max_lag_days": 100, "reason": "quarterly statement; it ends at the last completed quarter"}}
+   ]
   },
   {
    "source_id": "composer_balance",
@@ -142,7 +172,11 @@
     "sum_equals_total": {
      "tol_per_part": "0.005"
     }
-   }
+   },
+   "items": [
+    {"id": "composer_portfolio", "kind": "nav", "file": "portfolio.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED", "max_lag_days": 35, "reason": "immaterial account, checked monthly"}},
+    {"id": "composer_documents", "kind": "nav", "file": "documents_*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "CAPTURED", "max_lag_days": 35, "reason": "immaterial account, checked monthly"}}
+   ]
   },
   {
    "source_id": "ibkr_flex_history",
@@ -167,7 +201,10 @@
    "admits": [
     "reserve_nav"
    ],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "ibkr_flex_statement", "kind": "nav", "file": "*statement.xml", "tool": "packages/ibkr/src/quant_engine/ibkr/capture", "end": {"rule": "LAST_DATE", "field": "reportDate"}}
+   ]
   },
   {
    "source_id": "matrixport_margin",
@@ -193,7 +230,13 @@
     "margin_setting",
     "hwm"
    ],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "matrixport_nav", "kind": "nav", "file": "nav_daily.csv", "tool": "packages/matrixport", "end": {"rule": "LAST_DATE", "field": "day_timestamp_chicago"}},
+    {"id": "matrixport_daily_holdings", "kind": "holdings", "file": "daily_holdings.csv", "tool": "packages/matrixport", "end": {"rule": "LAST_DATE", "field": "chicago_date_at_utc_midnight"}},
+    {"id": "matrixport_holdings", "kind": "holdings", "file": "holdings.csv", "tool": "packages/matrixport", "end": {"rule": "CAPTURED"}},
+    {"id": "matrixport_subscriptions", "kind": "trades", "file": "subscription_details.csv", "tool": "packages/matrixport", "end": {"rule": "CAPTURED"}}
+   ]
   },
   {
    "source_id": "governed_price_tqqq_shv",
@@ -216,7 +259,11 @@
    ],
    "admits": [],
    "owner_declared_ok": false,
-   "probe_url": "https://query1.finance.yahoo.com/v8/finance/chart/TQQQ?range=5d&interval=1d"
+   "probe_url": "https://query1.finance.yahoo.com/v8/finance/chart/TQQQ?range=5d&interval=1d",
+   "items": [
+    {"id": "governed_prices_a", "kind": "prices", "file": "prices-a.csv", "tool": "tools/capture_governed_price.py", "end": {"rule": "LAST_DATE", "field": "date"}},
+    {"id": "governed_prices_b", "kind": "prices", "file": "prices-b.csv", "tool": "tools/capture_governed_price.py", "end": {"rule": "LAST_DATE", "field": "date"}}
+   ]
   },
   {
    "source_id": "p123_model_live",
@@ -241,7 +288,58 @@
    "admits": [
     "model_vs_actual"
    ],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "p123_1049274_returns", "kind": "returns", "file": "strategy_1049274_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1049274_trades", "kind": "trades", "file": "strategy_1049274_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1049274_holdings", "kind": "holdings", "file": "strategy_1049274_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1832531_returns", "kind": "returns", "file": "strategy_1832531_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1832531_trades", "kind": "trades", "file": "strategy_1832531_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1832531_holdings", "kind": "holdings", "file": "strategy_1832531_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1853536_returns", "kind": "returns", "file": "strategy_1853536_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1853536_trades", "kind": "trades", "file": "strategy_1853536_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1853536_holdings", "kind": "holdings", "file": "strategy_1853536_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1853536_dated_holdings", "kind": "holdings", "file": "book_1853536_port_summary.html", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1853545_returns", "kind": "returns", "file": "strategy_1853545_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1853545_trades", "kind": "trades", "file": "strategy_1853545_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1853545_holdings", "kind": "holdings", "file": "strategy_1853545_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1853549_returns", "kind": "returns", "file": "strategy_1853549_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "field": "Date", "ends_on": "2026-11-10", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1853549_trades", "kind": "trades", "file": "strategy_1853549_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "ends_on": "2026-11-10", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1853549_holdings", "kind": "holdings", "file": "strategy_1853549_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "ends_on": "2026-11-10", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1853549_dated_holdings", "kind": "holdings", "file": "book_1853549_port_summary.html", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "ends_on": "2026-11-10", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1886955_returns", "kind": "returns", "file": "strategy_1886955_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1886955_trades", "kind": "trades", "file": "strategy_1886955_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1886955_holdings", "kind": "holdings", "file": "strategy_1886955_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1906462_returns", "kind": "returns", "file": "strategy_1906462_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1906462_trades", "kind": "trades", "file": "strategy_1906462_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1906462_holdings", "kind": "holdings", "file": "strategy_1906462_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1911997_returns", "kind": "returns", "file": "strategy_1911997_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1911997_trades", "kind": "trades", "file": "strategy_1911997_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1911997_holdings", "kind": "holdings", "file": "strategy_1911997_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1934111_returns", "kind": "returns", "file": "strategy_1934111_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1934111_trades", "kind": "trades", "file": "strategy_1934111_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1934111_holdings", "kind": "holdings", "file": "strategy_1934111_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1934112_returns", "kind": "returns", "file": "strategy_1934112_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1934112_trades", "kind": "trades", "file": "strategy_1934112_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1934112_holdings", "kind": "holdings", "file": "strategy_1934112_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1942194_returns", "kind": "returns", "file": "strategy_1942194_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "field": "Date", "ends_on": "2026-10-19", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1942194_trades", "kind": "trades", "file": "strategy_1942194_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "ends_on": "2026-10-19", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1942194_holdings", "kind": "holdings", "file": "strategy_1942194_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "ENDED", "ends_on": "2026-10-19", "reason": "the simulation was stopped; its series ends here and it holds nothing"}},
+    {"id": "p123_1942196_returns", "kind": "returns", "file": "strategy_1942196_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1942196_trades", "kind": "trades", "file": "strategy_1942196_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1942196_holdings", "kind": "holdings", "file": "strategy_1942196_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1958744_returns", "kind": "returns", "file": "strategy_1958744_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "p123_1958744_trades", "kind": "trades", "file": "strategy_1958744_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1958744_holdings", "kind": "holdings", "file": "strategy_1958744_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1764562_model", "kind": "model", "file": "r2g_1764562_dm_true.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "endDt"}},
+    {"id": "p123_1764562_returns", "kind": "returns", "file": "r2g_1764562_perf-full.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1764562_trades", "kind": "trades", "file": "r2g_1764562_transactions.*", "tool": null, "end": {"rule": "CAPTURED", "reason": "no route is known for the designer model trade ledger: export it by hand from the model page, save it under this name and record it"}},
+    {"id": "p123_1764562_holdings", "kind": "holdings", "file": "r2g_1764562_holdings.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1913284_returns", "kind": "returns", "file": "strategy_1913284_app_investment_perfdata_init.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "dateLast"}},
+    {"id": "p123_1913284_account", "kind": "model", "file": "strategy_1913284_app_investment_resource.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1913284_trades", "kind": "trades", "file": "strategy_1913284_app_investment_trans.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}},
+    {"id": "p123_1913284_holdings", "kind": "holdings", "file": "strategy_1913284_app_investment_holdings.json", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED"}}
+   ]
   },
   {
    "source_id": "tt_qsi_series",
@@ -262,7 +360,28 @@
     "coverage"
    ],
    "admits": [],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "tt_hokey_pokey_returns", "kind": "returns", "file": "tt-hokey-pokey__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "tt_hokey_pokey_trades", "kind": "trades", "file": "tt-hokey-pokey__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_hokey_pokey_holdings", "kind": "holdings", "file": "tt-hokey-pokey__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_mach_3_v3_returns", "kind": "returns", "file": "tt-mach-3-v3__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "tt_mach_3_v3_trades", "kind": "trades", "file": "tt-mach-3-v3__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_mach_3_v3_holdings", "kind": "holdings", "file": "tt-mach-3-v3__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_mean_kitty_v2_returns", "kind": "returns", "file": "tt-mean-kitty-v2__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "tt_mean_kitty_v2_trades", "kind": "trades", "file": "tt-mean-kitty-v2__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_mean_kitty_v2_holdings", "kind": "holdings", "file": "tt-mean-kitty-v2__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_quick_change_v2_returns", "kind": "returns", "file": "tt-quick-change-v2__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "tt_quick_change_v2_trades", "kind": "trades", "file": "tt-quick-change-v2__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_quick_change_v2_holdings", "kind": "holdings", "file": "tt-quick-change-v2__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_vix_spritz_aggro_v3_returns", "kind": "returns", "file": "tt-vix-spritz-aggro-v3__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "tt_vix_spritz_aggro_v3_trades", "kind": "trades", "file": "tt-vix-spritz-aggro-v3__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_vix_spritz_aggro_v3_holdings", "kind": "holdings", "file": "tt-vix-spritz-aggro-v3__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_hot_sauce_returns", "kind": "returns", "file": "tt-hot-sauce__performance-chart.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "LAST_DATE"}},
+    {"id": "tt_hot_sauce_trades", "kind": "trades", "file": "tt-hot-sauce__holdings-history.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "tt_hot_sauce_holdings", "kind": "holdings", "file": "tt-hot-sauce__portfolio-holdings.json", "tool": "tools/tt_public_capture.py", "end": {"rule": "CAPTURED"}},
+    {"id": "qsi_subscription_archive", "kind": "returns", "file": "*.zip", "tool": null, "end": {"rule": "LAST_DATE", "max_lag_days": 6, "reason": "weekly file, newest week less than seven days before the cutoff; download the newest subscription archive by hand and record it"}}
+   ]
   },
   {
    "source_id": "vtma_volatis_robuxio_models",
@@ -274,9 +393,9 @@
     "getquantbase.com"
    ],
    "capture_stage": {
-    "mode": "NEW_STAGE_REQUIRED",
-    "tool": null,
-    "derivation": "tools/capture_quantbase_har.py"
+    "mode": "EXISTING_RECORDER",
+    "tool": "tools/quantbase_cdp_har_recorder.py",
+    "derivation": "tools/quantbase_har_to_csv.py"
    },
    "login_stop": true,
    "freshness": {
@@ -286,7 +405,13 @@
     "stability"
    ],
    "admits": [],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "quantbase_volatis_returns", "kind": "returns", "file": "dashboard_Volatis_Strategy_pricehistory.csv", "tool": "tools/quantbase_har_to_csv.py", "end": {"rule": "LAST_DATE", "field": "time"}},
+    {"id": "quantbase_activity", "kind": "trades", "file": "account_activity.csv", "tool": "tools/quantbase_har_to_csv.py", "end": {"rule": "CAPTURED"}},
+    {"id": "quantbase_volatis_holdings", "kind": "holdings", "file": "dashboard_Volatis_Strategy_holdings.csv", "tool": "tools/quantbase_har_to_csv.py", "end": {"rule": "CAPTURED"}},
+    {"id": "quantbase_volatis_rebalances", "kind": "trades", "file": "volatis_strategy_rebalance_history.csv", "tool": "tools/quantbase_har_to_csv.py", "end": {"rule": "CAPTURED"}}
+   ]
   },
   {
    "source_id": "model_vs_actual_audit_input",
@@ -309,7 +434,122 @@
    "admits": [
     "model_vs_actual"
    ],
-   "owner_declared_ok": false
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "model_vs_actual_bridges", "kind": "returns", "file": "audit-bridges-*.json", "tool": "tools/portfolio_model_vs_actual_derive.py", "end": {"rule": "LAST_DATE", "field": "end"}}
+   ]
+  },
+  {
+   "source_id": "grizzlybulls_signals",
+   "provider": "GRIZZLYBULLS",
+   "transport": "BROWSER_SIGNED_IN",
+   "credential_ref": null,
+   "cdp_port": 9333,
+   "window_hosts": [
+    "grizzlybulls.com"
+   ],
+   "capture_stage": {
+    "mode": "EXISTING_RECORDER",
+    "tool": "tools/grizzlybulls_capture.py"
+   },
+   "login_stop": true,
+   "freshness": {
+    "max_age_days": 7
+   },
+   "closure_checks": [
+    "coverage"
+   ],
+   "admits": [],
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "grizzlybulls_live", "kind": "signals", "file": "*-live.body", "tool": "tools/grizzlybulls_capture.py", "end": {"rule": "ENDED", "ends_on": "2026-12-04", "reason": "grizzlybears-vtma closed on this date; signals after it are not used"}},
+    {"id": "grizzlybulls_blended", "kind": "signals", "file": "*-blended.body", "tool": "tools/grizzlybulls_capture.py", "end": {"rule": "ENDED", "ends_on": "2026-12-04", "reason": "grizzlybears-vtma closed on this date; signals after it are not used"}}
+   ]
+  },
+  {
+   "source_id": "yahoo_market_data",
+   "provider": "MARKET_DATA",
+   "transport": "PUBLIC_HTTP",
+   "credential_ref": null,
+   "cdp_port": null,
+   "probe_url": "https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=5d&interval=1d",
+   "capture_stage": {
+    "mode": "EXISTING_RECORDER",
+    "tool": "tools/yahoo_refresh_capture.py"
+   },
+   "login_stop": false,
+   "freshness": {
+    "max_age_days": 7
+   },
+   "closure_checks": [
+    "coverage"
+   ],
+   "admits": [],
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "yahoo_base_proxies", "kind": "prices", "file": "yahoo-base-proxies-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_etfs_2007", "kind": "prices", "file": "yahoo-style-etfs-2007-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_bil", "kind": "prices", "file": "yahoo-style-bil-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_hyg", "kind": "prices", "file": "yahoo-style-hyg-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_iefa_iemg", "kind": "prices", "file": "yahoo-style-iefa-iemg-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_iwx_iwy", "kind": "prices", "file": "yahoo-style-iwx-iwy-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_spxl", "kind": "prices", "file": "yahoo-style-spxl-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_uup", "kind": "prices", "file": "yahoo-style-uup-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_crypto_btc", "kind": "prices", "file": "yahoo-style-crypto-btc-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_style_crypto_eth", "kind": "prices", "file": "yahoo-style-crypto-eth-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_sector_spdrs_2000", "kind": "prices", "file": "yahoo-sector-spdrs-2000-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_sector_xlre", "kind": "prices", "file": "yahoo-sector-xlre-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_sector_xlc", "kind": "prices", "file": "yahoo-sector-xlc-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_sector_bil", "kind": "prices", "file": "yahoo-sector-bil-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_held_closes_2024", "kind": "prices", "file": "yahoo-held-closes-2024-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_bil", "kind": "prices", "file": "yahoo-qsi-bil-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_cure", "kind": "prices", "file": "yahoo-qsi-cure-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_dgp", "kind": "prices", "file": "yahoo-qsi-dgp-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_efo", "kind": "prices", "file": "yahoo-qsi-efo-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_erx", "kind": "prices", "file": "yahoo-qsi-erx-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_fas", "kind": "prices", "file": "yahoo-qsi-fas-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_soxl", "kind": "prices", "file": "yahoo-qsi-soxl-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_spxl", "kind": "prices", "file": "yahoo-qsi-spxl-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_sqqq", "kind": "prices", "file": "yahoo-qsi-sqqq-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_tecl", "kind": "prices", "file": "yahoo-qsi-tecl-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_tmf", "kind": "prices", "file": "yahoo-qsi-tmf-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_tqqq", "kind": "prices", "file": "yahoo-qsi-tqqq-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_tyd", "kind": "prices", "file": "yahoo-qsi-tyd-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_uge", "kind": "prices", "file": "yahoo-qsi-uge-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_upw", "kind": "prices", "file": "yahoo-qsi-upw-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qb_sh", "kind": "prices", "file": "yahoo-qb-sh-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qb_gld", "kind": "prices", "file": "yahoo-qb-gld-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qb_tqqq", "kind": "prices", "file": "yahoo-qb-tqqq-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_fx_usd_stables", "kind": "prices", "file": "yahoo-fx-usd-stables-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}}
+   ]
+  },
+  {
+   "source_id": "french_factors",
+   "provider": "KENNETH_FRENCH",
+   "transport": "PUBLIC_HTTP",
+   "credential_ref": null,
+   "cdp_port": null,
+   "probe_url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html",
+   "capture_stage": {
+    "mode": "EXISTING_RECORDER",
+    "tool": "tools/french_fetch_driver.py"
+   },
+   "login_stop": false,
+   "freshness": {
+    "max_age_days": 7
+   },
+   "closure_checks": [
+    "coverage"
+   ],
+   "admits": [],
+   "owner_declared_ok": false,
+   "items": [
+    {"id": "french_us_factors", "kind": "factors", "file": "F-F_Research_Data_5_Factors_2x3_daily_CSV.json", "tool": "tools/french_fetch_driver.py", "end": {"rule": "CAPTURED", "reason": "published monthly in arrears; g1:public-factor-month checks the month inside"}},
+    {"id": "french_us_momentum", "kind": "factors", "file": "F-F_Momentum_Factor_daily_CSV.json", "tool": "tools/french_fetch_driver.py", "end": {"rule": "CAPTURED", "reason": "published monthly in arrears; g1:public-factor-month checks the month inside"}},
+    {"id": "french_europe_factors", "kind": "factors", "file": "Europe_5_Factors_Daily_CSV.json", "tool": "tools/french_fetch_driver.py", "end": {"rule": "CAPTURED", "reason": "published monthly in arrears; g1:public-factor-month checks the month inside"}},
+    {"id": "french_europe_momentum", "kind": "factors", "file": "Europe_Mom_Factor_Daily_CSV.json", "tool": "tools/french_fetch_driver.py", "end": {"rule": "CAPTURED", "reason": "published monthly in arrears; g1:public-factor-month checks the month inside"}},
+    {"id": "french_us_industries", "kind": "factors", "file": "49_Industry_Portfolios_daily_CSV.json", "tool": "tools/french_fetch_driver.py", "end": {"rule": "CAPTURED", "reason": "published monthly in arrears; g1:public-factor-month checks the month inside"}}
+   ]
   }
  ]
 }

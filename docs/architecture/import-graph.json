@@ -144,6 +144,11 @@
       1
     ],
     [
+      "capture_pipeline",
+      "portfolio_strategy_history",
+      1
+    ],
+    [
       "capture_refresh",
       "capture_pipeline",
       1
@@ -976,6 +981,11 @@
     [
       "release_pre_chain",
       "portfolio_current_dependence",
+      1
+    ],
+    [
+      "release_preflight",
+      "capture_pipeline",
       1
     ],
     [

@@ -27,7 +27,7 @@ import release_ledger_spec as ledger_tool  # noqa: E402
 import release_preflight as pf  # noqa: E402
 from test_release_driver import _graph, world  # noqa: E402,F401
 from test_release_ledger_spec_e2e import real_cycle  # noqa: E402
-from test_release_preflight import gworld  # noqa: E402,F401
+from test_release_preflight import captures, gworld  # noqa: E402,F401
 
 
 def _g1_world(gworld: dict[str, Any], tmp_path: Path) -> dict[str, Any]:
