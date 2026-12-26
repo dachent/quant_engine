@@ -340,3 +340,10 @@ def test_close_blend_refuses_tickers_that_are_not_a_list(tmp_path: Path) -> None
     spec["members"][0]["tickers"] = "AAABBB"
     with pytest.raises(Error, match="tickers must be a list"):
         _run(tmp_path, spec)
+
+
+def test_first_date_leaves_out_a_provider_files_earlier_rows(tmp_path: Path) -> None:
+    spec = _spec(tmp_path)
+    spec["members"][2]["first_date"] = "2024-01-03"
+    _, rows = _run(tmp_path, spec)
+    assert _series(rows, "benchmark:mix") == {"2024-01-04": Decimal("0.03")}

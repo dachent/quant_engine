@@ -4752,7 +4752,7 @@ def _derive_accounts(
             ]
         full_member, full_notes = member, member_notes
         if closed:
-            full_span = Segment(account_id, span.start, None)
+            full_span = Segment(account_id, span.start, final.effective_end)
             try:
                 full_member, full_notes = build_member(source, full_span, cutoff)
                 full_notes.extend(base_notes)
@@ -5142,6 +5142,10 @@ def _derive_strategies_and_portfolio_v3(
     whole active universe and exist only when the systematic total is complete;
     a custody failure makes them and the total NOT_DERIVABLE, never a partial
     numeric total or a zero stand-in.
+
+    A strategy whose funded epochs have all ended stays reported: zero capital, its
+    return to its own end. The cash of an account no strategy holds any more is
+    systematic capital that belongs to no strategy.
     """
 
     fund_providers = _outcome_calculation_contract(
@@ -5153,6 +5157,28 @@ def _derive_strategies_and_portfolio_v3(
     ]
     unresolved = sorted({row.strategy_id for row, _ in unknown_current})
     strategies = sorted({row.strategy_id for row in current} | set(unresolved))
+    ended = sorted(
+        strategy_id
+        for strategy_id in {row.strategy_id for row in membership.funded}
+        - set(strategies)
+        if all(
+            row.effective_end is not None and row.effective_end < cutoff
+            for row in crosswalk.rows
+            if row.strategy_id == strategy_id
+        )
+    )
+    released = sorted(
+        account_id
+        for account_id in {row.account_id for row in membership.funded}
+        if all(
+            row.disposition == INCLUDED
+            and row.effective_end is not None
+            and row.effective_end < cutoff
+            for row in crosswalk.rows
+            if row.account_id == account_id
+        )
+    )
+    reported = sorted({*strategies, *ended})
     portfolio_inputs = (CROSSWALK, MVP_CONTRACT)
     unknown_notes = [reason for _, reason in membership.unknown]
     if unknown_current:
@@ -5168,21 +5194,22 @@ def _derive_strategies_and_portfolio_v3(
             "portfolio",
             None,
             cutoff,
-            strategies,
+            reported,
             "list",
             portfolio_inputs,
             [
                 f"{len(current)} current FUNDED_MEMBERSHIP rows "
                 f"({len({row.account_id for row in current})} accounts) with "
                 "effective_end null and effective_start <= cutoff"
-            ],
+            ]
+            + ([f"ended, still reported at zero: {ended}"] if ended else []),
         )
         output.metric(
             "universe.active_strategy_count",
             "portfolio",
             None,
             cutoff,
-            str(len(strategies)),
+            str(len(reported)),
             "count",
             portfolio_inputs,
         )
@@ -5416,6 +5443,29 @@ def _derive_strategies_and_portfolio_v3(
                 ),
             )
         _strategy_returns(output, strategy_id, membership, sources, cutoff)
+    for strategy_id in ended:
+        capitals[strategy_id] = ZERO
+        output.exact[f"capital:{strategy_id}"] = ZERO
+        output.metric(
+            "capital.strategy.cutoff",
+            strategy_id,
+            None,
+            cutoff,
+            _money(ZERO),
+            "USD",
+            portfolio_inputs,
+            ["every funded epoch ended before the cutoff; it holds no account"],
+        )
+        _strategy_returns(output, strategy_id, membership, sources, cutoff)
+    for account_id in released:
+        last = _last_value(sources[account_id], cutoff)
+        if last is None:
+            systematic_ok = False
+            continue
+        systematic += last[1]
+        systematic_inputs.update(sources[account_id].value_inputs)
+        if last[0] != cutoff:
+            stale_members.append(f"{account_id} {_day(last[0])}")
     if systematic_ok:
         output.exact["systematic"] = systematic
         output.metric(
@@ -5431,6 +5481,11 @@ def _derive_strategies_and_portfolio_v3(
                 "strategies include the separate owner cash line, R8)"
             ]
             + (
+                [f"plus the cash of accounts no strategy holds any more: {released}"]
+                if released
+                else []
+            )
+            + (
                 [
                     "members observed before the cutoff (last raw observation, R6): "
                     + ", ".join(stale_members)
@@ -5440,7 +5495,7 @@ def _derive_strategies_and_portfolio_v3(
             ),
         )
         if systematic > ZERO:
-            for strategy_id in strategies:
+            for strategy_id in reported:
                 output.metric(
                     WEIGHT_METRIC,
                     strategy_id,
@@ -5455,7 +5510,7 @@ def _derive_strategies_and_portfolio_v3(
                     ],
                 )
         else:
-            for strategy_id in strategies:
+            for strategy_id in reported:
                 output.missing(
                     WEIGHT_METRIC,
                     strategy_id,
@@ -5470,7 +5525,7 @@ def _derive_strategies_and_portfolio_v3(
             "a strategy capital, custody cash line, or membership status is "
             "not derivable",
         )
-        for strategy_id in strategies:
+        for strategy_id in reported:
             output.missing(
                 WEIGHT_METRIC,
                 strategy_id,

@@ -41,7 +41,9 @@ def _context(
         "account_manifest": {"rows": manifest},
         "strategies": strategies or [],
     }
-    generation = SimpleNamespace(report=report, panel=panel)
+    generation = SimpleNamespace(
+        report=report, panel=panel, external=SimpleNamespace(crosswalk=None)
+    )
     return checks.Context(
         gen=generation,  # type: ignore[arg-type]
         cutoff=date(2026, 9, 17),

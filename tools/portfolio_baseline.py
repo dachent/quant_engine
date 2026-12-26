@@ -4789,7 +4789,10 @@ def _reconcile_current_capital(
                 recomputed[strategy_id] = (value, day, accounts)
     elif any(row.get("derived_cash") or row.get("account_cash_lines") for row in rows):
         raise BaselineValidationError("custody cash lacks selected authority")
-    capital_check = _strategy_capital_check(rows, scopes, recomputed, valuation_date)
+    unallocated = _recompute_unallocated(assignments, nav, valuation_date)
+    capital_check = _strategy_capital_check(
+        rows, scopes, recomputed, valuation_date, unallocated[0]
+    )
     identity_check = _capital_identity_check(
         current_capital,
         rows,
@@ -4803,7 +4806,7 @@ def _reconcile_current_capital(
         ),
         valuation_date,
         statement_excluded,
-        _recompute_unallocated(assignments, nav, valuation_date),
+        unallocated,
     )
     return [capital_check, identity_check]
 
@@ -4813,6 +4816,7 @@ def _strategy_capital_check(
     scopes: Mapping[str, str],
     recomputed: Mapping[str, tuple[Decimal | None, date | None, tuple[str, ...]]],
     valuation_date: date,
+    unallocated: Decimal | None = Decimal(0),
 ) -> dict[str, Any]:
     mismatches: list[dict[str, Any]] = []
     not_ready_ids: list[str] = []
@@ -4879,9 +4883,10 @@ def _strategy_capital_check(
         for strategy_id in recomputed
         if scopes[strategy_id] == _SCOPE_SYSTEMATIC
     ]
-    if check["status"] == "PASS" and required:  # no row is dated before the cutoff
+    # no row is dated before the cutoff, and any unallocated cash is valued
+    if check["status"] == "PASS" and required and unallocated is not None:
         check["systematic_total_usd"] = decimal_text(
-            _exact_sum(value for value in required if value is not None)
+            _exact_sum([unallocated, *(v for v in required if v is not None)])
         )
     return check
 

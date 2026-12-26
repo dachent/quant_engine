@@ -5269,3 +5269,62 @@ def test_oracle_b_funding_after_funded_end_requires_a_new_epoch():
         observations, [_post_close_flow("-1")], "acct", date(2026, 6, 21)
     )
     assert isinstance(ok, tuple)
+
+
+def test_oracle_v3_b_ended_strategy_keeps_its_return_and_its_cash_stays_systematic(
+    tmp_path: Path,
+):
+    derivation = load_derivation_module()
+    manifest, paths, entries = custody_v3_fixture(tmp_path, amended_custody_policy())
+    ledger_path = paths["provider-ledger.json"]
+    crosswalk_path = paths["account-strategy-current-epoch-crosswalk.json"]
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    crosswalk = json.loads(crosswalk_path.read_text(encoding="utf-8"))
+    # The fixture's Matrixport account has no holdings, which withholds every total.
+    crosswalk["rows"] = crosswalk["rows"][:1]
+
+    def derive() -> tuple[dict[tuple[str, str], dict[str, object]], set[object]]:
+        ledger_path.write_text(json.dumps(ledger), encoding="utf-8")
+        crosswalk_path.write_text(json.dumps(crosswalk), encoding="utf-8")
+        for index, entry in enumerate(entries):
+            for path in (ledger_path, crosswalk_path):
+                if entry["path"] == str(path):
+                    entries[index] = pinned_entry(path)
+        output = derivation.derive(tmp_path, manifest)
+        return (
+            {(row["metric_id"], row["entity"]): row for row in output["metrics"]},
+            {(row["metric_id"], row["entity"]) for row in output["not_derivable"]},
+        )
+
+    before, _ = derive()
+    ledger["nav_observations"] = [
+        nav("gone", "2026-09-01", "100"),
+        nav("gone", "2026-09-10", "110"),
+        nav("gone", "2026-09-17", "110.50"),
+    ]
+    crosswalk["rows"].append(
+        {
+            **included_row("gone", "ended-strategy"),
+            "provider": "SCHWAB",
+            "effective_end": "2026-09-10",
+        }
+    )
+    after, _ = derive()
+    systematic = ("capital.portfolio.systematic.cutoff", "portfolio")
+    assert after[("capital.strategy.cutoff", "ended-strategy")]["value"] == "0.00"
+    assert after[("capital.account.cutoff", "gone")]["value"] == "110.50"
+    assert Decimal(str(after[systematic]["value"])) - Decimal(
+        str(before[systematic]["value"])
+    ) == Decimal("110.50")
+    for level, entity in (("strategy", "ended-strategy"), ("account", "gone")):
+        row = after[(f"twr.{level}", entity)]
+        assert (row["value"], row["as_of"]) == ("0.1000000000", "2026-09-10")
+    assert (
+        "ended-strategy"
+        in after[("universe.active_strategy_ids", "portfolio")]["value"]
+    )
+
+    # An ended account without a value withholds the total instead of dropping it.
+    ledger["nav_observations"] = []
+    unvalued, missing = derive()
+    assert systematic not in unvalued and systematic in missing

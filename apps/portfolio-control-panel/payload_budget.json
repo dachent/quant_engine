@@ -1,7 +1,7 @@
 {
   "basis": "committed_bytes is the measured figure of each block as last raised, and the base of the code ceiling (1.5 x, acceptance/validate/payload_rule.py). Block limits are the reviewed floor: measured + 1 percent rounded up to 1000 B, or up to measured + 5 percent where a justification below records a deliberate raise (release F1, carrier 9: every block re-raised with tools/panel_payload_size.py --raise-all --margin 0.05 on the F1 candidate 6a6bdb2e, so every block carries 5 percent). The physical floors carry at least 5 percent of the limit as headroom over the F1 figures (history entry 6a6bdb2e). Weekly growth is NOT edited here: lint.payload_size computes each limit from the previous committed release (#893), but that relative rule never goes below these floors and never above the ceiling. Raise a floor only by rerunning tools/panel_payload_size.py --raise-all in the change that deliberately grows a block.",
   "committed_bytes": {
-    "total_physical": 413723802,
+    "total_physical": 438043661,
     "index_html": 50371122,
     "dashboard_data_json": 288439398,
     "dashboard_data_js": 45776547,
@@ -137,7 +137,7 @@
   "unlisted_block_max_bytes": 50000,
   "other_blocks_max_bytes": 400000,
   "physical": {
-    "total_bytes": 437276000,
+    "total_bytes": 442425000,
     "index_html_bytes": 53169000,
     "dashboard_data_json_bytes": 321282000,
     "dashboard_data_js_bytes": 50764000
@@ -2446,6 +2446,20 @@
           "limit": 2867000
         }
       }
+    },
+    {
+      "generation": "4d6045f89238baabc7e8e0e93b580ba5b859e40af55bdb6c45bd0e4e3b6a07bc",
+      "margin": 0.01,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "physical": {
+        "total_bytes": {
+          "before": 413723802,
+          "after": 438043661,
+          "previous_limit": 437276000,
+          "limit": 442425000
+        }
+      },
+      "reason": "The 2026-12-18 refresh with calendar-month and calendar-year returns: weekly_returns, decomposition_lenses and leverage_disclosures grew inside their own limits, their sum passed the total. Owner approved the raise 2026-12-24."
     }
   ]
 }

@@ -200,6 +200,11 @@
    "file": "apps/portfolio-control-panel/index.html",
    "pattern": "^(Every series on the weekly tab is compounded from the same accepted daily returns|The current month and year are shown by default|it is never built from weekly returns)",
    "justification": "static method description of the monthly tab; the calendar-period construction from daily returns and the partial marking are enforced by the calendar-period producer tests, not by a payload value"
+  },
+  {
+   "file": "tools/portfolio_performance_tab.py",
+   "pattern": "^(An ended strategy leaves the average after its last week;|any other missing last week makes the mode UNAVAILABLE;)",
+   "justification": "method description of the equal-weight line; the week an ended strategy leaves and the refusal on a missing last week are recomputed by the performance-tab verifier and its ended-strategy tests, not by a payload value"
   }
  ]
 }

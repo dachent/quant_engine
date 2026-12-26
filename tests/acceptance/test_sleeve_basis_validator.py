@@ -419,7 +419,9 @@ def _context(
     report: dict[str, Any] | None = None,
     expected: list[dict[str, Any]] | None = None,
 ) -> checks.Context:
-    gen = SimpleNamespace(panel=panel, report=report or {})
+    gen = SimpleNamespace(
+        panel=panel, report=report or {}, external=SimpleNamespace(crosswalk=None)
+    )
     if facts is not None and "bindings" not in facts:
         # the synthetic facts are bound to the synthetic ledger run's own sources
         facts = {

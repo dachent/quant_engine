@@ -1020,6 +1020,11 @@
     ],
     [
       "release_preflight_g1b",
+      "portfolio_public_decomposition_sources",
+      1
+    ],
+    [
+      "release_preflight_g1b",
       "portfolio_report",
       1
     ],

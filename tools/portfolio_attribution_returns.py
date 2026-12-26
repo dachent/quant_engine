@@ -121,14 +121,18 @@ def _csv_series(member: dict[str, Any], content: bytes) -> list[dict[str, str]]:
     A row where any named column is empty is skipped: a composite is defined
     only where every component has a return. Component weights are equal and
     reset every day (a daily-rebalanced composite).
+    ``first_date`` leaves out a provider file's earlier backtest rows.
     """
 
     series_id, layer, version, source = _identity(member)
     where = member.get("where") or {}
     columns = member.get("value_columns") or [member["value_column"]]
+    first = date.fromisoformat(member["first_date"]) if "first_date" in member else None
     out = []
     for row in _csv_rows(content):
         if any(row.get(key) != value for key, value in where.items()):
+            continue
+        if first and _day(row[member["date_column"]], series_id) < first:
             continue
         cells = [row.get(column, "") for column in columns]
         if any(str(cell).strip() == "" for cell in cells):

@@ -7135,6 +7135,9 @@ def test_unallocated_systematic_cash_is_systematic_not_reserve_or_retained() -> 
     }
     identity = _cc_checks(block, case)[baseline._CAPITAL_IDENTITY_CHECK_ID]
     assert identity["mismatches"] == []
+    capital = _cc_checks(block, case)[baseline._CAPITAL_STRATEGY_CHECK_ID]
+    assert capital["status"] == "PASS"
+    assert Decimal(capital["systematic_total_usd"]) == amount(block, "systematic")
     assert "unallocated_systematic" not in before
 
 

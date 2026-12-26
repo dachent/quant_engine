@@ -3604,6 +3604,17 @@ def _derived_cash_parts(
     return parts
 
 
+def _is_unallocated_systematic(item: Mapping[str, Any]) -> bool:
+    """An owner-declared idle-cash row: systematic pool, no strategy, a named start."""
+
+    return (
+        item.get("pool_id") == "systematic-capital"
+        and item.get("strategy_id") is None
+        and item.get("strategy_mapping_disposition") == "CURRENT_POOL_ONLY"
+        and item.get("effective_start") is not None
+    )
+
+
 def _current_capital_identity(
     baseline: Mapping[str, Any],
 ) -> tuple[bool, dict[str, Any]]:
@@ -3756,11 +3767,24 @@ def _current_capital_identity(
             members[strategy].add(account)
 
     cash = _derived_cash_parts(block, rows, valuation, problems)
+    # Systematic cash no strategy owns, read from the assignments and never from
+    # the block: the owner's open pool-only rows whose account has no strategy.
     released = {
-        str(member.get("account_id"))
-        for member in (block.get("unallocated_systematic") or {}).get("members", [])
-        if isinstance(member, dict)
-    }
+        _text(item.get("account_id"), "unallocated account")
+        for item in assignments
+        if isinstance(item, dict)
+        and _is_unallocated_systematic(item)
+        and _capital_in_effect(
+            valuation,
+            _capital_day(item.get("effective_start")),
+            _capital_day(item.get("effective_end")),
+        )
+    } - set(owner)
+    unallocated: tuple[Decimal | None, date | None] = (None, None)
+    if all(account in latest for account in released):
+        unallocated = _capital_total(
+            [(latest[account][1], latest[account][0]) for account in sorted(released)]
+        )
     expected: dict[str, tuple[Decimal | None, date | None]] = {}
     for strategy, accounts in members.items():
         held = {item[1] for item in windows if item[0] == strategy}
@@ -3815,6 +3839,8 @@ def _current_capital_identity(
         for name in sorted(scopes)
         if scopes[name] == _CAPITAL_RETAINED_EXCLUDED
     ]
+    if released:
+        required.append(unallocated)
     systematic = _capital_total(required) if required else (None, None)
     if systematic[0] is not None and systematic[0] <= 0:
         systematic = (None, None)
@@ -3863,6 +3889,25 @@ def _current_capital_identity(
             and day == want_day
         ):
             component_mismatches.append(name)
+
+    cash_part = block.get("unallocated_systematic")
+    if released or cash_part is not None:
+        if not isinstance(cash_part, dict):
+            component_mismatches.append("unallocated_systematic")
+        else:
+            value = _capital_amount(cash_part.get("current_value"))
+            if not (
+                cash_part.get("status")
+                == (_CAPITAL_AVAILABLE if value is not None else _CAPITAL_NOT_READY)
+                and (value, _capital_day(cash_part.get("as_of_date"))) == unallocated
+                and sorted(
+                    str(member.get("account_id"))
+                    for member in cash_part.get("members") or []
+                    if isinstance(member, dict)
+                )
+                == sorted(released)
+            ):
+                component_mismatches.append("unallocated_systematic")
 
     # Shares of the systematic total, closing to one; none while it is not current.
     weight_sum: Decimal | None = None
@@ -4307,6 +4352,7 @@ def semantic(
         and row.get("effective_end") is None
         and row.get("pool_id") == "systematic-capital"
         and row.get("strategy_id") is None
+        and not _is_unallocated_systematic(row)
     ]
     invalid_reserve = [
         row

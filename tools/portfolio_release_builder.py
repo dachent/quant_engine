@@ -3058,7 +3058,7 @@ def _verify_current_plan_upstream_evidence(
                 raise VerticalBuildError(
                     "public factor evaluation date differs"
                 ) from exc
-            eligible_month_end = planner.required_observation_month_end(
+            eligible_month_end = planner._required_observation_month_end(
                 capture_evaluation_date
             )
             market_paths: dict[str, Path] = {}

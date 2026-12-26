@@ -760,3 +760,41 @@ def test_the_verifier_rejects_a_forged_restatement_memo() -> None:
         mutate(broken)
         with pytest.raises(verify.PortfolioTotalsVerificationError):
             verify.verify_portfolio_totals(broken, manifest, crosswalk)
+
+
+def test_cash_of_a_closed_strategy_is_not_a_loss() -> None:
+    """Closing a strategy is no withdrawal: its cash stays in the terminal value."""
+
+    case = _case()
+    amount = {"currency": "USD", "status": "AVAILABLE", "value": "300"}
+    custody = {
+        "unallocated_systematic": {
+            "current_value": amount,
+            "members": [{"account_id": "Z", "value": amount}],
+        }
+    }
+    report, manifest, crosswalk = _verification_inputs(case)
+    report["custody_current_capital"] = custody
+    without = report["portfolio_mwr_annualised"]
+    published = totals.build_portfolio_totals(
+        manifest_rows=_manifest_rows(case),
+        rows=case["rows"],
+        invested_capital=case["capital"],
+        governed_hwm_proof=_proof(),
+        hwm_summary={"governed_perimeter_value_usd": "1900"},
+        calculation_cutoff_date=CUTOFF,
+        custody_current_capital=custody,
+    )
+    block = published["portfolio_mwr_annualised"]
+    assert (without["terminal_value_usd"], block["terminal_value_usd"]) == (
+        "1900",
+        "2200",
+    )
+    assert block["unallocated_systematic_usd"] == "300"
+    assert Decimal(block["window_equivalent_cumulative"]) > Decimal(
+        without["window_equivalent_cumulative"]
+    )
+    # the verifier sums the cash from its own members and refuses the omission
+    with pytest.raises(verify.PortfolioTotalsVerificationError, match="unallocated"):
+        verify.verify_portfolio_totals(report, manifest, crosswalk)
+    verify.verify_portfolio_totals({**report, **published}, manifest, crosswalk)

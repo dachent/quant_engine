@@ -463,6 +463,7 @@ def _check_mwr(
     rows: Sequence[Mapping[str, Any]],
     hwm_summary: Mapping[str, Any],
     cutoff: str,
+    custody: Mapping[str, Any] | None = None,
 ) -> None:
     with localcontext() as context:
         context.prec = 50
@@ -523,6 +524,19 @@ def _check_mwr(
             raise _fail(
                 "portfolio_mwr_annualised is available but the perimeter value differs"
             )
+        # cash of closed strategies, summed from its own member accounts
+        cash = sum(
+            (
+                _d(member["value"]["value"])
+                for member in ((custody or {}).get("unallocated_systematic") or {}).get(
+                    "members", []
+                )
+            ),
+            Decimal(0),
+        )
+        if block.get("unallocated_systematic_usd") != (_text(cash) if cash else None):
+            raise _fail("portfolio_mwr_annualised unallocated cash differs")
+        terminal += cash
         flows.append((end, terminal))
         days = (end - flows[0][0]).days
         if (
@@ -718,6 +732,7 @@ def verify_portfolio_totals(
         rows,
         report.get("hwm_summary") or {},
         cutoff,
+        report.get("custody_current_capital"),
     )
     _check_twr(
         report["portfolio_twr_cumulative"], report.get("hwm_governed_proof"), rows

@@ -1,6 +1,6 @@
 {
   "schema": "validator-unreachable-register-v1",
-  "note": "A check id absent from tests/acceptance/test_check_reachability.PROVEN must be listed here with an issue, an owner and a close_by date; an expired entry fails the test. Never lengthen close_by without a new ruling.",
+  "note": "A check id absent from tests/acceptance/test_check_reachability.PROVEN must be listed here with an issue, an owner and a close_by date; an expired entry fails the test. Never lengthen close_by without a new ruling. Owner ruling 2026-12-24: the 31 entries due 2026-12-15 run to 2027-03-31 as open defects.",
   "entries": [
     {
       "check_id": "plausibility.owner_eyes",
@@ -8,7 +8,7 @@
       "issue": 912,
       "owner": "sprint-qc-validator",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "the owner-eyes rules fail on the A5 panel by design (finds 1 to 7); a builder-class payload that passes them needs the release B panel, then this check leaves the register for PROVEN"
     },
     {
@@ -17,7 +17,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "TWO_COMPONENTS_DISAGREE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "hwm_summary reads PORT-HWM-3 forced UNAVAILABLE by code-literal Matrixport receipts while hwm_governed_proof is AVAILABLE (F8; owner ruling on bridge vs fill)"
     },
     {
@@ -26,7 +26,7 @@
       "issue": 905,
       "owner": "sprint-fx",
       "class": "BUILDER_NOT_WIRED",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "portfolio_baseline fx gap clause fires whenever any non-USD record exists, never testing coverage (F7)"
     },
     {
@@ -35,7 +35,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "benchmark slot of the provenance version catalog is a dead UNAVAILABLE placeholder (F6)"
     },
     {
@@ -53,7 +53,7 @@
       "issue": 894,
       "owner": "sprint-leverage",
       "class": "NEVER_SATISFIABLE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "leverage rows are literal OBSERVED_ONLY/UNAVAILABLE and scoped to all active accounts (F3-F5)"
     },
     {
@@ -62,7 +62,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "RULE_SCOPE_TOO_WIDE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)"
     },
     {
@@ -70,7 +70,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates"
     },
     {
@@ -78,7 +78,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped strategies: flagged INAPPLICABLE_BY_POLICY by the oracle and skipped (F2); entry closes when a reachability fixture passes the check"
     },
     {
@@ -86,7 +86,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "F9 fixed in the panel builder (test_report_dependence_identity_does_not_replace_report_artifact_identity); the validator-side pass awaits a full-chain fixture"
     },
     {
@@ -94,7 +94,7 @@
       "issue": 893,
       "owner": "sprint-runtime-build",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "the 50 MB literal was replaced by the committed budget in #893; entry closes when a builder fixture passes the check"
     },
     {
@@ -102,7 +102,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "F3 fixed: the panel humanises gate-note tokens (test_operator_readable_gate_notes); validator pass awaits a full-chain fixture"
     },
     {
@@ -110,7 +110,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "RULE_COMPARES_DIFFERENT_QUANTITIES",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "owner contributions vs epoch opening NAV (F2, M10)"
     },
     {
@@ -574,7 +574,7 @@
       "issue": 905,
       "owner": "sprint-fx",
       "class": "BUILDER_NOT_WIRED",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "portfolio_baseline fx gap clause fires whenever any non-USD record exists, never testing coverage (F7)",
       "defect": "E3",
       "owner_view": {
@@ -593,7 +593,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "TWO_COMPONENTS_DISAGREE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "hwm_summary reads PORT-HWM-3 forced UNAVAILABLE by code-literal Matrixport receipts while hwm_governed_proof is AVAILABLE (F8; owner ruling on bridge vs fill)",
       "defect": "E2",
       "owner_view": {
@@ -612,7 +612,7 @@
       "issue": 894,
       "owner": "sprint-leverage",
       "class": "NEVER_SATISFIABLE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "leverage rows are literal OBSERVED_ONLY/UNAVAILABLE and scoped to all active accounts (F3-F5)",
       "defect": "E8",
       "owner_view": {
@@ -668,7 +668,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "benchmark slot of the provenance version catalog is a dead UNAVAILABLE placeholder (F6)",
       "defect": "E5",
       "owner_view": {
@@ -688,7 +688,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "benchmark slot of the provenance version catalog is a dead UNAVAILABLE placeholder (F6)",
       "defect": "E5",
       "owner_view": {
@@ -746,7 +746,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "RULE_SCOPE_TOO_WIDE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)",
       "defect": "C5",
       "owner_view": {
@@ -767,7 +767,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "RULE_SCOPE_TOO_WIDE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)",
       "defect": "C5",
       "owner_view": {
@@ -788,7 +788,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "C5",
       "owner_view": {
@@ -806,7 +806,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "B4",
       "owner_view": {
@@ -827,7 +827,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "B4",
       "owner_view": {
@@ -846,7 +846,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "B6",
       "owner_view": {
@@ -865,7 +865,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "C5",
       "owner_view": {
@@ -883,7 +883,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "B4,B6",
       "owner_view": {
@@ -902,7 +902,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "NONE",
       "owner_view": {
@@ -923,7 +923,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "fund-scoped rows are now flagged by the oracle and not findings (F2, next baseline regeneration); remaining rows are data gaps: Composer account balance, reserve NAVs, John Hancock (F10), and an oracle-scope artefact for owner-excluded account dates",
       "defect": "N56",
       "owner_view": {
@@ -962,7 +962,7 @@
       "issue": 893,
       "owner": "sprint-runtime-build",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "the 50 MB literal was replaced by the committed budget in #893; entry closes when a builder fixture passes the check",
       "defect": "F5",
       "owner_view": {
@@ -981,7 +981,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "RULE_COMPARES_DIFFERENT_QUANTITIES",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "owner contributions vs epoch opening NAV (F2, M10)",
       "defect": "B7",
       "owner_view": {
@@ -1000,7 +1000,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "F9 fixed in the panel builder (test_report_dependence_identity_does_not_replace_report_artifact_identity); the validator-side pass awaits a full-chain fixture",
       "defect": "NONE",
       "owner_view": {
@@ -1019,7 +1019,7 @@
       "issue": 895,
       "owner": "sprint-qc-validator",
       "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-15",
+      "close_by": "2027-03-31",
       "reason": "F3 fixed: the panel humanises gate-note tokens (test_operator_readable_gate_notes); validator pass awaits a full-chain fixture",
       "defect": "F3",
       "owner_view": {

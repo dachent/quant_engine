@@ -298,7 +298,8 @@ def derive_strategy(
     return {
         "status": STATUS_EVIDENCED,
         "reason": (
-            f"cash drag {out['cash_drag']} cumulative, {out['reason']}; "
+            f"cash drag {out['cash_drag']} cumulative from {days[0]} to {days[-1]}, "
+            f"{out['reason']}; "
             f"reference {reference_series_id}, cash yield BIL, positive cash per account only"
         ),
     }

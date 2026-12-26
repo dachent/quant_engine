@@ -4,7 +4,8 @@ Each row calls the consumer's own check on the file the run will read, so the ru
 consumer: ``portfolio_report.check_implementation_return_attribution`` (R3 refusals 10, 11: an effect that is
 legitimately unavailable, and the shape the producer really writes) and
 ``portfolio_decomposition.factor_freshness_findings`` (R3 refusal 14: factors 49 days old against the build's own
-10-day limit, found by QA 47 minutes in). PASS and FAIL only: a row whose input is not configured or not readable
+10-day limit, found by QA 47 minutes in). Two rows compare reused inputs with the cutoff: the public factor bundle
+must hold the last published month, and no benchmark or model series may end early. PASS and FAIL only: a row whose input is not configured or not readable
 is FAIL. The rows run after the prep chain has written the files; ``release_preflight`` lists them in ``ROW_TABLE``.
 
 Run config keys: ``base_decomposition_spec`` and ``base_decomposition_source_root`` (the decomposition spec and the

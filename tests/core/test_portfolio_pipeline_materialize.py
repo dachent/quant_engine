@@ -5423,6 +5423,65 @@ def test_capital_gate_accepts_the_hand_written_three_strategy_baseline() -> None
     assert evidence["not_ready_components"] == ["reserve", "total_liquid"]
 
 
+def _idle_cash_baseline() -> dict[str, Any]:
+    """strategy-b is shut down and its account holds cash no strategy owns."""
+
+    baseline = _three_strategy_baseline()
+    capital = baseline["current_capital"]
+    row = next(r for r in capital["strategies"] if r["strategy_id"] == "strategy-b")
+    item = next(i for i in baseline["assignments"] if i["strategy_id"] == "strategy-b")
+    row.update(current_value=_cc_amount("0"), current_weight="0", members=[])
+    released = {
+        **item,
+        "effective_start": _GATE_DAY,
+        "mapping_status": "UNMAPPED",
+        "pool_id": "systematic-capital",
+        "strategy_id": None,
+        "strategy_mapping_disposition": "CURRENT_POOL_ONLY",
+    }
+    item["effective_end"] = (
+        date.fromisoformat(_GATE_DAY) - timedelta(days=1)
+    ).isoformat()
+    baseline["assignments"].append(released)
+    capital["unallocated_systematic"] = {
+        "as_of_date": _GATE_DAY,
+        "current_value": _cc_amount("200"),
+        "members": [{"account_id": item["account_id"]}],
+        "status": "AVAILABLE",
+    }
+    return baseline
+
+
+def test_capital_gate_recomputes_idle_systematic_cash() -> None:
+    accepted, evidence = materializer._current_capital_identity(_idle_cash_baseline())
+
+    assert accepted is True
+    assert evidence["component_mismatches"] == []
+    assert evidence["systematic_total_usd"] == "1000"
+    assert Decimal(evidence["weight_sum"]) == Decimal("0.8")
+
+
+@pytest.mark.parametrize("corruption", ["amount", "members", "dropped", "undeclared"])
+def test_capital_gate_rejects_idle_cash_its_facts_do_not_support(
+    corruption: str,
+) -> None:
+    baseline = _idle_cash_baseline()
+    capital = baseline["current_capital"]
+    if corruption == "amount":
+        capital["unallocated_systematic"]["current_value"] = _cc_amount("300")
+    elif corruption == "members":
+        capital["unallocated_systematic"]["members"] = []
+    elif corruption == "dropped":
+        del capital["unallocated_systematic"]
+    else:
+        # the block claims idle cash the assignments never declared
+        baseline["assignments"].pop()
+
+    accepted, _ = materializer._current_capital_identity(baseline)
+
+    assert accepted is False
+
+
 def test_capital_gate_rejects_a_strategy_removed_with_its_assignments() -> None:
     """The review's mutation: a corrupted baseline drops one required strategy,
     its row and all its assignments, lowers the systematic total and recomputes

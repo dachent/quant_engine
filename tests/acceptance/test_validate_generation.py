@@ -5558,7 +5558,7 @@ def test_universe_active_epoch_selection_is_cutoff_relative(tmp_path: Path) -> N
     are exactly one day apart, never the same day): ``ends-on-cutoff``
     (``effective_end == cutoff``) must still be active (its last in-effect
     day), ``ended-day-before`` (``effective_end == cutoff - 1``) must be
-    excluded, and ``starts-day-after`` (``effective_start == cutoff + 1``)
+    reported as ended (with its account's cash released), not active, and ``starts-day-after`` (``effective_start == cutoff + 1``)
     must be excluded."""
     generation = load_generation(build(tmp_path), discover=False)
     generation.external.crosswalk = {
@@ -5622,8 +5622,10 @@ def test_universe_active_epoch_selection_is_cutoff_relative(tmp_path: Path) -> N
     assert "future" in reference.excluded_strategies
     assert "F1" in reference.excluded_accounts
     assert reference.excluded_accounts["F1"].startswith("EPOCH_NOT_YET_STARTED_")
-    assert "ended-day-before" in reference.excluded_strategies
-    assert reference.excluded_accounts["C1"] == "EPOCH_ENDED_2026-09-16"
+    assert reference.ended_strategies == {"ended-day-before": checks.date(2026, 9, 16)}
+    assert reference.released_accounts == {"C1": checks.date(2026, 9, 16)}
+    assert "ended-day-before" not in reference.excluded_strategies
+    assert "C1" not in reference.excluded_accounts
     assert "starts-day-after" in reference.excluded_strategies
     assert reference.excluded_accounts["D1"].startswith("EPOCH_NOT_YET_STARTED_")
 

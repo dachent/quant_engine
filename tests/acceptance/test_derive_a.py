@@ -5062,3 +5062,37 @@ def test_fund_scoped_cash_rows_are_flagged_inapplicable_by_policy(
         "capital.strategy_cash.cutoff",
         "date.strategy_cash.coverage_end",
     }
+
+
+def test_v3_ended_strategy_is_reported_at_zero_and_its_cash_stays_systematic(
+    tmp_path: Path,
+) -> None:
+    ended_on = "2026-01-08"
+    crosswalk_rows = [
+        {**row, "effective_end": ended_on}
+        if row["strategy_id"] == "strat-four"
+        else row
+        for row in V3_CROSSWALK_ROWS
+    ]
+    sleeves = [
+        (provider, strategy, start, ended_on, status)
+        if strategy == "strat-four"
+        else (provider, strategy, start, end, status)
+        for provider, strategy, start, end, status in V3_SLEEVES
+    ]
+    manifest = _manifest_tree_v3(
+        tmp_path, crosswalk_rows=crosswalk_rows, sleeves=sleeves
+    )
+    metrics = _index(_run_v3(tmp_path, manifest))
+    assert metrics[("capital.strategy.cutoff", "strat-four")]["value"] == "0.00"
+    assert D(metrics[("weight.strategy.cutoff", "strat-four")]["value"]) == 0
+    assert metrics[("capital.account.cutoff", "acct-sw")]["value"] == "605.00"
+    # The released 605 is still systematic capital, so no other weight moves.
+    assert metrics[("capital.portfolio.systematic.cutoff", "portfolio")]["value"] == (
+        "2239.00"
+    )
+    assert D(metrics[("weight.strategy.cutoff", "strat-one")]["value"]) == (
+        D(1320) / D(2239)
+    ).quantize(D("1e-12"), rounding=ROUND_HALF_UP)
+    assert metrics[("universe.active_strategy_count", "portfolio")]["value"] == "4"
+    assert metrics[("twr.strategy", "strat-four")]["as_of"] <= ended_on
