@@ -3831,6 +3831,7 @@ def _load_spec(path: Path) -> dict[str, Any]:
             "schwab_gross_exposure",
             "schwab_margin_interest",
             "event_completeness_declaration",
+            "quantbase_retired_capture",
         )
         allowed.update(
             frozenset({*expected, *subset})
@@ -10666,11 +10667,48 @@ def _quantbase_har_response(match: Mapping[str, Any]) -> Any:
     return har_response
 
 
+def _quantbase_retired_capture(value: object) -> dict[str, Any]:
+    """The published ledger that proved a raw recording which no longer exists.
+
+    A raw recording holds login data and can be gone when its cycle is rebuilt.  The
+    declaration names the published generation and the coverage claim it admitted;
+    ``build_catalog`` then accepts the rebuild only if it IS that generation, whose
+    admissions hash the claim.  Nothing new can be admitted this way.
+    """
+
+    name = "quantbase_retired_capture"
+    ref = _object(value, name)
+    if set(ref) != {"flow_coverage", "generation_id", "generation_root"}:
+        raise ProviderLedgerError(f"{name} keys differ")
+    claim = _object(ref["flow_coverage"], f"{name}.flow_coverage")
+    if set(claim) != {
+        "capture_observed_at",
+        "effective_end",
+        "effective_start",
+        "record_count",
+        "source_artifact_ids",
+    }:
+        raise ProviderLedgerError(f"{name}.flow_coverage keys differ")
+    root = Path(_text(ref["generation_root"], f"{name}.generation_root"))
+    path = _exact_file(root, Path("generation.json"), name)
+    published, _digest, _size = _manifest(path, hash_file(path)[0], name)
+    if published.generation_id != ref["generation_id"]:
+        raise ProviderLedgerError(f"{name} names another generation")
+    return {
+        "claim": claim,
+        "generation_id": published.generation_id,
+        "quantbase_manifest_sha256": _find_manifest_artifact(
+            published, "providers/quantbase/generation.json", name
+        ).sha256,
+    }
+
+
 def _quantbase_flow_coverage(
     manifest: GenerationManifest,
     catalog: Mapping[str, Any],
     root: Path,
     known_accounts: set[str],
+    retired: Mapping[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Prove the account-activity CSV is the complete captured API response."""
 
@@ -10723,6 +10761,26 @@ def _quantbase_flow_coverage(
         "quantbase.legacy_lineage.run_id",
     )
     run_root = root / "source-runs" / run_id / "artifacts"
+    if retired is not None:
+        # The published ledger must have read this exact Quantbase generation, which pins
+        # the recordings and the CSV by hash; every file that still exists must match.
+        if (
+            not role_har_ids
+            or retired["quantbase_manifest_sha256"]
+            != hashlib.sha256(manifest.to_json_bytes()).hexdigest()
+            or retired["claim"]["source_artifact_ids"] != sorted(artifact_ids)
+        ):
+            raise ProviderLedgerError("Quantbase retired capture differs")
+        for artifact_id in artifact_ids:
+            relative = Path(artifact_id.removeprefix("source/"))
+            if artifact_id in role_har_ids and not (run_root / relative).exists():
+                continue
+            _verify_hash(
+                _exact_file(run_root, relative, "Quantbase account activity capture"),
+                _find_manifest_artifact(manifest, artifact_id, "Quantbase HAR").sha256,
+                "Quantbase account activity capture",
+            )
+        return {account_id: dict(retired["claim"])}
     verified: dict[str, dict[str, Any]] = {}
     contents: dict[str, bytes] = {}
     artifacts: dict[str, Any] = {}
@@ -13054,6 +13112,11 @@ def build_catalog(
         if "quantbase_rollback" in spec
         else None
     )
+    retired_capture = (
+        _quantbase_retired_capture(spec["quantbase_retired_capture"])
+        if "quantbase_retired_capture" in spec
+        else None
+    )
     provenance, provenance_artifact = _provenance(spec)
     accounts, strategies, assignments = _assignment_index(
         provenance, _object(authority.get("contract"), "financial MVP contract")
@@ -13609,6 +13672,7 @@ def build_catalog(
             catalogs["quantbase"],
             provider_roots["quantbase"],
             {_CSV_FACT_ACCOUNT[_QUANTBASE]},
+            retired_capture,
         ),
         reserve_nav_windows=reserve_nav_windows,
         unallocated_since={
@@ -13815,6 +13879,13 @@ def build_catalog(
     )
     if admit_or_declare["admission_gate_status"] != "PASS":
         raise ProviderLedgerError("admit-or-declare gate did not pass")
+    if (
+        retired_capture is not None
+        and manifest.generation_id != retired_capture["generation_id"]
+    ):
+        raise ProviderLedgerError(
+            "rebuilt ledger is not the published one that proved the retired capture"
+        )
     return catalog, manifest, catalog_bytes, admit_or_declare_bytes
 
 
