@@ -245,7 +245,7 @@ def _tree_digest(path: str) -> str | None:
     for directory, names, names_files in os.walk(path):
         names.sort()
         files.extend(os.path.join(directory, name) for name in sorted(names_files))
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with _hash_pool() as pool:
         digests = list(pool.map(_file_digest, files))
     return _sha(
         [[os.path.relpath(f, path), d] for f, d in zip(files, digests, strict=True)]
@@ -373,6 +373,31 @@ _own_workers = threading.local()  # set only while ``submit_recorded`` starts a 
 _busy = (
     threading.local()
 )  # the recorder's own scandir/readlink/stat are not the verifier's
+
+
+def _silence_thread() -> None:
+    _busy.on = True
+
+
+def _hash_pool() -> ThreadPoolExecutor:
+    """Threads that hash files for a receipt: what they open is not the verifier's."""
+
+    return ThreadPoolExecutor(max_workers=8, initializer=_silence_thread)
+
+
+@contextlib.contextmanager
+def _bookkeeping() -> Iterator[None]:
+    """The receipt module's own file work, invisible to every recording now open.
+
+    Without it a check that reuses another check would record the inner receipt file as
+    an input, and that file changes on its own."""
+
+    before = getattr(_busy, "on", False)
+    _busy.on = True
+    try:
+        yield
+    finally:
+        _busy.on = before
 
 
 def _audit(event: str, args: tuple[object, ...]) -> None:
@@ -634,6 +659,23 @@ def _read_stored(
     return document
 
 
+def _covered(body: Mapping[str, Any]) -> dict[str, Any]:
+    """What a receipt that just revalidated depends on, in the recorder's own terms."""
+
+    reads: dict[str, tuple[int, int] | None] = {}
+    for path in body["reads"]:
+        info = _REAL_STAT(path)
+        reads[path] = (info.st_size, info.st_mtime_ns)
+    return {
+        "reads": reads,
+        "writes": list(body["writes"]),
+        "listings": body["listings"],
+        "probes": body["probes"],
+        "trees": {path: _tree_fingerprint(path) for path in body.get("trees", {})},
+        "incomplete": [],
+    }
+
+
 def _revalidate(body: Mapping[str, object]) -> str | None:
     """None if every recorded read, listing, probe and write still holds, else why."""
 
@@ -653,7 +695,7 @@ def _revalidate(body: Mapping[str, object]) -> str | None:
         if _tree_digest(path) != expected_tree:
             return f"tree differs: {path}"
     paths = sorted({*reads, *writes})
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with _hash_pool() as pool:
         digests = dict(zip(paths, pool.map(_file_digest, paths), strict=True))
     for path, expected in {**writes, **reads}.items():
         if digests[path] != expected:
@@ -685,7 +727,7 @@ def _build_body(
     wrote = [
         p for p in sorted(recorder.writes) if not _excluded(p, code_roots, exclude)
     ]
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with _hash_pool() as pool:
         digests = dict(zip(keep, pool.map(_file_digest, keep), strict=True))
         written = dict(zip(wrote, pool.map(_file_digest, wrote), strict=True))
     reads: dict[str, str] = {}
@@ -850,16 +892,17 @@ def run_with_receipt(
     mode = os.environ.get(MODE_ENV, "")
     if mode == "off" or sys.version_info[:2] != SUPPORTED_PYTHON:
         return compute()
-    key = _sha(
-        {
-            "name": name,
-            "identity": dict(identity),
-            "tool": tool_identity(repo_root),
-            "head": _repo_head(repo_root),
-            "os": platform.platform(),
-            "environment": _environment_digest(),
-        }
-    )
+    with _bookkeeping():  # it asks git for the revision; an outer check binds it itself
+        key = _sha(
+            {
+                "name": name,
+                "identity": dict(identity),
+                "tool": tool_identity(repo_root),
+                "head": _repo_head(repo_root),
+                "os": platform.platform(),
+                "environment": _environment_digest(),
+            }
+        )
     code_roots = tuple(
         os.path.abspath(root)
         for root in (
@@ -872,23 +915,26 @@ def run_with_receipt(
         os.path.abspath(root)
         for root in (Path(sys.prefix), Path(sys.base_prefix), *exclude_roots)
     )
-    stored = _read_stored(state_root, name, key)
+    with _bookkeeping():
+        stored = _read_stored(state_root, name, key)
     still_valid = False
     if stored is not None:
         body = stored["body"]
         assert isinstance(body, dict)
         with stage_timing.stage("verification_receipt", verifier=name) as extra:
-            reason = _revalidate(body)
+            with _bookkeeping():
+                reason = _revalidate(body)
             extra["outcome"] = "hit" if reason is None else "stale"
             if reason is not None:
                 extra["reason"] = reason[:200]
         still_valid = reason is None
         if still_valid and mode != "refresh":
-            blob = (
-                None
-                if blob_codec is None
-                else _read_blob(state_root, name, key, str(body["result"]))
-            )
+            with _bookkeeping():
+                blob = (
+                    None
+                    if blob_codec is None
+                    else _read_blob(state_root, name, key, str(body["result"]))
+                )
             if blob_codec is None or blob is not None:
                 decoded: Any = None
                 if blob_codec is None or blob is None:
@@ -900,6 +946,14 @@ def run_with_receipt(
                     except Exception:  # noqa: BLE001 - an undecodable blob is a miss
                         usable = False
                 if usable:
+                    outer = tuple(_active)
+                    if (
+                        outer
+                    ):  # this check runs inside another one that is being recorded
+                        with _bookkeeping():
+                            seen = _covered(body)
+                        for recorder in outer:
+                            recorder.absorb(seen)
                     if on_reuse is not None:
                         on_reuse(str(stored["receipt_sha256"]))
                     return decoded  # type: ignore[no-any-return]
@@ -923,9 +977,10 @@ def run_with_receipt(
         if result_json is None:
             body_new, why = None, "result is not JSON-native"
         else:
-            body_new, why = _build_body(
-                name, key, recorder, result_json, code_roots, exclude
-            )
+            with _bookkeeping():
+                body_new, why = _build_body(
+                    name, key, recorder, result_json, code_roots, exclude
+                )
         extra["outcome"] = "stored" if body_new is not None else "skipped"
         if body_new is None:
             extra["reason"] = why[:300]
@@ -940,11 +995,12 @@ def run_with_receipt(
                 raise VerificationReceiptMismatch(
                     f"live re-run of {name} disagrees with its stored receipt"
                 )
-        if blob_bytes is not None and not _write_blob(
-            state_root, name, key, blob_bytes
-        ):
-            return result
-        _store(state_root, name, key, body_new)
+        with _bookkeeping():
+            if blob_bytes is not None and not _write_blob(
+                state_root, name, key, blob_bytes
+            ):
+                return result
+            _store(state_root, name, key, body_new)
     return result
 
 

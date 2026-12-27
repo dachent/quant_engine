@@ -915,3 +915,39 @@ def test_a_repeated_check_runs_once_per_cycle_and_only_where_the_driver_says(
         with pytest.raises(ValueError, match="refused"):
             check()
     assert len(live) == 5
+
+
+def test_a_reused_inner_check_still_counts_as_an_input_of_the_outer_one(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv(vr.MODE_ENV, "persist")
+    inner_file, absent = world["data"] / "a.json", world["data"] / "absent.json"
+    live: list[str] = []
+
+    def inner() -> int:
+        def compute() -> int:
+            live.append("inner")
+            value = int(json.loads(inner_file.read_bytes())["v"])
+            return value + (1000 if absent.exists() else 0)
+
+        return vr.reuse_check("inner", [], {}, repo_root=world["repo"], compute=compute)
+
+    def outer() -> int:
+        def compute() -> int:
+            live.append("outer")
+            return inner() * 2
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check("outer", [], {}, repo_root=world["repo"], compute=compute)
+
+    vr.clear_memory_receipts()
+    assert inner() == 1
+    assert outer() == 2 and live == ["inner", "outer"]  # the inner result was reused
+    assert outer() == 2 and live == ["inner", "outer"]  # and so is the outer one now
+    inner_file.write_text('{"v": 5}', encoding="utf-8")
+    assert outer() == 10  # a file only the reused inner check read
+    absent.write_text("{}", encoding="utf-8")
+    assert outer() == 2010  # a file only the reused inner check looked for
+    monkeypatch.setenv(vr.MODE_ENV, "refresh")
+    assert outer() == 2010  # a full live run agrees with the nested receipt
