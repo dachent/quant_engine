@@ -32,6 +32,7 @@ POLICY_SCHEMA = ROOT / "schemas" / "portfolio" / "decision-policy.schema.json"
 PANEL_SCHEMA = ROOT / "schemas" / "portfolio" / "control-panel-data.schema.json"
 FIXTURE = Path(__file__).with_name("decision_fixture_330da1a0.json")
 HARNESS = Path(__file__).with_name("shell_harness.mjs")
+node = shutil.which("node")
 APP = ROOT / "apps" / "portfolio-control-panel" / "app.js"
 REAL_DEFAULT = Path(r"C:\Dev\scratch\sprint-decision\payload-330da1a0.json")
 
@@ -189,6 +190,21 @@ def test_account_against_model_columns_do_not_invent_a_model_return() -> None:
     assert row["tracking"]["last_week"]["gap_points"] is None
     since = row["tracking"]["since_start"]
     assert since["gap_points"] == -5.9156 and since["ends_at_cutoff"] is True
+
+
+@pytest.mark.skipif(node is None, reason="node required")
+def test_a_whole_account_figure_is_labelled_as_one(tmp_path: Path) -> None:
+    data = _payload()
+    for entry in data["model_vs_actual"]["strategies"]:
+        if entry["strategy_id"] == "p123-ai-factor":
+            for window in entry["windows"]:
+                window["basis"] = "PARENT_ACCOUNT_LIVE_SERIES"
+    block = _build(data)
+    since = _row(block, "p123-ai-factor")["tracking"]["since_start"]
+    assert since["account_basis"] == "PARENT_ACCOUNT_LIVE_SERIES"
+    label = "Whole account, not only this strategy:"
+    assert _render(block, tmp_path).count(label) == 1
+    assert label not in _render(_build(), tmp_path)
 
 
 def test_a_model_series_in_the_payload_fills_the_weekly_gap() -> None:
@@ -500,8 +516,6 @@ def test_real_payload_gives_the_same_fractions_as_the_committed_fixture() -> Non
 
 
 # --- the first tab ----------------------------------------------------------------------
-
-node = shutil.which("node")
 
 
 def _render(block: dict | None, tmp_path: Path) -> str:

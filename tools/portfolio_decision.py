@@ -370,6 +370,9 @@ def _tracking(
                 "gap_usd": primary.get("account_gap_usd"),
                 "evidence": primary.get("evidence_tag"),
             }
+            # set only when the account side is a whole account, not the strategy's own sleeve
+            if primary.get("basis") is not None:
+                out["since_start"]["account_basis"] = primary["basis"]
     return out
 
 
