@@ -140,6 +140,14 @@ It is create-only: an existing file with other bytes is a refusal, `--dest` may 
 cycle, and a link out of the cycle is refused. The packed directory is re-hashed against its sums
 before the tool reports success.
 
+## Archiving the release
+
+Stage `archive` (release mode, full ceremony, requires `post-commit-verify`; `pack-evidence` requires it) runs
+`tools/release_archive.py create`. It stores the run's inputs, provider downloads and saved calculations under
+`{source_workspace}/evidence/release-archives`, proves them by reading them back, and moves `LATEST.json`. The rule and the
+reasons are in `docs/decision-refresh-runbook.md`, sections 7 and 11. `{config_file}` in the stage's command is the path of the run
+configuration, which the driver supplies itself.
+
 ## State
 
 `<cycle>/release-driver-state.json` records per stage its status, code identity, seconds,
@@ -162,7 +170,7 @@ exit code, log path, output digests and, when the stage writes them, `work_count
 | attended | `attended` (QA hold), `qa-browser`, `qa-interaction`, `qa-native`, `resume` |
 | tail | `recipe-probe`, `registries`, `recipe`, `pipeline-spec`, `semantic`, `financial-artifacts`, `provider-generations`, `production-spec` |
 | replica ceremony | `replica-copy`, `replica-provider-generations`, `replica-spec`, `lane-replica` + `lane-real` (one parallel group; real lane: preflight, plan, dry-run, findings; replica lane: preflight, dry-run, findings, commit, post-release verify, rehearsal, clean-room restore) |
-| release | `pack-probe` or `commit` then `pack-evidence` (explicit) |
+| release | `pack-probe` or `commit`, `post-commit-verify`, `archive`, `pack-evidence` (explicit) |
 
 `preflight`, `plan`, `dry-run`, `findings-panel` and `findings-targets` remain as explicit
 single-stage diagnostics of the serial path (pass 21); the release path is `lanes` (pass 26).
@@ -428,7 +436,7 @@ Three stale inputs each cost R2 hours; the driver refuses them at the first stag
 
 The run config must declare `ceremony`; a run without it is refused, so writing the real roots is never a default.
 
-- `full`: the release path (`attest`, `lanes`, `commit`, `pack-evidence` write or prepare on the real roots).
+- `full`: the release path (`attest`, `lanes`, `commit`, `archive`, `pack-evidence` write or prepare on the real roots).
 - `replica-only`: a rehearsal. The real-root stages are refused (`only_ceremony: full`) and the replica stages run instead:
   `replica-copy`, `replica-attest` (the attestation goes to the replica coordination root, derived from the real layout),
   `replica-spec`, `ceremony` (`release_replica.py ceremony`; the receipt is at the path the commit gate reads).

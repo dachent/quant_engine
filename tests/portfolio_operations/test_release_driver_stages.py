@@ -777,7 +777,7 @@ def test_the_stage_order_is_the_order_pass_26_ran_them() -> None:
         *pass26[pass26.index("replica-copy") + 1 :],
         "release-note",  # reads the real lane's findings, so it needs no diagnostic pass
     ]
-    assert ids[-3:] == ["commit", "post-commit-verify", "pack-evidence"]
+    assert ids[-4:] == ["commit", "post-commit-verify", "archive", "pack-evidence"]
 
 
 def _stage(stage_id: str) -> dict[str, Any]:
@@ -1335,7 +1335,14 @@ def test_the_shipped_replica_only_stages_are_data_declared() -> None:
     assert ceremony["only_ceremony"] == attest["only_ceremony"] == "replica-only"
     assert ceremony["needs_attestation"] == "{replica_coordination_root}"
     assert "--out-dir" in ceremony["argv"] and "{lane_replica}" in ceremony["argv"]
-    for stage_id in ("lane-real", "lane-replica", "attest", "commit", "pack-evidence"):
+    for stage_id in (
+        "lane-real",
+        "lane-replica",
+        "attest",
+        "commit",
+        "archive",
+        "pack-evidence",
+    ):
         assert _stage(stage_id)["only_ceremony"] == "full"
 
 

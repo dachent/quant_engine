@@ -2457,10 +2457,43 @@
       "only_ceremony": "full"
     },
     {
-      "id": "pack-evidence",
+      "id": "archive",
       "explicit": true,
       "requires": [
         "post-commit-verify"
+      ],
+      "only_mode": "release",
+      "argv": [
+        "{python}",
+        "{tools}/release_archive.py",
+        "create",
+        "--config",
+        "{config_file}",
+        "--commit-result",
+        "{production}/execute-commit.json",
+        "--archive-root",
+        "{source_workspace}/evidence/release-archives",
+        "--out",
+        "{cycle}/release-archive.json"
+      ],
+      "outputs": [
+        "{cycle}/release-archive.json"
+      ],
+      "checks": [
+        {
+          "json": "{cycle}/release-archive.json",
+          "path": "status",
+          "equals": "VERIFIED"
+        }
+      ],
+      "only_ceremony": "full"
+    },
+    {
+      "id": "pack-evidence",
+      "explicit": true,
+      "requires": [
+        "post-commit-verify",
+        "archive"
       ],
       "only_mode": "release",
       "argv": [
@@ -2479,6 +2512,7 @@
         "laneout",
         "replica-production",
         "post-commit",
+        "release-archive.json",
         "--exclude",
         "logs/pack-evidence.*",
         "production/state/*",

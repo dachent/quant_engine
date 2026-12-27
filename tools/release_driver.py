@@ -1980,6 +1980,7 @@ def load_run(
     graph = _read_json(graph_path or Path(config.get("stage_graph") or GRAPH_DEFAULT))
     validate_graph(graph)
     run = Run(config, graph, offline=offline, bind_inputs=bind_inputs)
+    run.values["config_file"] = Path(config_path).resolve().as_posix()
     return run
 
 
