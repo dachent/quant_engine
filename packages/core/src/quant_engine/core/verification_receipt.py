@@ -1112,7 +1112,56 @@ def reuse_render(
 
     if not render_reuse_enabled() or os.environ.get(MODE_ENV) == "off":
         return compute()
-    state_root = Path(os.environ[RENDER_STATE_ENV])
+    return _stored_render(
+        name,
+        args,
+        kwargs,
+        repo_root=repo_root,
+        state_root=Path(os.environ[RENDER_STATE_ENV]),
+        compute=compute,
+    )
+
+
+VERIFIED_RENDER_ENV = "QE_VERIFIED_RENDER_ROOT"
+
+
+def reuse_verified_render(
+    name: str,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+    *,
+    repo_root: Path,
+    compute: Callable[[], Any],
+) -> Any:
+    """The render a *check* compares a candidate with, made in full once per input state.
+
+    For checks only: a build never calls this, neither to read nor to store, so the first
+    check still renders everything itself and compares two independent renders. The release
+    driver names the directory; without it, or when receipts are ``off`` or ``refresh``,
+    every check renders live."""
+
+    root = os.environ.get(VERIFIED_RENDER_ENV)
+    if not root or os.environ.get(MODE_ENV) in {"off", "refresh"}:
+        return compute()
+    return _stored_render(
+        name,
+        args,
+        kwargs,
+        repo_root=repo_root,
+        state_root=Path(root),
+        compute=compute,
+    )
+
+
+def _stored_render(
+    name: str,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+    *,
+    repo_root: Path,
+    state_root: Path,
+    compute: Callable[[], Any],
+) -> Any:
     identity = {
         "args": _argument_identity(list(args)),
         "kwargs": _argument_identity(dict(kwargs)),

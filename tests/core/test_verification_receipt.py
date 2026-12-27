@@ -856,3 +856,34 @@ def test_a_step_that_cannot_be_pickled_is_refused_before_the_pool_sees_it():
     with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
         with pytest.raises((AttributeError, TypeError, vr.pickle.PicklingError)):
             vr.submit_recorded(pool, lambda: None)
+
+
+def test_checks_share_one_full_render_until_an_input_changes(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.VERIFIED_RENDER_ENV, str(tmp_path / "checked"))
+    live: list[int] = []
+
+    def render() -> tuple[dict[str, bytes], dict[str, object]]:
+        live.append(1)
+        raw = (world["data"] / "a.json").read_bytes()
+        return {"index.html": raw}, {"v": json.loads(raw)["v"]}
+
+    def check(mode: str = "persist"):
+        vr.clear_memory_receipts()  # every check is its own process
+        monkeypatch.setenv(vr.MODE_ENV, mode)
+        return vr.reuse_verified_render(
+            "render", [world["data"]], {}, repo_root=world["repo"], compute=render
+        )
+
+    assert check() == check() == ({"index.html": b'{"v": 1}'}, {"v": 1})
+    assert len(live) == 1
+    (world["data"] / "a.json").write_text('{"v": 9}', encoding="utf-8")
+    assert check()[1] == {"v": 9}
+    assert len(live) == 2
+    check("off")
+    check("refresh")
+    assert len(live) == 4
+    monkeypatch.delenv(vr.VERIFIED_RENDER_ENV)
+    check()
+    assert len(live) == 5

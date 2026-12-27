@@ -610,7 +610,11 @@ def test_the_stage_carries_the_render_environment_and_its_own_evidence_dir() -> 
     )
     stages = {stage["id"]: stage for stage in graph["stages"]}
     post = stages["post-commit-verify"]
-    assert post["env"] == stages["qa-browser"]["env"]
+    # ...and it alone re-verifies in full instead of reusing an earlier pass
+    assert post["env"] == {
+        **stages["qa-browser"]["env"],
+        "QE_VERIFICATION_RECEIPTS": "refresh",
+    }
     argv = post["argv"]
     assert argv[argv.index("--identity-scheme") + 1] == "{identity_scheme}"
     assert graph["paths"]["post_release_evidence"].startswith("{post_commit}/")

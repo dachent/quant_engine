@@ -62,6 +62,7 @@ from quant_engine.core import (
 from quant_engine.core import InterpreterRefusal, require_interpreter
 from quant_engine.core import (
     RECEIPT_MODE_ENV,
+    VERIFIED_RENDER_ENV,
     RENDER_REUSE_ENV,
     STAGE_TIMING_LOG_ENV,
     stage_render_env,
@@ -1846,6 +1847,8 @@ def _execute_stage(
         # reused passes alone. An operator's own value (off/refresh) wins over this default.
         env.setdefault(RECEIPT_MODE_ENV, DEFAULT_RECEIPT_MODE)
         record["receipts_mode"] = env[RECEIPT_MODE_ENV]
+        # the panel checks of this cycle share one full render; the build never uses it
+        env[VERIFIED_RENDER_ENV] = str(run.cycle / "checked-render")
         stage_render_env(env, run.cycle)
         if RENDER_REUSE_ENV in env:
             # recorded in the run state, so deleting the stamp later cannot promote this cycle
