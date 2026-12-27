@@ -6498,6 +6498,28 @@ def _attended_completed_stages(
 def _attended_verify_completed_role(
     result: Mapping[str, Any], stage_root: Path, role: str
 ) -> None:
+    """Verify ONE completed stage by content.
+
+    A release cycle runs the native verification in full once per stage. Every later pass (each
+    restart runs two) reads and hashes all the bytes it read, so a change that keeps path, size
+    and time is still caught, and runs it in full again if anything differs."""
+
+    def verify() -> str:
+        _attended_verify_completed_role_live(result, stage_root, role)
+        return "verified"
+
+    reuse_check(
+        "attended_completed_role",
+        [result, stage_root, role],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=verify,
+    )
+
+
+def _attended_verify_completed_role_live(
+    result: Mapping[str, Any], stage_root: Path, role: str
+) -> None:
     """The native, content-reading verification of ONE completed stage."""
 
     if role == "ledger":

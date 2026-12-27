@@ -41,7 +41,7 @@ from quant_engine.core import (
 from quant_engine.core.contracts import canonical_json_bytes
 from quant_engine.core import inventory_identity
 from quant_engine.core import InterpreterRefusal, require_current_interpreter
-from quant_engine.core import render_reuse_authorized, render_reuse_covers
+from quant_engine.core import render_reuse_authorized, render_reuse_covers, reuse_check
 from portfolio_counted_producer import (
     COUNTED_PRODUCERS,
     COUNTER_ENV,
@@ -689,6 +689,21 @@ def _history_contract_path(recipe: Mapping[str, Any]) -> Path:
 
 
 def _recipe(path: Path) -> dict[str, Any]:
+    """The recipe, with every file and generation it names verified.
+
+    Every build step and each restart asks for it and it re-reads all of them, so a release
+    cycle verifies it in full once and re-hashes everything it read after that."""
+
+    return reuse_check(
+        "release_recipe",
+        [path],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _recipe_live(path),
+    )
+
+
+def _recipe_live(path: Path) -> dict[str, Any]:
     recipe = _load(path, "vertical-build recipe")
     schema_version = recipe.get("schema_version")
     if schema_version not in {6, 7, 9, 10}:
