@@ -58,6 +58,7 @@ from quant_engine.core import stage_timing
 
 RECEIPT_SCHEMA = 3
 MODE_ENV = "QE_VERIFICATION_RECEIPTS"
+TIMING_LOG_ENV = "QE_STAGE_TIMING_LOG"
 # Read-only entry points (plan, status) must not write: they turn persistence off.
 PERSIST: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "verification_receipt_persist", default=True
@@ -911,9 +912,16 @@ def run_with_receipt(
             repo_root / "acceptance",
         )
     )
+    # the timing log grows during every check, and no check reads it
+    timing_logs = [Path(log)] if (log := os.environ.get(TIMING_LOG_ENV)) else []
     exclude = tuple(
         os.path.abspath(root)
-        for root in (Path(sys.prefix), Path(sys.base_prefix), *exclude_roots)
+        for root in (
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            *exclude_roots,
+            *timing_logs,
+        )
     )
     with _bookkeeping():
         stored = _read_stored(state_root, name, key)

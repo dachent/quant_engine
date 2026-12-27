@@ -5754,19 +5754,20 @@ def build_report(
     # whatever the publication into the private stage did.
     with ThreadPoolExecutor(max_workers=2) as pool:
         verifying = pool.submit(
-            _tool, "portfolio_report.py", "verify", *report_arguments
+            lambda: _tool("portfolio_report.py", "verify", *report_arguments)
         )
         publishing = pool.submit(
-            _tool,
-            "portfolio_report.py",
-            "publish",
-            *report_arguments,
-            "--output-root",
-            str(output_root),
-            "--private-stage-root",
-            str(output_root),
-            "--portfolio-root",
-            str(portfolio_root) if portfolio_root is not None else str(output_root),
+            lambda: _tool(
+                "portfolio_report.py",
+                "publish",
+                *report_arguments,
+                "--output-root",
+                str(output_root),
+                "--private-stage-root",
+                str(output_root),
+                "--portfolio-root",
+                str(portfolio_root) if portfolio_root is not None else str(output_root),
+            )
         )
         verification = verifying.result()
         published = publishing.result()

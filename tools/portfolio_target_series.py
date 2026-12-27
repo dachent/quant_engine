@@ -29,7 +29,7 @@ import subprocess
 import sys
 from typing import Any, Callable, Collection, Final, Mapping, Sequence, cast
 
-from quant_engine.core import check_entry_interpreter
+from quant_engine.core import check_entry_interpreter, reuse_check
 from quant_engine.core.contracts import (
     GenerationManifest,
     ManifestValidationError,
@@ -9234,6 +9234,48 @@ def write_layered_history_generation(
 
 
 def verify_layered_history_generation(
+    generation_root: Path,
+    contract_path: Path,
+    *,
+    provider_admission_receipt_path: Path | None = None,
+    financial_input_contract_path: Path | None = None,
+    provider_ledger_manifest_path: Path | None = None,
+    provider_ledger_catalog_path: Path | None = None,
+    portfolio123_version_evidence_path: Path | None = None,
+    require_mode: str | None = None,
+    assurance_profile: str | None = None,
+    evaluated_on: date | None = None,
+) -> dict[str, object]:
+    """The verified identity of one layered history generation (about 40 s of re-reading).
+
+    Most release steps ask for it, so a release cycle verifies it in full once and re-hashes
+    everything it read after that."""
+
+    options: dict[str, Any] = {
+        "provider_admission_receipt_path": provider_admission_receipt_path,
+        "financial_input_contract_path": financial_input_contract_path,
+        "provider_ledger_manifest_path": provider_ledger_manifest_path,
+        "provider_ledger_catalog_path": provider_ledger_catalog_path,
+        "portfolio123_version_evidence_path": portfolio123_version_evidence_path,
+        "require_mode": require_mode,
+        "assurance_profile": assurance_profile,
+        "evaluated_on": evaluated_on,
+    }
+    return reuse_check(
+        "layered_history",
+        (
+            generation_root,
+            contract_path,
+        ),
+        options,
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _verify_layered_history_generation_live(
+            generation_root, contract_path, **options
+        ),
+    )
+
+
+def _verify_layered_history_generation_live(
     generation_root: Path,
     contract_path: Path,
     *,

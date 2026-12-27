@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import Any, Final
 
+from quant_engine.core import reuse_check
 from quant_engine.core.contracts import GenerationManifest, canonical_json_bytes
 
 
@@ -2066,6 +2067,32 @@ def verify_source(source_root: Path, **kwargs: Any) -> dict[str, Any]:
 
 
 def verify_packaged_source(
+    source_root: Path,
+    *,
+    contract_path: Path,
+    policy_path: Path,
+    selected_inputs_path: Path | None = None,
+) -> dict[str, Any]:
+    """The verified identity of one dependence source, rebuilt from its inputs.
+
+    Every build step starts with it, so a release cycle runs it in full once and re-hashes
+    everything it read after that."""
+
+    options: dict[str, Any] = {
+        "contract_path": contract_path,
+        "policy_path": policy_path,
+        "selected_inputs_path": selected_inputs_path,
+    }
+    return reuse_check(
+        "dependence_source",
+        (source_root,),
+        options,
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _verify_packaged_source_live(source_root, **options),
+    )
+
+
+def _verify_packaged_source_live(
     source_root: Path,
     *,
     contract_path: Path,
