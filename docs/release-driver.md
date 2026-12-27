@@ -612,7 +612,7 @@ given up. The replica lane is the ceremony command in a full ceremony (`release_
 `release_replica.py real-lane`. `release_replica.py lanes` (both in one process) remains for scripts.
 
 The other groups are `implementation` (the two implementation reports), `qa` (the browser and the interaction check of one
-candidate), `recipe-parts` (`pipeline-spec`, `semantic`, `financial-artifacts`) and `findings` (the two diagnostics). No member
+candidate) and `findings` (the two diagnostics). No member
 of a group reads what another member writes.
 
 ## Upfront QC gates (G0)

@@ -165,7 +165,7 @@ def test_members_of_a_shipped_group_are_neighbours_and_need_nothing_of_each_othe
     for index, stage in enumerate(stages):
         if "parallel_group" in stage:
             groups.setdefault(stage["parallel_group"], []).append(index)
-    assert set(groups) == {"implementation", "qa", "recipe-parts", "findings", "lanes"}
+    assert set(groups) == {"implementation", "qa", "findings", "lanes"}
     for indexes in groups.values():
         assert indexes == list(range(indexes[0], indexes[-1] + 1))  # one batch
         members = [stages[index] for index in indexes]
@@ -180,6 +180,11 @@ def test_members_of_a_shipped_group_are_neighbours_and_need_nothing_of_each_othe
     by_id = {stage["id"]: stage for stage in stages}
     assert set(by_id["qa-native"]["requires"]) == {"qa-browser", "qa-interaction"}
     assert by_id["qa-interaction"]["needs_gate"] == ["g2"]
+    # the semantic check reads the contract that the spec step writes, so it waits for it
+    assert by_id["semantic"]["requires"] == ["pipeline-spec"]
+    contract = "{run}/financial-mvp-bound-contract.json"
+    assert contract in by_id["pipeline-spec"]["outputs"]
+    assert contract in by_id["semantic"]["inputs"]
 
 
 def test_the_release_note_reads_the_real_lane_so_no_release_runs_the_diagnostics() -> (
