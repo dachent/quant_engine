@@ -919,6 +919,11 @@
       1
     ],
     [
+      "release_archive",
+      "release_cache_base",
+      1
+    ],
+    [
       "release_cycle_seeds",
       "portfolio_attribution",
       1
