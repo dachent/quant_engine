@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 import hashlib
 import multiprocessing
 from pathlib import Path, PurePosixPath
-from typing import Callable, Final, Mapping, Protocol
+from typing import Any, Callable, Final, Mapping, Protocol
 
 from quant_engine.core.contracts import (
     AdapterIdentity,
@@ -43,6 +44,10 @@ from quant_engine.core.release import (
 
 _SCHEMA_VERSION: Final = 3
 _POINTER_RECOVERY_GATE_ID: Final = "predecessor-pointer-recovery"
+
+
+#: Boundary scenarios rehearsed at once; each spends its time on small files.
+_SCENARIO_WORKERS = 8
 
 
 def _recovery_release(manifest: ReleaseManifest) -> bool:
@@ -440,7 +445,7 @@ def rehearse_release_boundaries(
         )
         return roots, prepared
 
-    def terminate_case(
+    def termination_row(
         *,
         case_id: str,
         operation: str,
@@ -458,6 +463,10 @@ def rehearse_release_boundaries(
             "operation": operation,
             "process_id": process_id,
         }
+        return row
+
+    def terminate_case(**case: Any) -> dict[str, object]:
+        row = termination_row(**case)
         process_terminations.append(row)
         return row
 
@@ -465,9 +474,14 @@ def rehearse_release_boundaries(
         *(("CAUGHT_EXCEPTION", *item) for item in caught_boundaries),
         *(("PROCESS_TERMINATION", *item) for item in crash_boundaries),
     ]
-    for index, (failure_mode, failure_step, failure_item) in enumerate(
-        boundary_cases, start=1
-    ):
+
+    def boundary_case(
+        case: tuple[int, tuple[str, str, str]],
+    ) -> tuple[dict[str, object], dict[str, object] | None]:
+        """One boundary in its own scenario directory: its row and its termination row."""
+
+        index, (failure_mode, failure_step, failure_item) = case
+        termination: dict[str, object] | None = None
         scenario = matrix_root / f"{index:02d}"
         roots, prepared = prepare_scenario(scenario)
 
@@ -476,7 +490,7 @@ def rehearse_release_boundaries(
                 raise OSError(f"injected failure at {step}:{item}")
 
         if failure_mode == "PROCESS_TERMINATION":
-            termination = terminate_case(
+            termination = termination_row(
                 case_id=f"commit-boundary-{index:02d}",
                 operation="COMMIT",
                 checkpoint=failure_step,
@@ -548,14 +562,25 @@ def rehearse_release_boundaries(
             "journal_state": journal.state.value,
             "restored": True,
         }
-        if failure_mode == "PROCESS_TERMINATION":
+        if termination is not None:
             row.update(
                 {
                     "exit_code": termination["exit_code"],
                     "process_id": termination["process_id"],
                 }
             )
-        rows.append(row)
+        return row, termination
+
+    # Every scenario has its own roots and coordination directory, so they run side by side;
+    # ``map`` keeps the evidence in case order and raises the first case that failed.
+    with ThreadPoolExecutor(max_workers=_SCENARIO_WORKERS) as pool:
+        for row, termination in pool.map(
+            boundary_case, enumerate(boundary_cases, start=1)
+        ):
+            rows.append(row)
+            if termination is not None:
+                process_terminations.append(termination)
+    index = len(boundary_cases)
 
     # Prove rollback can itself be interrupted with effects still outstanding and
     # resumed. Keep scenario directories deliberately short. Generation identifiers
