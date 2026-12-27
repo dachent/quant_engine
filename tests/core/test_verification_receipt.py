@@ -506,6 +506,8 @@ def test_allowed_read_only_children_are_exactly_these():
     assert vr.allowed_child_command(
         "git -C C:/repo rev-parse --show-toplevel HEAD^{commit}"
     )
+    assert vr.allowed_child_command("git -C C:/repo rev-parse HEAD^{tree}")
+    assert not vr.allowed_child_command("git -C C:/repo rev-parse main^{tree}")
     assert vr.allowed_child_command('C:/Windows/system32/cmd.exe /c "ver"')
     assert not vr.allowed_child_command("git -C C:/repo checkout main")
     assert not vr.allowed_child_command("git -C C:/repo show HEAD:docs/x.json")

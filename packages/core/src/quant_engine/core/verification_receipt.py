@@ -108,8 +108,8 @@ _PINNED_GIT_SHOW = re.compile(r"[0-9a-f]{40}:[^\s:]+")
 def allowed_child_command(command: object) -> bool:
     """Read-only children whose output is a function of state already in the key:
     ``git [-C dir] show <40-hex commit>:<path>`` (content-addressed by an immutable
-    commit id), ``git [-C dir] rev-parse --show-toplevel HEAD^{commit}`` (repository
-    HEAD is part of the key) and ``cmd /c ver`` (Windows version, part of the key)."""
+    commit id), ``git [-C dir] rev-parse --show-toplevel HEAD^{commit}`` and
+    ``git [-C dir] rev-parse HEAD^{tree}`` (repository HEAD is part of the key) and ``cmd /c ver`` (Windows version, part of the key)."""
 
     if isinstance(command, str):
         try:
@@ -131,7 +131,10 @@ def allowed_child_command(command: object) -> bool:
         rest = rest[2:]
     if len(rest) == 2 and rest[0] == "show":
         return _PINNED_GIT_SHOW.fullmatch(rest[1]) is not None
-    return rest == ["rev-parse", "--show-toplevel", "HEAD^{commit}"]
+    return rest in (
+        ["rev-parse", "--show-toplevel", "HEAD^{commit}"],
+        ["rev-parse", "HEAD^{tree}"],
+    )
 
 
 class VerificationReceiptMismatch(RuntimeError):
@@ -335,6 +338,9 @@ class _Recorder:
             return
         if event == "os.posix_spawn" and len(args) > 1:
             return self.flag(event)
+        if event == "subprocess.Popen" and len(args) > 1:
+            self.flag(f"{event} {str(args[1])[:120]}")  # name what stops the reuse
+            return
         if event in _INCOMPLETE_EVENTS:
             self.flag(event)
             return
