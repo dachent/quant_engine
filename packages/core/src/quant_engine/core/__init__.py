@@ -2,12 +2,18 @@
 
 from quant_engine.core.verification_receipt import MODE_ENV as RECEIPT_MODE_ENV
 from quant_engine.core.verification_receipt import RENDER_REUSE_ENV, RENDER_STATE_ENV
-from quant_engine.core.verification_receipt import reuse_render
+from quant_engine.core.verification_receipt import (
+    CHECK_RECEIPT_ENV,
+    child_matches,
+    reuse_check,
+    reuse_render,
+    reuse_verified_render,
+)
 from quant_engine.core.verification_receipt import (
     render_reuse_authorized,
     render_reuse_covers,
 )
-from quant_engine.core.verification_receipt import stage_render_env
+from quant_engine.core.verification_receipt import stage_render_env, submit_recorded
 from quant_engine.core.stage_timing import (
     TIMING_LOG_ENV as STAGE_TIMING_LOG_ENV,
     stage as timed_stage,
@@ -239,6 +245,11 @@ __all__ = [
     "stage_render_env",
     "STAGE_TIMING_LOG_ENV",
     "summarize_stage_timing",
+    "CHECK_RECEIPT_ENV",
+    "child_matches",
+    "reuse_check",
+    "reuse_verified_render",
+    "submit_recorded",
     "timed_stage",
     "release_directory_identity",
     "COLD_CACHE_KINDS",

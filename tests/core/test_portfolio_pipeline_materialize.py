@@ -8892,3 +8892,40 @@ def test_the_memo_refuses_a_stage_it_could_not_snapshot_before_verifying_it(
         materializer.MaterializationError, match="changed while it was being verified"
     ):
         memo.snapshots(tmp_path, ("ledger",))
+
+
+def test_a_completed_stage_is_verified_in_full_again_when_its_bytes_change(
+    tmp_path, monkeypatch
+):
+    """Same path, size and time but other bytes: the reused pass must not hide it."""
+
+    from quant_engine.core import CHECK_RECEIPT_ENV
+
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    artifact = stage / "artifact.txt"
+    artifact.write_text("good", encoding="utf-8")
+    live: list[str] = []
+
+    def native(_result, root, role):
+        live.append(role)
+        if (root / "artifact.txt").read_bytes() != b"good":
+            raise materializer.MaterializationError("stage content differs")
+
+    monkeypatch.setattr(materializer, "_attended_verify_completed_role_live", native)
+    monkeypatch.setenv(CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv("QE_VERIFICATION_RECEIPTS", "persist")
+
+    def verify() -> None:
+        materializer._attended_verify_completed_role({"root": "x"}, stage, "report")  # noqa: SLF001
+
+    verify()
+    verify()
+    assert live == ["report"]
+    before = artifact.stat()
+    artifact.write_text("evil", encoding="utf-8")
+    os.utime(artifact, ns=(before.st_atime_ns, before.st_mtime_ns))
+    for _attempt in range(2):  # and a refusal is never remembered
+        with pytest.raises(materializer.MaterializationError, match="content differs"):
+            verify()
+    assert live == ["report"] * 3

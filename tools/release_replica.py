@@ -535,59 +535,47 @@ def _replica_ceremony(a: argparse.Namespace, runner: Runner) -> int:
         )
     ):
         return finish(commit_result)
-    for step in (
-        run_step(
+    # Three independent checks of the committed replica: each only reads it and writes to
+    # its own output folder, so they run side by side. The receipt keeps their fixed order
+    # and stops at the first failure, as it did when they ran one after the other.
+    after_commit = {
+        "post-release-verify": _py(
+            "portfolio_qc.py",
+            "--profile",
             "post-release-verify",
-            [
-                _py(
-                    "portfolio_qc.py",
-                    "--profile",
-                    "post-release-verify",
-                    "--spec",
-                    str(spec),
-                    "--preflight-receipt",
-                    str(receipts[0]),
-                    "--evidence-dir",
-                    str(out / "post-release-evidence"),
-                )
-            ],
-            out,
-            runner,
+            "--spec",
+            str(spec),
+            "--preflight-receipt",
+            str(receipts[0]),
+            "--evidence-dir",
+            str(out / "post-release-evidence"),
         ),
-        run_step(
-            "recovery-rehearsal",
-            [
-                _py(
-                    "data_recovery_rehearsal.py",
-                    "--spec",
-                    str(spec),
-                    "--release-id",
-                    release_id,
-                    "--output-root",
-                    str(a.rehearsal_root),
-                    "--harness-code-commit",
-                    a.harness_code_commit,
-                )
-            ],
-            out,
-            runner,
+        "recovery-rehearsal": _py(
+            "data_recovery_rehearsal.py",
+            "--spec",
+            str(spec),
+            "--release-id",
+            release_id,
+            "--output-root",
+            str(a.rehearsal_root),
+            "--harness-code-commit",
+            a.harness_code_commit,
         ),
-        run_step(
-            "clean-room-restore",
-            [
-                _py(
-                    "verify_release_restore.py",
-                    "--spec",
-                    str(spec),
-                    "--clean-room",
-                    str(a.clean_room),
-                )
-            ],
-            out,
-            runner,
+        "clean-room-restore": _py(
+            "verify_release_restore.py",
+            "--spec",
+            str(spec),
+            "--clean-room",
+            str(a.clean_room),
         ),
-    ):
-        if not go(step):
+    }
+    with ThreadPoolExecutor(max_workers=len(after_commit)) as pool:
+        checks = [
+            pool.submit(run_step, name, [command], out, runner)
+            for name, command in after_commit.items()
+        ]
+    for check in checks:
+        if not go(check.result()):
             break
     return finish(commit_result)
 

@@ -39,7 +39,10 @@ class ProvenanceSpecError(Exception):
 def _in_repo(seed_path: str, repo_root: Path, name: str) -> Path:
     """The file of ``repo_root`` the seed's absolute path names: its longest existing suffix."""
 
-    parts = Path(seed_path).parts
+    # without the drive or root: joined to it, an absolute path would name the file of the
+    # checkout the seed was written in, which may still exist
+    path = Path(seed_path)
+    parts = path.relative_to(path.anchor).parts
     root = repo_root.resolve()
     for start in range(len(parts)):
         candidate = root.joinpath(*parts[start:])

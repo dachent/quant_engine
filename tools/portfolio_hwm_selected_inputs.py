@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 from fractions import Fraction
@@ -19,6 +19,7 @@ from typing import Any, Final
 import derived_epoch_perimeter
 import portfolio_financial_mvp_contract as financial_contract
 from quant_engine.core import GenerationManifest, InputSnapshot, VerificationStatus
+from quant_engine.core import reuse_check
 from quant_engine.core.publication import (
     GenerationBundle,
     read_generation,
@@ -451,6 +452,23 @@ def _selected_sleeve_facts(
     return tuple(sorted(snapshots, key=lambda item: item.sha256))
 
 
+def _snapshot_digests(value: Any) -> Any:
+    """Label and content hash of every snapshot a verifier input holds."""
+
+    if isinstance(value, InputSnapshot):
+        return [value.label, value.sha256]
+    if isinstance(value, Mapping):
+        return {str(key): _snapshot_digests(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_snapshot_digests(item) for item in value]
+    if value is None:
+        return None
+    return {
+        field.name: _snapshot_digests(getattr(value, field.name))
+        for field in fields(value)  # a new field is part of the hash, or fails here
+    }
+
+
 def _verify_account_manifest_replay(
     bundle: GenerationBundle,
     *,
@@ -589,10 +607,23 @@ def _verify_account_manifest_replay(
         for artifact_id, payload in payloads.items()
         if artifact_id != "verification/independent-verification.json"
     }
-    account_verifier.IndependentAccountManifestVerifier().verify_finalized_report(
-        verifier_inputs,
-        subjects,
-        report_bytes,
+
+    def replay() -> str:
+        account_verifier.IndependentAccountManifestVerifier().verify_finalized_report(
+            verifier_inputs,
+            subjects,
+            report_bytes,
+        )
+        return "verified"
+
+    # Several steps ask for this replay (minutes of exact arithmetic). It works on the bytes
+    # captured above, so a release cycle runs it in full once per hash of all those bytes.
+    reuse_check(
+        "account_manifest_replay",
+        [_snapshot_digests(verifier_inputs), subjects, report_bytes],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=replay,
     )
     provider_manifest_identity = _mapping(
         provider_selected.get("generation_manifest"),

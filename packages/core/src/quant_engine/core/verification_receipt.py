@@ -35,7 +35,7 @@ always runs live.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 import contextlib
 import contextvars
 import hashlib
@@ -49,15 +49,17 @@ import platform
 import subprocess
 import re
 import shlex
+import shutil
 import stat as stat_module
 import sys
 import threading
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from quant_engine.core import stage_timing
 
-RECEIPT_SCHEMA = 3
+RECEIPT_SCHEMA = 4
 MODE_ENV = "QE_VERIFICATION_RECEIPTS"
+TIMING_LOG_ENV = "QE_STAGE_TIMING_LOG"
 # Read-only entry points (plan, status) must not write: they turn persistence off.
 PERSIST: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "verification_receipt_persist", default=True
@@ -98,7 +100,8 @@ _INCOMPLETE_EVENTS = frozenset(
 )
 
 _BENIGN_DLLS = frozenset({"kernel32", "user32", "tzres.dll"})
-_ENV_NAMES = ("TZ", "PYTHONUTF8", "PYTHONHASHSEED", "HOME", "USERPROFILE")
+# PATH decides which program ``file_reader_child`` stands for
+_ENV_NAMES = ("TZ", "PYTHONUTF8", "PYTHONHASHSEED", "HOME", "USERPROFILE", "PATH")
 
 
 _PINNED_GIT_SHOW = re.compile(r"[0-9a-f]{40}:[^\s:]+")
@@ -107,8 +110,8 @@ _PINNED_GIT_SHOW = re.compile(r"[0-9a-f]{40}:[^\s:]+")
 def allowed_child_command(command: object) -> bool:
     """Read-only children whose output is a function of state already in the key:
     ``git [-C dir] show <40-hex commit>:<path>`` (content-addressed by an immutable
-    commit id), ``git [-C dir] rev-parse --show-toplevel HEAD^{commit}`` (repository
-    HEAD is part of the key) and ``cmd /c ver`` (Windows version, part of the key)."""
+    commit id), ``git [-C dir] rev-parse --show-toplevel HEAD^{commit}`` and
+    ``git [-C dir] rev-parse HEAD^{tree}`` (repository HEAD is part of the key) and ``cmd /c ver`` (Windows version, part of the key)."""
 
     if isinstance(command, str):
         try:
@@ -130,7 +133,44 @@ def allowed_child_command(command: object) -> bool:
         rest = rest[2:]
     if len(rest) == 2 and rest[0] == "show":
         return _PINNED_GIT_SHOW.fullmatch(rest[1]) is not None
-    return rest == ["rev-parse", "--show-toplevel", "HEAD^{commit}"]
+    return rest in (
+        ["rev-parse", "--show-toplevel", "HEAD^{commit}"],
+        ["rev-parse", "HEAD^{tree}"],
+    )
+
+
+def _child_tokens(command: object) -> list[str]:
+    if isinstance(command, str):
+        try:
+            command = shlex.split(command, posix=False)
+        except ValueError:
+            return []
+    if not isinstance(command, (list, tuple)):
+        return []
+    return [str(item).strip('"') for item in command]
+
+
+def file_reader_child(command: object) -> list[str] | None:
+    """What ``pdftotext -layout|-raw <file> -`` depends on: the program and the file
+    (``pdftotext -v`` prints its version: the program alone).
+
+    It prints the text of one named file and writes nothing, so those two files, hashed like
+    any other input, cover it. ``None`` for every other command."""
+
+    tokens = _child_tokens(command)
+    if tokens == ["pdftotext", "-v"]:
+        program = shutil.which(tokens[0])
+        return None if program is None else [program]
+    if (
+        len(tokens) != 4
+        or tokens[0] != "pdftotext"
+        or tokens[1] not in {"-layout", "-raw"}
+        or tokens[2].startswith("-")
+        or tokens[3] != "-"
+    ):
+        return None
+    program = shutil.which(tokens[0])
+    return None if program is None else [program, tokens[2]]
 
 
 class VerificationReceiptMismatch(RuntimeError):
@@ -245,11 +285,39 @@ def _tree_digest(path: str) -> str | None:
     for directory, names, names_files in os.walk(path):
         names.sort()
         files.extend(os.path.join(directory, name) for name in sorted(names_files))
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with _hash_pool() as pool:
         digests = list(pool.map(_file_digest, files))
     return _sha(
         [[os.path.relpath(f, path), d] for f, d in zip(files, digests, strict=True)]
     )
+
+
+def _child_matches(question: str) -> list[str]:
+    """The answer to ``question`` (``<directory>/*/<name>``), sorted."""
+
+    directory, name = question.split(os.sep + "*" + os.sep)
+    return sorted(str(path) for path in Path(directory).glob(f"*/{name}"))
+
+
+def child_matches(directory: Path, name: str) -> list[Path]:
+    """``sorted(directory.glob("*/<name>"))``, recorded as that question.
+
+    A plain glob makes the whole directory listing an input, so any unrelated new file in it
+    discards the check. Here the input is which children hold ``name``, and nothing else."""
+
+    if not name or name in {".", ".."} or any(c in name for c in "*?[]/\\"):
+        raise ValueError("child_matches takes one literal file name")
+    root = _norm(directory)
+    if root is None:
+        raise ValueError("child_matches takes a directory path")
+    question = os.path.join(root, "*", name)
+    with _bookkeeping():
+        answer = _child_matches(question)
+        for recorder in tuple(_active):
+            with recorder.lock:
+                if recorder.matches.setdefault(question, answer) != answer:
+                    recorder.incomplete.append(f"answer changed: {question}")
+    return [Path(path) for path in answer]
 
 
 class _Recorder:
@@ -262,6 +330,7 @@ class _Recorder:
         self.probes: dict[str, list[object]] = {}
         self.incomplete: list[str] = []
         self.trees: dict[str, list[object]] = {}
+        self.matches: dict[str, list[str]] = {}  # child_matches: question -> answer
         self.allowed_spawns = 0
         self.lock = threading.Lock()
 
@@ -277,6 +346,23 @@ class _Recorder:
         ):
             self.allowed_spawns += 1  # its CreateProcess/exec event follows
             return
+        if event == "subprocess.Popen" and len(args) > 1:
+            files = file_reader_child(args[1])
+            # a relative name resolves in the child's directory, which may not be ours
+            if files is not None and all(os.path.isabs(name) for name in files):
+                for name in files:
+                    self._note_read(os.path.abspath(name))
+                self.allowed_spawns += 1
+                return
+        if (
+            event == "_winapi.CreateProcess"
+            and getattr(_own_workers, "starting", False)
+            and args
+            and args[0] in {sys.executable, getattr(sys, "_base_executable", None)}
+        ):
+            # Python 3.11 passes the command line to this event as garbage, so the worker is
+            # known by its program and by the one call, on this thread, that may start it.
+            return  # a worker of ``submit_recorded``: it records and hands back its own reads
         if event in {"_winapi.CreateProcess", "os.posix_spawn", "os.exec"} and (
             self.allowed_spawns > 0
         ):
@@ -296,6 +382,9 @@ class _Recorder:
             return
         if event == "os.posix_spawn" and len(args) > 1:
             return self.flag(event)
+        if event == "subprocess.Popen" and len(args) > 1:
+            self.flag(f"{event} {str(args[1])[:120]}")  # name what stops the reuse
+            return
         if event in _INCOMPLETE_EVENTS:
             self.flag(event)
             return
@@ -311,13 +400,8 @@ class _Recorder:
             with self.lock:
                 if writing:
                     self.writes.add(path)
-                if reading and path not in self.reads:
-                    try:
-                        info = _REAL_STAT(path)
-                        self.reads[path] = (info.st_size, info.st_mtime_ns)
-                    except OSError:
-                        self.reads[path] = None
-                        self.probes.setdefault(path, ["missing"])
+                if reading:
+                    self._note_read(path)
         elif event in {"os.listdir", "os.scandir"} and args:
             if isinstance(args[0], int):
                 self.flag("listing-by-descriptor")
@@ -327,6 +411,32 @@ class _Recorder:
                 with self.lock:
                     if path not in self.listings:
                         self.listings[path] = _listing_digest(path)
+
+    def _note_read(self, path: str) -> None:
+        if path in self.reads:
+            return
+        try:
+            info = _REAL_STAT(path)
+            self.reads[path] = (info.st_size, info.st_mtime_ns)
+        except OSError:
+            self.reads[path] = None
+            self.probes.setdefault(path, ["missing"])
+
+    def absorb(self, seen: Mapping[str, Any]) -> None:
+        """Add what a worker process touched. Two processes that saw the same path in
+        different states mean it changed during the run, so nothing is stored."""
+
+        with self.lock:
+            self.writes |= set(seen["writes"])
+            self.incomplete += seen["incomplete"]
+            for name in ("reads", "listings", "probes", "trees", "matches"):
+                mine: dict[str, Any] = getattr(self, name)
+                for path, state in seen[name].items():
+                    if (
+                        mine.setdefault(path, state) != state
+                        and path not in self.writes
+                    ):
+                        self.incomplete.append(f"processes disagree on {path}")
 
     def on_probe(self, path: object) -> None:
         normalized = _norm(path)
@@ -344,9 +454,35 @@ _installed = False
 _install_lock = threading.Lock()
 
 
+_own_workers = threading.local()  # set only while ``submit_recorded`` starts a worker
 _busy = (
     threading.local()
 )  # the recorder's own scandir/readlink/stat are not the verifier's
+
+
+def _silence_thread() -> None:
+    _busy.on = True
+
+
+def _hash_pool() -> ThreadPoolExecutor:
+    """Threads that hash files for a receipt: what they open is not the verifier's."""
+
+    return ThreadPoolExecutor(max_workers=8, initializer=_silence_thread)
+
+
+@contextlib.contextmanager
+def _bookkeeping() -> Iterator[None]:
+    """The receipt module's own file work, invisible to every recording now open.
+
+    Without it a check that reuses another check would record the inner receipt file as
+    an input, and that file changes on its own."""
+
+    before = getattr(_busy, "on", False)
+    _busy.on = True
+    try:
+        yield
+    finally:
+        _busy.on = before
 
 
 def _audit(event: str, args: tuple[object, ...]) -> None:
@@ -452,6 +588,51 @@ def _record() -> Iterator[_Recorder]:
         yield recorder
     finally:
         _active.remove(recorder)
+
+
+def _run_recorded(payload: bytes) -> tuple[Any, dict[str, Any]]:
+    """In a worker: unpickle (which imports the step) and run it under a recorder."""
+
+    with _record() as recorder:
+        step, args, kwargs = pickle.loads(payload)  # noqa: S301 - made by our own parent
+        value = step(*args, **kwargs)
+    return value, {
+        name: getattr(recorder, name)
+        for name in (
+            "reads",
+            "writes",
+            "listings",
+            "probes",
+            "incomplete",
+            "trees",
+            "matches",
+        )
+    }
+
+
+def submit_recorded(
+    pool: ProcessPoolExecutor, step: Callable[..., T], *args: Any, **kwargs: Any
+) -> tuple[Future[Any], Callable[[], T]]:
+    """Run ``step`` in ``pool`` so that a receipt of the caller still covers its reads.
+
+    Returns the future and a function that waits for it, adds everything the worker
+    touched to the recordings now open here, and returns the step's value. A step that
+    cannot be pickled raises here, before the pool ever sees it."""
+
+    payload = pickle.dumps((step, args, kwargs))
+    _own_workers.starting = True
+    try:
+        future = pool.submit(_run_recorded, payload)
+    finally:
+        _own_workers.starting = False
+
+    def finish() -> T:
+        value, seen = future.result()
+        for recorder in tuple(_active):
+            recorder.absorb(seen)
+        return cast(T, value)
+
+    return future, finish
 
 
 def _repo_head(repo_root: Path) -> str:
@@ -571,6 +752,24 @@ def _read_stored(
     return document
 
 
+def _covered(body: Mapping[str, Any]) -> dict[str, Any]:
+    """What a receipt that just revalidated depends on, in the recorder's own terms."""
+
+    reads: dict[str, tuple[int, int] | None] = {}
+    for path in body["reads"]:
+        info = _REAL_STAT(path)
+        reads[path] = (info.st_size, info.st_mtime_ns)
+    return {
+        "reads": reads,
+        "writes": list(body["writes"]),
+        "listings": body["listings"],
+        "probes": body["probes"],
+        "trees": {path: _tree_fingerprint(path) for path in body.get("trees", {})},
+        "matches": body["matches"],
+        "incomplete": [],
+    }
+
+
 def _revalidate(body: Mapping[str, object]) -> str | None:
     """None if every recorded read, listing, probe and write still holds, else why."""
 
@@ -586,11 +785,16 @@ def _revalidate(body: Mapping[str, object]) -> str | None:
     )
     trees = body.get("trees", {})
     assert isinstance(trees, dict)
+    matches = body["matches"]
+    assert isinstance(matches, dict)
+    for question, answer in matches.items():
+        if _child_matches(question) != answer:
+            return f"answer differs: {question}"
     for path, expected_tree in trees.items():
         if _tree_digest(path) != expected_tree:
             return f"tree differs: {path}"
     paths = sorted({*reads, *writes})
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with _hash_pool() as pool:
         digests = dict(zip(paths, pool.map(_file_digest, paths), strict=True))
     for path, expected in {**writes, **reads}.items():
         if digests[path] != expected:
@@ -622,7 +826,7 @@ def _build_body(
     wrote = [
         p for p in sorted(recorder.writes) if not _excluded(p, code_roots, exclude)
     ]
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with _hash_pool() as pool:
         digests = dict(zip(keep, pool.map(_file_digest, keep), strict=True))
         written = dict(zip(wrote, pool.map(_file_digest, wrote), strict=True))
     reads: dict[str, str] = {}
@@ -646,6 +850,9 @@ def _build_body(
             and _listing_digest(path) != observed
         ):
             return None, f"directory changed during verification: {path}"
+    for question, answer in recorder.matches.items():
+        if _child_matches(question) != answer:
+            return None, f"answer changed during verification: {question}"
     trees: dict[str, str] = {}
     for path, fingerprint in recorder.trees.items():
         digest_now = _tree_digest(path)
@@ -675,6 +882,7 @@ def _build_body(
             "key": key,
             "reads": reads,
             "trees": trees,
+            "matches": dict(sorted(recorder.matches.items())),
             "listings": listings,
             "probes": {p: probes[p] for p in sorted(probes)},
             "writes": {p: d for p, d in written.items() if d is not None},
@@ -787,16 +995,17 @@ def run_with_receipt(
     mode = os.environ.get(MODE_ENV, "")
     if mode == "off" or sys.version_info[:2] != SUPPORTED_PYTHON:
         return compute()
-    key = _sha(
-        {
-            "name": name,
-            "identity": dict(identity),
-            "tool": tool_identity(repo_root),
-            "head": _repo_head(repo_root),
-            "os": platform.platform(),
-            "environment": _environment_digest(),
-        }
-    )
+    with _bookkeeping():  # it asks git for the revision; an outer check binds it itself
+        key = _sha(
+            {
+                "name": name,
+                "identity": dict(identity),
+                "tool": tool_identity(repo_root),
+                "head": _repo_head(repo_root),
+                "os": platform.platform(),
+                "environment": _environment_digest(),
+            }
+        )
     code_roots = tuple(
         os.path.abspath(root)
         for root in (
@@ -805,27 +1014,37 @@ def run_with_receipt(
             repo_root / "acceptance",
         )
     )
+    # the timing log grows during every check, and no check reads it
+    timing_logs = [Path(log)] if (log := os.environ.get(TIMING_LOG_ENV)) else []
     exclude = tuple(
         os.path.abspath(root)
-        for root in (Path(sys.prefix), Path(sys.base_prefix), *exclude_roots)
+        for root in (
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            *exclude_roots,
+            *timing_logs,
+        )
     )
-    stored = _read_stored(state_root, name, key)
+    with _bookkeeping():
+        stored = _read_stored(state_root, name, key)
     still_valid = False
     if stored is not None:
         body = stored["body"]
         assert isinstance(body, dict)
         with stage_timing.stage("verification_receipt", verifier=name) as extra:
-            reason = _revalidate(body)
+            with _bookkeeping():
+                reason = _revalidate(body)
             extra["outcome"] = "hit" if reason is None else "stale"
             if reason is not None:
                 extra["reason"] = reason[:200]
         still_valid = reason is None
         if still_valid and mode != "refresh":
-            blob = (
-                None
-                if blob_codec is None
-                else _read_blob(state_root, name, key, str(body["result"]))
-            )
+            with _bookkeeping():
+                blob = (
+                    None
+                    if blob_codec is None
+                    else _read_blob(state_root, name, key, str(body["result"]))
+                )
             if blob_codec is None or blob is not None:
                 decoded: Any = None
                 if blob_codec is None or blob is None:
@@ -837,6 +1056,14 @@ def run_with_receipt(
                     except Exception:  # noqa: BLE001 - an undecodable blob is a miss
                         usable = False
                 if usable:
+                    outer = tuple(_active)
+                    if (
+                        outer
+                    ):  # this check runs inside another one that is being recorded
+                        with _bookkeeping():
+                            seen = _covered(body)
+                        for recorder in outer:
+                            recorder.absorb(seen)
                     if on_reuse is not None:
                         on_reuse(str(stored["receipt_sha256"]))
                     return decoded  # type: ignore[no-any-return]
@@ -860,9 +1087,10 @@ def run_with_receipt(
         if result_json is None:
             body_new, why = None, "result is not JSON-native"
         else:
-            body_new, why = _build_body(
-                name, key, recorder, result_json, code_roots, exclude
-            )
+            with _bookkeeping():
+                body_new, why = _build_body(
+                    name, key, recorder, result_json, code_roots, exclude
+                )
         extra["outcome"] = "stored" if body_new is not None else "skipped"
         if body_new is None:
             extra["reason"] = why[:300]
@@ -872,16 +1100,24 @@ def run_with_receipt(
             assert isinstance(old_body, dict)
             if any(
                 old_body[field] != body_new[field]
-                for field in ("result", "reads", "trees", "listings", "probes")
+                for field in (
+                    "result",
+                    "reads",
+                    "trees",
+                    "matches",
+                    "listings",
+                    "probes",
+                )
             ):
                 raise VerificationReceiptMismatch(
                     f"live re-run of {name} disagrees with its stored receipt"
                 )
-        if blob_bytes is not None and not _write_blob(
-            state_root, name, key, blob_bytes
-        ):
-            return result
-        _store(state_root, name, key, body_new)
+        with _bookkeeping():
+            if blob_bytes is not None and not _write_blob(
+                state_root, name, key, blob_bytes
+            ):
+                return result
+            _store(state_root, name, key, body_new)
     return result
 
 
@@ -1049,7 +1285,85 @@ def reuse_render(
 
     if not render_reuse_enabled() or os.environ.get(MODE_ENV) == "off":
         return compute()
-    state_root = Path(os.environ[RENDER_STATE_ENV])
+    return _stored_render(
+        name,
+        args,
+        kwargs,
+        repo_root=repo_root,
+        state_root=Path(os.environ[RENDER_STATE_ENV]),
+        compute=compute,
+    )
+
+
+CHECK_RECEIPT_ENV = "QE_CHECK_RECEIPT_ROOT"
+
+
+def reuse_verified_render(
+    name: str,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+    *,
+    repo_root: Path,
+    compute: Callable[[], Any],
+) -> Any:
+    """The render a *check* compares a candidate with, made in full once per input state.
+
+    For checks only: a build never calls this, neither to read nor to store, so the first
+    check still renders everything itself and compares two independent renders. The release
+    driver names the directory; without it, or when receipts are ``off`` or ``refresh``,
+    every check renders live."""
+
+    root = os.environ.get(CHECK_RECEIPT_ENV)
+    if not root or os.environ.get(MODE_ENV) in {"off", "refresh"}:
+        return compute()
+    return _stored_render(
+        name,
+        args,
+        kwargs,
+        repo_root=repo_root,
+        state_root=Path(root),
+        compute=compute,
+    )
+
+
+def reuse_check(
+    name: str,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+    *,
+    repo_root: Path,
+    compute: Callable[[], T],
+) -> T:
+    """A check that returns plain JSON data, run in full once per release cycle and input state.
+
+    Active only where the release driver names the directory (``QE_CHECK_RECEIPT_ROOT``);
+    everywhere else, and when receipts are ``off``, the check simply runs. ``refresh`` runs it
+    live and fails if it disagrees with the stored pass. A failure is never stored."""
+
+    root = os.environ.get(CHECK_RECEIPT_ENV)
+    if not root:
+        return compute()
+    return run_with_receipt(
+        name,
+        {
+            "args": _argument_identity(list(args)),
+            "kwargs": _argument_identity(dict(kwargs)),
+        },
+        repo_root=repo_root,
+        state_root=Path(root),
+        compute=compute,
+    )
+
+
+def _stored_render(
+    name: str,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+    *,
+    repo_root: Path,
+    state_root: Path,
+    compute: Callable[[], Any],
+) -> Any:
     identity = {
         "args": _argument_identity(list(args)),
         "kwargs": _argument_identity(dict(kwargs)),

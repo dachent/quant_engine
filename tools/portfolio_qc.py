@@ -107,15 +107,12 @@ def _load_and_validate_spec(
 
     _regular_file(path, "pipeline spec")
     try:
-        from quant_engine.core.pipeline import PipelineSpec
-        from portfolio_financial_outcomes import validate_financial_outcomes
+        from quant_engine.core.pipeline import PipelineSpec, verify_financial_outcomes
 
         spec = PipelineSpec.from_json_bytes(path.read_bytes())
         if before_validation is not None:
             before_validation(spec)
-        proof = validate_financial_outcomes(
-            spec, allow_synthetic=False, caller=f"portfolio_qc.{profile}"
-        )
+        proof = verify_financial_outcomes(spec, caller=f"portfolio_qc.{profile}")
     except (ImportError, ModuleNotFoundError) as exc:
         raise PrerequisiteUnavailable("financial outcome validator") from exc
     except (OSError, ValueError, TypeError, KeyError) as exc:

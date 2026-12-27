@@ -155,3 +155,53 @@ def test_a_refusal_of_one_member_leaves_the_siblings_leftovers_where_they_are(
     )
     assert code == 2
     assert (world["cycle"] / "a.out").read_text(encoding="utf-8") == "old"
+
+
+def test_members_of_a_shipped_group_are_neighbours_and_need_nothing_of_each_other() -> (
+    None
+):
+    stages = json.loads(SHIPPED.read_text(encoding="utf-8"))["stages"]
+    groups: dict[str, list[int]] = {}
+    for index, stage in enumerate(stages):
+        if "parallel_group" in stage:
+            groups.setdefault(stage["parallel_group"], []).append(index)
+    assert set(groups) == {"implementation", "qa", "recipe-parts", "findings", "lanes"}
+    for indexes in groups.values():
+        assert indexes == list(range(indexes[0], indexes[-1] + 1))  # one batch
+        members = [stages[index] for index in indexes]
+        outputs = [out for member in members for out in member.get("outputs", [])]
+        assert len(outputs) == len(set(outputs))
+        for member in members:
+            needs = json.dumps([member["requires"], member.get("inputs", [])])
+            others = [m for m in members if m is not member]
+            assert not {m["id"] for m in others} & set(member["requires"])
+            for other in others:
+                assert not any(out in needs for out in other.get("outputs", []))
+    by_id = {stage["id"]: stage for stage in stages}
+    assert set(by_id["qa-native"]["requires"]) == {"qa-browser", "qa-interaction"}
+    assert by_id["qa-interaction"]["needs_gate"] == ["g2"]
+
+
+def test_the_release_note_reads_the_real_lane_so_no_release_runs_the_diagnostics() -> (
+    None
+):
+    stages = json.loads(SHIPPED.read_text(encoding="utf-8"))["stages"]
+    by_id = {stage["id"]: stage for stage in stages}
+    diagnostics = {
+        "preflight",
+        "plan",
+        "dry-run",
+        "findings-panel",
+        "findings-targets",
+    }
+    assert all(by_id[name]["explicit"] is True for name in diagnostics)
+    needed, todo = set(), ["commit", "release-note", "post-commit-verify"]
+    while todo:
+        name = todo.pop()
+        if name not in needed:
+            needed.add(name)
+            todo += by_id[name].get("requires", [])
+    assert not needed & diagnostics
+    note = by_id["release-note"]
+    assert "explicit" not in note
+    assert "{lane_real}/findings.1.stdout.log" in note["argv"]

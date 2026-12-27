@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import contextlib
 from datetime import UTC, date, datetime
 import hashlib
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from itertools import product
 import json
 import multiprocessing
@@ -21,7 +21,7 @@ import re
 from typing import Any, NamedTuple, cast
 
 import derived_epoch_perimeter
-from quant_engine.core import timed_stage
+from quant_engine.core import submit_recorded, timed_stage
 from quant_engine.core.pipeline import ArtifactNode, GenerationNode
 from quant_engine.core import GenerationManifest, VerificationStatus
 from quant_engine.core.contracts import canonical_json_bytes
@@ -1022,12 +1022,12 @@ def _derive_in_parallel(
             max_workers=workers, mp_context=multiprocessing.get_context("spawn")
         ) as pool:
             futures = {
-                plan.calculation_identity: pool.submit(
-                    _derive_in_worker, plan.kind, plan.spec_path, plan.build_root
+                plan.calculation_identity: submit_recorded(
+                    pool, _derive_in_worker, plan.kind, plan.spec_path, plan.build_root
                 )
                 for plan in plans
             }
-            return {key: future.result() for key, future in futures.items()}
+            return {key: finish() for key, (_future, finish) in futures.items()}
     finally:
         for name, value in previous.items():
             if value is None:
@@ -2333,7 +2333,7 @@ class _SideBySide:
             if parallel and _replay_worker_count(_SIDE_STEPS) > 1
             else None
         )
-        self._waiting: dict[int, Callable[[], Any]] = {}
+        self._waiting: dict[int, tuple[Future[Any], Callable[[], Any]]] = {}
         self._started = 0
         self._failed: int | None = None
 
@@ -2345,10 +2345,10 @@ class _SideBySide:
             return lambda: value
         order = self._started
         self._started += 1
-        self._waiting[order] = self._pool.submit(step, *args, **kwargs).result
+        self._waiting[order] = submit_recorded(self._pool, step, *args, **kwargs)
 
         def finish() -> Any:
-            result = self._waiting.pop(order)
+            _future, result = self._waiting.pop(order)
             try:
                 return result()
             except Exception:
@@ -2363,12 +2363,19 @@ class _SideBySide:
     def __exit__(self, kind: type[BaseException] | None, *_exc: object) -> None:
         try:
             if kind is None or issubclass(kind, Exception):
-                for order, result in sorted(self._waiting.items()):
+                for order, (_future, result) in sorted(
+                    self._waiting.items(), key=lambda item: item[0]
+                ):
                     if self._failed is None or order < self._failed:
                         result()
         finally:
             if self._pool is not None:
-                self._pool.shutdown(wait=True, cancel_futures=True)
+                # Never ``shutdown(cancel_futures=True)``: on Python 3.11 it replaces the
+                # pool's table of pending work, so a step that could not be handed to a
+                # worker is never cleared from it and the shutdown waits forever.
+                for future, _result in self._waiting.values():
+                    future.cancel()
+                self._pool.shutdown(wait=True)
 
 
 #: The two decomposition plans; then the HWM source replay and the capital replay.

@@ -610,7 +610,11 @@ def test_the_stage_carries_the_render_environment_and_its_own_evidence_dir() -> 
     )
     stages = {stage["id"]: stage for stage in graph["stages"]}
     post = stages["post-commit-verify"]
-    assert post["env"] == stages["qa-browser"]["env"]
+    # ...and it alone re-verifies in full instead of reusing an earlier pass
+    assert post["env"] == {
+        **stages["qa-browser"]["env"],
+        "QE_VERIFICATION_RECEIPTS": "refresh",
+    }
     argv = post["argv"]
     assert argv[argv.index("--identity-scheme") + 1] == "{identity_scheme}"
     assert graph["paths"]["post_release_evidence"].startswith("{post_commit}/")
@@ -673,3 +677,34 @@ def test_the_pack_leaves_out_the_restored_copies_and_keeps_the_receipts(
         path.write_text("{}", encoding="utf-8")
     chosen = pack.select(tmp_path, ["post-commit"], excludes)
     assert sorted(p.relative_to(tmp_path).as_posix() for p in chosen) == kept
+
+
+def test_independent_steps_overlap_and_a_reader_waits_for_its_writer(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    import release_post_commit as module
+
+    both = threading.Barrier(2, timeout=10)
+    ran: list[str] = []
+
+    def step(argv, log, repo):
+        name = log.stem
+        ran.append(name)
+        if name in {"post-release-verify", "published-render"}:
+            both.wait()  # passes only if the two are running at the same time
+        return 1 if argv == ["fail"] else 0
+
+    monkeypatch.setattr(module, "_run_step", step)
+    plan = [
+        ("post-release-verify", ["ok"]),
+        ("post-commit-validate", ["fail"]),
+        ("post-commit-validation", ["ok"]),
+        ("published-render", ["ok"]),
+    ]
+    codes = module._run_side_by_side(plan, tmp_path, tmp_path)
+    assert codes["post-release-verify"] == codes["published-render"] == 0
+    assert codes["post-commit-validate"] == 1
+    assert isinstance(codes["post-commit-validation"], module.Refusal)
+    assert "post-commit-validation" not in ran

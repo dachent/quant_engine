@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 import json
+import multiprocessing
 from pathlib import Path
 import subprocess
 import sys
@@ -504,6 +506,8 @@ def test_allowed_read_only_children_are_exactly_these():
     assert vr.allowed_child_command(
         "git -C C:/repo rev-parse --show-toplevel HEAD^{commit}"
     )
+    assert vr.allowed_child_command("git -C C:/repo rev-parse HEAD^{tree}")
+    assert not vr.allowed_child_command("git -C C:/repo rev-parse main^{tree}")
     assert vr.allowed_child_command('C:/Windows/system32/cmd.exe /c "ver"')
     assert not vr.allowed_child_command("git -C C:/repo checkout main")
     assert not vr.allowed_child_command("git -C C:/repo show HEAD:docs/x.json")
@@ -784,3 +788,235 @@ def test_render_reuse_covers_only_its_own_cycle(tmp_path):
     assert not vr.render_reuse_covers(tmp_path / "c2" / "out", env)
     assert not vr.render_reuse_covers(tmp_path / "c1" / ".." / "c2", env)
     assert not vr.render_reuse_covers(tmp_path, {})
+
+
+def _worker_total(folder: Path) -> int:
+    total = sum(json.loads(p.read_bytes())["v"] for p in sorted(folder.iterdir()))
+    return total + (100 if (folder.parent / "optional.json").exists() else 0)
+
+
+def _pooled(world, live: list[int], extra=lambda: None):
+    def compute() -> dict[str, object]:
+        live.append(1)
+        with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+            _future, finish = vr.submit_recorded(pool, _worker_total, world["data"])
+            total = finish()
+        extra()
+        return {"total": total}
+
+    return lambda: _run(world, "pooled", compute)
+
+
+def test_a_file_only_a_worker_read_is_part_of_the_read_set(world):
+    live: list[int] = []
+    run = _pooled(world, live)
+    assert run() == run() == {"total": 3}
+    assert len(live) == 1
+    (world["data"] / "b.json").write_text('{"v": 5}', encoding="utf-8")
+    assert run() == {"total": 6}
+    (world["data"] / "c.json").write_text('{"v": 1}', encoding="utf-8")
+    assert run() == {"total": 7}
+    (world["data"].parent / "optional.json").write_text("{}", encoding="utf-8")
+    assert run() == {"total": 107}
+    assert len(live) == 4
+
+
+def test_any_other_child_beside_the_workers_still_stores_nothing(world):
+    live: list[int] = []
+    run = _pooled(
+        world,
+        live,
+        lambda: subprocess.run([sys.executable, "-c", "pass"], check=True) and None,
+    )
+    assert run() == run()
+    assert len(live) == 2
+
+
+def test_a_plain_pool_whose_reads_are_unknown_stores_nothing(world):
+    live: list[int] = []
+
+    def compute() -> dict[str, object]:
+        live.append(1)
+        with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+            return {"total": pool.submit(_worker_total, world["data"]).result()}
+
+    assert _run(world, "plain", compute) == _run(world, "plain", compute)
+    assert len(live) == 2
+
+
+def test_processes_that_saw_one_file_in_two_states_store_nothing():
+    recorder = vr._Recorder()
+    seen = {k: {} for k in ("reads", "listings", "probes", "trees", "matches")}
+    seen |= {"writes": set(), "incomplete": []}
+    recorder.absorb({**seen, "reads": {"x": (1, 1)}})
+    assert not recorder.incomplete
+    recorder.absorb({**seen, "reads": {"x": (1, 2)}})
+    assert recorder.incomplete == ["processes disagree on x"]
+
+
+def test_a_step_that_cannot_be_pickled_is_refused_before_the_pool_sees_it():
+    with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+        with pytest.raises((AttributeError, TypeError, vr.pickle.PicklingError)):
+            vr.submit_recorded(pool, lambda: None)
+
+
+def test_checks_share_one_full_render_until_an_input_changes(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "checked"))
+    live: list[int] = []
+
+    def render() -> tuple[dict[str, bytes], dict[str, object]]:
+        live.append(1)
+        raw = (world["data"] / "a.json").read_bytes()
+        return {"index.html": raw}, {"v": json.loads(raw)["v"]}
+
+    def check(mode: str = "persist"):
+        vr.clear_memory_receipts()  # every check is its own process
+        monkeypatch.setenv(vr.MODE_ENV, mode)
+        return vr.reuse_verified_render(
+            "render", [world["data"]], {}, repo_root=world["repo"], compute=render
+        )
+
+    assert check() == check() == ({"index.html": b'{"v": 1}'}, {"v": 1})
+    assert len(live) == 1
+    (world["data"] / "a.json").write_text('{"v": 9}', encoding="utf-8")
+    assert check()[1] == {"v": 9}
+    assert len(live) == 2
+    check("off")
+    check("refresh")
+    assert len(live) == 4
+    monkeypatch.delenv(vr.CHECK_RECEIPT_ENV)
+    check()
+    assert len(live) == 5
+
+
+def test_a_repeated_check_runs_once_per_cycle_and_only_where_the_driver_says(
+    world, tmp_path, monkeypatch
+):
+    live: list[int] = []
+
+    def check() -> dict[str, object]:
+        def compute() -> dict[str, object]:
+            live.append(1)
+            value = json.loads((world["data"] / "a.json").read_bytes())["v"]
+            if value < 0:
+                raise ValueError("refused")
+            return {"v": value}
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check(
+            "admission", [world["data"]], {}, repo_root=world["repo"], compute=compute
+        )
+
+    assert check() == check() and len(live) == 2  # no cycle directory: always live
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    assert check() == check() == {"v": 1} and len(live) == 3
+    (world["data"] / "a.json").write_text('{"v": -1}', encoding="utf-8")
+    for _attempt in range(2):  # a refusal is never remembered
+        with pytest.raises(ValueError, match="refused"):
+            check()
+    assert len(live) == 5
+
+
+def test_a_reused_inner_check_still_counts_as_an_input_of_the_outer_one(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv(vr.MODE_ENV, "persist")
+    inner_file, absent = world["data"] / "a.json", world["data"] / "absent.json"
+    live: list[str] = []
+
+    def inner() -> int:
+        def compute() -> int:
+            live.append("inner")
+            value = int(json.loads(inner_file.read_bytes())["v"])
+            return value + (1000 if absent.exists() else 0)
+
+        return vr.reuse_check("inner", [], {}, repo_root=world["repo"], compute=compute)
+
+    def outer() -> int:
+        def compute() -> int:
+            live.append("outer")
+            return inner() * 2
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check("outer", [], {}, repo_root=world["repo"], compute=compute)
+
+    vr.clear_memory_receipts()
+    assert inner() == 1
+    assert outer() == 2 and live == ["inner", "outer"]  # the inner result was reused
+    assert outer() == 2 and live == ["inner", "outer"]  # and so is the outer one now
+    inner_file.write_text('{"v": 5}', encoding="utf-8")
+    assert outer() == 10  # a file only the reused inner check read
+    absent.write_text("{}", encoding="utf-8")
+    assert outer() == 2010  # a file only the reused inner check looked for
+    monkeypatch.setenv(vr.MODE_ENV, "refresh")
+    assert outer() == 2010  # a full live run agrees with the nested receipt
+
+
+def test_child_matches_ignores_unrelated_files_and_sees_a_second_match(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv(vr.MODE_ENV, "persist")
+    parent = tmp_path / "run"
+    (parent / "a").mkdir(parents=True)
+    (parent / "a" / "note.json").write_text("{}", encoding="utf-8")
+    live: list[int] = []
+
+    def check() -> int:
+        def compute() -> int:
+            live.append(1)
+            return len(vr.child_matches(parent, "note.json"))
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check("where", [], {}, repo_root=world["repo"], compute=compute)
+
+    assert check() == 1
+    (parent / "unrelated.log").write_text("x", encoding="utf-8")
+    (parent / "b").mkdir()
+    assert check() == 1 and len(live) == 1
+    (parent / "b" / "note.json").write_text("{}", encoding="utf-8")
+    assert check() == 2 and len(live) == 2
+    (parent / "a" / "note.json").unlink()
+    assert check() == 1 and len(live) == 3
+    for name in ("*.json", "a/b", "..", ""):
+        with pytest.raises(ValueError):
+            vr.child_matches(parent, name)
+
+
+def test_a_pdf_text_child_is_covered_by_the_hash_of_the_pdf_and_of_the_program(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv(vr.MODE_ENV, "persist")
+    pdf, program = tmp_path / "a b.pdf", tmp_path / "pdftotext.exe"
+    pdf.write_bytes(b"one")
+    program.write_bytes(b"v1")
+    monkeypatch.setattr(vr.shutil, "which", lambda _name: str(program))
+    live: list[int] = []
+
+    def check() -> int:
+        def compute() -> int:
+            live.append(1)
+            line = subprocess.list2cmdline(["pdftotext", "-layout", str(pdf), "-"])
+            for command in (line, "pdftotext -v"):
+                sys.audit("subprocess.Popen", None, command, None, None)
+                sys.audit("_winapi.CreateProcess", None, "x", None)
+            return len(live)
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check("pdf", [], {}, repo_root=world["repo"], compute=compute)
+
+    assert check() == check() == 1
+    pdf.write_bytes(b"two")
+    assert check() == check() == 2
+    program.write_bytes(b"v2")
+    assert check() == check() == 3
+    for refused in (
+        ["pdftotext", "-layout", "x.pdf", "out.txt"],
+        ["pdftotext", "-layout", "-opw", "-"],
+        ["other", "-layout", "x.pdf", "-"],
+    ):
+        assert vr.file_reader_child(refused) is None

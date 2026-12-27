@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import csv
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -3462,6 +3463,8 @@ def _factor_anchor_observations(
         _day(item["date"], "declared unavailable label date")
         for item in policy.declared_unavailable_labels
     }
+    scheduled = set(policy.target_session_labels.get(model.series_id, ()))
+    off_schedule_days = [row.day for row in usable_rows if row.day not in scheduled]
     observations: list[tuple[TargetRow, FactorRow, tuple[float, ...]]] = []
     bucket_receipts: list[dict[str, object]] = []
     rejected_bucket_receipts: list[dict[str, object]] = []
@@ -3492,7 +3495,10 @@ def _factor_anchor_observations(
                 raise DecompositionError(
                     f"target session schedule is absent for {model.series_id}"
                 )
-            labels = [label for label in schedule if left < label <= right]
+            # unique and ascending: checked when the interval policy is read
+            labels = list(
+                schedule[bisect_right(schedule, left) : bisect_right(schedule, right)]
+            )
         else:
             # A schema-1 producer without a retained native calendar can still
             # describe its historic exact-label join.  It cannot be promoted to
@@ -3595,12 +3601,7 @@ def _factor_anchor_observations(
                 f"factor anchor {right.isoformat()} has no admitted target labels"
             )
         if policy.target_calendar == "SESSION_LABELLED":
-            scheduled = set(policy.target_session_labels[model.series_id])
-            unscheduled = [
-                row.day
-                for row in usable_rows
-                if left < row.day <= right and row.day not in scheduled
-            ]
+            unscheduled = [day for day in off_schedule_days if left < day <= right]
             if unscheduled:
                 raise DecompositionError(
                     "target source has labels outside its declared session schedule: "

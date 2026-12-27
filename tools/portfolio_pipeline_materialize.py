@@ -32,6 +32,8 @@ from quant_engine.core import (
     CacheBaseError,
     InterpreterRefusal,
     require_interpreter,
+    child_matches,
+    reuse_check,
     run_storage,
     timed_stage,
     verify_if_promoted,
@@ -1352,7 +1354,7 @@ def _locate_run_observation(
     # roots, so more than one distinct file matching it is an ambiguous world.
     found: dict[str, Path] = {}
     for ancestor in list(generation.resolve().parents)[:6]:
-        for candidate in (ancestor / text, *sorted(ancestor.glob(f"*/{text}"))):
+        for candidate in (ancestor / text, *child_matches(ancestor, text)):
             if candidate.is_file() and not candidate.is_symlink():
                 content = candidate.read_bytes()
                 if _observation_identity_matches(content, sha256):
@@ -1366,7 +1368,22 @@ def _locate_run_observation(
     return next(iter(found.values()))
 
 
-def _provider_admission_authority(
+def _provider_admission_authority(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """The verified provider admission of one ledger generation.
+
+    Nearly every preparation step asks for it and it re-reads every selected provider source
+    (about 25 s), so a release cycle verifies it in full once and re-hashes it after that."""
+
+    return reuse_check(
+        "provider_admission",
+        args,
+        kwargs,
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _provider_admission_authority_live(*args, **kwargs),
+    )
+
+
+def _provider_admission_authority_live(
     generation: Path,
     contract: Mapping[str, Any],
     *,
@@ -6480,6 +6497,28 @@ def _attended_completed_stages(
 
 
 def _attended_verify_completed_role(
+    result: Mapping[str, Any], stage_root: Path, role: str
+) -> None:
+    """Verify ONE completed stage by content.
+
+    A release cycle runs the native verification in full once per stage. Every later pass (each
+    restart runs two) reads and hashes all the bytes it read, so a change that keeps path, size
+    and time is still caught, and runs it in full again if anything differs."""
+
+    def verify() -> str:
+        _attended_verify_completed_role_live(result, stage_root, role)
+        return "verified"
+
+    reuse_check(
+        "attended_completed_role",
+        [result, stage_root, role],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=verify,
+    )
+
+
+def _attended_verify_completed_role_live(
     result: Mapping[str, Any], stage_root: Path, role: str
 ) -> None:
     """The native, content-reading verification of ONE completed stage."""

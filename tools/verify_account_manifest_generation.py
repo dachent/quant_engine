@@ -1205,6 +1205,8 @@ def _xirr(cashflows: list[tuple[date, Decimal]]) -> Decimal | None:
         low, high, flow, _fhigh = bracket
         for _ in range(400):
             midpoint = (low + high) / 2
+            if midpoint in (low, high):
+                break  # the midpoint is an end again: at this precision the bracket cannot move any more
             fmidpoint = npv(midpoint)
             if (fmidpoint < 0) == (flow < 0):
                 low, flow = midpoint, fmidpoint

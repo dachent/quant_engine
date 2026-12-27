@@ -55,7 +55,7 @@ from quant_engine.core import inventory_identity
 import context_pack
 import portfolio_decision
 import recommendation_log
-from quant_engine.core import reuse_render
+from quant_engine.core import reuse_render, reuse_verified_render
 import series_label
 import sleeve_disclosures
 import strategy_basis_lens_moves
@@ -14356,6 +14356,18 @@ def _rendered_files(*args: Any, **kwargs: Any) -> Any:
     )
 
 
+def _rendered_files_to_check(*args: Any, **kwargs: Any) -> Any:
+    """The render ``verify_candidate`` compares with; ``build`` never uses or fills it."""
+
+    return reuse_verified_render(
+        "panel_checked_render",
+        args,
+        kwargs,
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _rendered_files(*args, **kwargs),
+    )
+
+
 def _panel_id(files: Mapping[str, bytes]) -> str:
     identity = {
         name: hashlib.sha256(content).hexdigest()
@@ -14827,7 +14839,7 @@ def verify_candidate(
     ]
     | None = None,
 ) -> dict[str, Any]:
-    expected, data, _ = _rendered_files(
+    expected, data, _ = _rendered_files_to_check(
         report_root,
         legacy_panel,
         template_root,

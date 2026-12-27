@@ -38,6 +38,8 @@ coverage share is published.
 
 from __future__ import annotations
 
+import math
+import operator
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
 from fractions import Fraction
 from typing import Any, Final, Mapping, Sequence
@@ -141,14 +143,19 @@ def _mean(values: Sequence[Fraction]) -> Fraction:
 
 
 def _covariance(first: Sequence[Fraction], second: Sequence[Fraction]) -> Fraction:
+    """Exact centred covariance.
+
+    Summed in integers over each side's common denominator, both sides also scaled by the
+    count so their means are integers: a ``Fraction`` reduces after every step, this once."""
+
     count = len(first)
-    mean_first = _mean(first)
-    mean_second = _mean(second)
-    total = sum(
-        ((a - mean_first) * (b - mean_second) for a, b in zip(first, second)),
-        Fraction(0),
-    )
-    return total / (count - 1)
+    scale_a = math.lcm(*(value.denominator for value in first))
+    scale_b = math.lcm(*(value.denominator for value in second))
+    a = [value.numerator * (scale_a // value.denominator) for value in first]
+    b = [value.numerator * (scale_b // value.denominator) for value in second]
+    sum_a, sum_b = sum(a), sum(b)
+    centred = sum((count * x - sum_a) * (count * y - sum_b) for x, y in zip(a, b))
+    return Fraction(centred, count * count * (count - 1) * scale_a * scale_b)
 
 
 def _variance(values: Sequence[Fraction]) -> Fraction:
@@ -782,9 +789,12 @@ def _raw_covariance(first: Sequence[Fraction], second: Sequence[Fraction]) -> Fr
     """Covariance from raw moments, a different path to the producer's centred sum."""
 
     count = len(first)
-    cross = sum((a * b for a, b in zip(first, second)), Fraction(0))
-    return (cross - sum(first, Fraction(0)) * sum(second, Fraction(0)) / count) / (
-        count - 1
+    unit = math.lcm(*(value.denominator for value in (*first, *second)))
+    left = [value.numerator * (unit // value.denominator) for value in first]
+    right = [value.numerator * (unit // value.denominator) for value in second]
+    cross = sum(map(operator.mul, left, right))
+    return Fraction(
+        count * cross - sum(left) * sum(right), count * (count - 1) * unit * unit
     )
 
 

@@ -41,7 +41,7 @@ from quant_engine.core import (
 from quant_engine.core.contracts import canonical_json_bytes
 from quant_engine.core import inventory_identity
 from quant_engine.core import InterpreterRefusal, require_current_interpreter
-from quant_engine.core import render_reuse_authorized, render_reuse_covers
+from quant_engine.core import render_reuse_authorized, render_reuse_covers, reuse_check
 from portfolio_counted_producer import (
     COUNTED_PRODUCERS,
     COUNTER_ENV,
@@ -689,6 +689,21 @@ def _history_contract_path(recipe: Mapping[str, Any]) -> Path:
 
 
 def _recipe(path: Path) -> dict[str, Any]:
+    """The recipe, with every file and generation it names verified.
+
+    Every build step and each restart asks for it and it re-reads all of them, so a release
+    cycle verifies it in full once and re-hashes everything it read after that."""
+
+    return reuse_check(
+        "release_recipe",
+        [path],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _recipe_live(path),
+    )
+
+
+def _recipe_live(path: Path) -> dict[str, Any]:
     recipe = _load(path, "vertical-build recipe")
     schema_version = recipe.get("schema_version")
     if schema_version not in {6, 7, 9, 10}:
@@ -4845,8 +4860,29 @@ def verify_lens_moves(
     lens_control: Mapping[str, Any],
     sleeve_entries: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Recompute the lens-moves table from the release's own roots and compare bytes."""
+    """Recompute the lens-moves table from the release's own roots and compare bytes.
 
+    Every stage that reads the lenses asks for it and it parses every lens generation, so a
+    release cycle recomputes it once and re-hashes what it read after that."""
+
+    def verify() -> str:
+        _verify_lens_moves_live(lenses_root, lens_control, sleeve_entries)
+        return "verified"
+
+    reuse_check(
+        "lens_moves",
+        [lenses_root, lens_control, sleeve_entries],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=verify,
+    )
+
+
+def _verify_lens_moves_live(
+    lenses_root: Path,
+    lens_control: Mapping[str, Any],
+    sleeve_entries: Sequence[Mapping[str, Any]],
+) -> None:
     moves = _lens_moves_import()
     runs_control = _lens_runs(lenses_root, lens_control["control_runs"])
     runs_sleeve = _lens_runs(lenses_root, sleeve_entries)
@@ -5749,18 +5785,28 @@ def build_report(
             input_generation=invested_capital_input_generation_path,
         ),
     )
-    verification = _tool("portfolio_report.py", "verify", *report_arguments)
-    published = _tool(
-        "portfolio_report.py",
-        "publish",
-        *report_arguments,
-        "--output-root",
-        str(output_root),
-        "--private-stage-root",
-        str(output_root),
-        "--portfolio-root",
-        str(portfolio_root) if portfolio_root is not None else str(output_root),
-    )
+    # Both rebuild the report from its inputs and compare it with the finished candidate,
+    # which neither writes, so they run side by side. A failed verification fails the stage
+    # whatever the publication into the private stage did.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        verifying = pool.submit(
+            lambda: _tool("portfolio_report.py", "verify", *report_arguments)
+        )
+        publishing = pool.submit(
+            lambda: _tool(
+                "portfolio_report.py",
+                "publish",
+                *report_arguments,
+                "--output-root",
+                str(output_root),
+                "--private-stage-root",
+                str(output_root),
+                "--portfolio-root",
+                str(portfolio_root) if portfolio_root is not None else str(output_root),
+            )
+        )
+        verification = verifying.result()
+        published = publishing.result()
     return {
         **published,
         "candidate_dir": str(candidate_dir),

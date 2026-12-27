@@ -514,13 +514,9 @@ def _fake_loaded_spec_modules(
         sys.modules,
         "quant_engine.core.pipeline",
         SimpleNamespace(
-            PipelineSpec=SimpleNamespace(from_json_bytes=lambda _raw: spec)
+            PipelineSpec=SimpleNamespace(from_json_bytes=lambda _raw: spec),
+            verify_financial_outcomes=validate,
         ),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "portfolio_financial_outcomes",
-        SimpleNamespace(validate_financial_outcomes=validate),
     )
 
 

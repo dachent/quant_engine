@@ -166,6 +166,9 @@ exit code, log path, output digests and, when the stage writes them, `work_count
 
 `preflight`, `plan`, `dry-run`, `findings-panel` and `findings-targets` remain as explicit
 single-stage diagnostics of the serial path (pass 21); the release path is `lanes` (pass 26).
+Do not run them for a release: `lane-real` runs the same five commands on the same roots, and naming a later explicit
+stage (`--through`) pulls them in (17 minutes of the 2026-12-26 release were this second copy). `release-note` is an
+ordinary stage after the lanes and reads the real lane's findings.
 The attended preparation spec (`mk_prep_spec.py`) is a per-cycle input builder, not a stage: the
 driver refuses it unless it names this run's history, attribution, baseline and ledger
 generations (`bound_ids`).
@@ -310,6 +313,22 @@ stage launches (it would write into the working tree and fail the stage as a dir
 A manual run outside the driver has no timing log unless the operator sets one (absolute, outside
 the repo), so it loses the stderr timing lines, the log, and any counter taken from them; its
 results are unchanged, since timings are never hashed into a generation, receipt or journal.
+
+**One full pass per check (`QE_VERIFICATION_RECEIPTS`, `QE_CHECK_RECEIPT_ROOT`).** Several stages ask the
+same question about the same files. The driver sets the receipt mode to `persist`, so such a check runs in
+full once and leaves a receipt naming every file it read, every folder it listed and every path it looked
+for, with their hashes. A later call re-hashes all of them and reuses the result only if nothing differs; any
+change, a different revision or a different command line runs the check again, and a failure is never stored.
+This covers the financial outcome check, the provider admission, the layered history, the dependence source
+and the panel render. Three things always run live: the build's own work, the first check of it, and
+`post-commit-verify`, which declares `refresh`: it runs in full and fails if it disagrees with a stored pass.
+`QE_VERIFICATION_RECEIPTS=off` turns all reuse off. Outside a driver run there is no
+`QE_CHECK_RECEIPT_ROOT`, so the checks other than the financial one never reuse anything.
+
+**Steps that run at the same time.** The report's `verify` and `publish`, the replica's three post-commit
+checks, the live release's post-commit checks, and the cases of the recovery rehearsal are independent of
+each other and run side by side. Receipts keep the old order, and the first failure in that order is the one
+reported.
 
 ## Offline plan
 
@@ -587,10 +606,14 @@ direct hash confirmation at commit covers it. Without the seed keys there is no 
 Consecutive stages that name the same `parallel_group` run at the same time, as threads of one driver process. Every member
 passes its refusals and moves leftovers aside before any member creates an output (a refusal of one starts none); the state file
 is written under a lock; a failed member fails the run while the others finish and stay recorded. `lane-real` and `lane-replica`
-are one group: when the real lane finishes, the driver prints the release id (`announce_release`) while the ceremony is still
+are one group (`lanes`): when the real lane finishes, the driver prints the release id (`announce_release`) while the ceremony is still
 running, so the owner can read and confirm; `commit` requires both stages and stays gated on the ceremony receipt, so nothing is
 given up. The replica lane is the ceremony command in a full ceremony (`release_replica.py ceremony`); the real lane is
 `release_replica.py real-lane`. `release_replica.py lanes` (both in one process) remains for scripts.
+
+The other groups are `implementation` (the two implementation reports), `qa` (the browser and the interaction check of one
+candidate), `recipe-parts` (`pipeline-spec`, `semantic`, `financial-artifacts`) and `findings` (the two diagnostics). No member
+of a group reads what another member writes.
 
 ## Upfront QC gates (G0)
 

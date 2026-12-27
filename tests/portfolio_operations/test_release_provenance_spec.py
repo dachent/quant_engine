@@ -114,3 +114,11 @@ def test_an_interrupted_write_leaves_no_partial_output_and_a_rerun_completes(
     assert _run(tmp_path, repo) == 0
     assert json.loads((tmp_path / "out.json").read_bytes())["financial_mvp"]
     assert not (tmp_path / "out.json.partial").exists()
+
+
+def test_the_checkout_the_seed_was_written_in_may_still_exist(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    old = _repo(tmp_path / "old")
+    (old / FILES["contract"]).write_bytes(b"other bytes\n")
+    found = tool._in_repo(str(old / FILES["contract"]), repo, "contract")
+    assert found == (repo / FILES["contract"]).resolve()

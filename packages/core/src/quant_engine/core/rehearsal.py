@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, date, datetime
 import hashlib
+from itertools import repeat
 import multiprocessing
 from pathlib import Path, PurePosixPath
-from typing import Callable, Final, Mapping, Protocol
+from typing import Any, Callable, Final, Mapping, Protocol
 
 from quant_engine.core.contracts import (
     AdapterIdentity,
@@ -43,6 +45,10 @@ from quant_engine.core.release import (
 
 _SCHEMA_VERSION: Final = 3
 _POINTER_RECOVERY_GATE_ID: Final = "predecessor-pointer-recovery"
+
+
+#: Boundary scenarios rehearsed at once; each spends its time on small files.
+_SCENARIO_WORKERS = 12
 
 
 def _recovery_release(manifest: ReleaseManifest) -> bool:
@@ -287,26 +293,15 @@ def _terminate_at_checkpoint(
     return process_id, exitcode
 
 
-def rehearse_release_boundaries(
-    *, spec: PipelineSpec, release_id: str, output_root: Path
-) -> dict[str, object]:
-    """Prove caught-failure and process-termination recovery at every boundary."""
+_Boundary = tuple[str, str]
+_BoundaryRow = tuple[dict[str, object], dict[str, object] | None]
 
-    source_before, manifest = _source_state(spec, release_id)
-    if manifest.release_id != release_id:
-        raise RehearsalError("release identity differs")
-    recovery = _recovery_release(manifest)
-    if source_before["journal_state"] != ReleaseState.COMMITTED.value:
-        raise RehearsalError("source release must be committed")
-    for target in manifest.targets:
-        if (
-            read_current(spec.roots[target.root_id]).generation_id
-            != target.proposed_generation_id
-        ):
-            raise RehearsalError("source release pointer graph is not current")
-    proposed_companions = {
-        item.companion_id: item.source_path.read_bytes() for item in spec.companions
-    }
+
+def _failure_boundaries(
+    manifest: ReleaseManifest,
+) -> tuple[list[_Boundary], list[_Boundary]]:
+    """The commit steps rehearsed with a caught exception, and with a killed process."""
+
     caught_boundaries = [
         *(("before-target", item.root_id) for item in manifest.targets),
         *(("after-target-intent", item.root_id) for item in manifest.targets),
@@ -327,8 +322,42 @@ def rehearse_release_boundaries(
         ),
         *(("after-companion", item.companion_id) for item in manifest.companions),
     ]
-    rows = []
-    process_terminations: list[dict[str, object]] = []
+    return caught_boundaries, crash_boundaries
+
+
+def _boundary_cases(manifest: ReleaseManifest) -> list[tuple[str, str, str]]:
+    caught_boundaries, crash_boundaries = _failure_boundaries(manifest)
+    return [
+        *(("CAUGHT_EXCEPTION", *item) for item in caught_boundaries),
+        *(("PROCESS_TERMINATION", *item) for item in crash_boundaries),
+    ]
+
+
+def _run_boundary_case(
+    spec: PipelineSpec,
+    release_id: str,
+    output_root: Path,
+    manifest: ReleaseManifest,
+    case: tuple[int, tuple[str, str, str]],
+) -> _BoundaryRow:
+    """In a worker process: one boundary, in its own scenario directory."""
+
+    return _scenario_steps(spec, release_id, output_root, manifest)[2](case)
+
+
+def _scenario_steps(
+    spec: PipelineSpec, release_id: str, output_root: Path, manifest: ReleaseManifest
+) -> tuple[
+    Callable[..., tuple[dict[str, Path], ReleaseManifest]],
+    Callable[..., dict[str, object]],
+    Callable[[tuple[int, tuple[str, str, str]]], _BoundaryRow],
+]:
+    """How to prepare a scenario, kill a process at a checkpoint, and rehearse a boundary."""
+
+    recovery = _recovery_release(manifest)
+    proposed_companions = {
+        item.companion_id: item.source_path.read_bytes() for item in spec.companions
+    }
     matrix_root = output_root / "f"
 
     def prepare_scenario(
@@ -440,7 +469,7 @@ def rehearse_release_boundaries(
         )
         return roots, prepared
 
-    def terminate_case(
+    def termination_row(
         *,
         case_id: str,
         operation: str,
@@ -458,16 +487,15 @@ def rehearse_release_boundaries(
             "operation": operation,
             "process_id": process_id,
         }
-        process_terminations.append(row)
         return row
 
-    boundary_cases = [
-        *(("CAUGHT_EXCEPTION", *item) for item in caught_boundaries),
-        *(("PROCESS_TERMINATION", *item) for item in crash_boundaries),
-    ]
-    for index, (failure_mode, failure_step, failure_item) in enumerate(
-        boundary_cases, start=1
-    ):
+    def boundary_case(
+        case: tuple[int, tuple[str, str, str]],
+    ) -> tuple[dict[str, object], dict[str, object] | None]:
+        """One boundary in its own scenario directory: its row and its termination row."""
+
+        index, (failure_mode, failure_step, failure_item) = case
+        termination: dict[str, object] | None = None
         scenario = matrix_root / f"{index:02d}"
         roots, prepared = prepare_scenario(scenario)
 
@@ -476,7 +504,7 @@ def rehearse_release_boundaries(
                 raise OSError(f"injected failure at {step}:{item}")
 
         if failure_mode == "PROCESS_TERMINATION":
-            termination = terminate_case(
+            termination = termination_row(
                 case_id=f"commit-boundary-{index:02d}",
                 operation="COMMIT",
                 checkpoint=failure_step,
@@ -548,14 +576,71 @@ def rehearse_release_boundaries(
             "journal_state": journal.state.value,
             "restored": True,
         }
-        if failure_mode == "PROCESS_TERMINATION":
+        if termination is not None:
             row.update(
                 {
                     "exit_code": termination["exit_code"],
                     "process_id": termination["process_id"],
                 }
             )
-        rows.append(row)
+        return row, termination
+
+    return prepare_scenario, termination_row, boundary_case
+
+
+def rehearse_release_boundaries(
+    *, spec: PipelineSpec, release_id: str, output_root: Path
+) -> dict[str, object]:
+    """Prove caught-failure and process-termination recovery at every boundary."""
+
+    source_before, manifest = _source_state(spec, release_id)
+    if manifest.release_id != release_id:
+        raise RehearsalError("release identity differs")
+    recovery = _recovery_release(manifest)
+    if source_before["journal_state"] != ReleaseState.COMMITTED.value:
+        raise RehearsalError("source release must be committed")
+    for target in manifest.targets:
+        if (
+            read_current(spec.roots[target.root_id]).generation_id
+            != target.proposed_generation_id
+        ):
+            raise RehearsalError("source release pointer graph is not current")
+    proposed_companions = {
+        item.companion_id: item.source_path.read_bytes() for item in spec.companions
+    }
+    caught_boundaries, crash_boundaries = _failure_boundaries(manifest)
+    rows = []
+    process_terminations: list[dict[str, object]] = []
+
+    def terminate_case(**case: Any) -> dict[str, object]:
+        row = termination_row(**case)
+        process_terminations.append(row)
+        return row
+
+    prepare_scenario, termination_row, _ = _scenario_steps(
+        spec, release_id, output_root, manifest
+    )
+    boundary_cases = _boundary_cases(manifest)
+    # Every scenario has its own roots and coordination directory, so they run side by side,
+    # in processes because the work is Python rather than waiting. ``map`` keeps the evidence
+    # in case order and raises the first case that failed.
+    with ProcessPoolExecutor(
+        max_workers=min(_SCENARIO_WORKERS, len(boundary_cases)),
+        mp_context=multiprocessing.get_context("spawn"),
+    ) as pool:
+        for row, termination in pool.map(
+            _run_boundary_case,
+            repeat(spec),
+            repeat(release_id),
+            repeat(output_root),
+            repeat(manifest),
+            enumerate(boundary_cases, start=1),
+            chunksize=4,
+        ):
+            rows.append(row)
+            if termination is not None:
+                process_terminations.append(termination)
+    index = len(boundary_cases)
 
     # Prove rollback can itself be interrupted with effects still outstanding and
     # resumed. Keep scenario directories deliberately short. Generation identifiers
