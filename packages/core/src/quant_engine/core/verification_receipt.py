@@ -56,7 +56,7 @@ from typing import Any, TypeVar, cast
 
 from quant_engine.core import stage_timing
 
-RECEIPT_SCHEMA = 3
+RECEIPT_SCHEMA = 4
 MODE_ENV = "QE_VERIFICATION_RECEIPTS"
 TIMING_LOG_ENV = "QE_STAGE_TIMING_LOG"
 # Read-only entry points (plan, status) must not write: they turn persistence off.
@@ -253,6 +253,34 @@ def _tree_digest(path: str) -> str | None:
     )
 
 
+def _child_matches(question: str) -> list[str]:
+    """The answer to ``question`` (``<directory>/*/<name>``), sorted."""
+
+    directory, name = question.split(os.sep + "*" + os.sep)
+    return sorted(str(path) for path in Path(directory).glob(f"*/{name}"))
+
+
+def child_matches(directory: Path, name: str) -> list[Path]:
+    """``sorted(directory.glob("*/<name>"))``, recorded as that question.
+
+    A plain glob makes the whole directory listing an input, so any unrelated new file in it
+    discards the check. Here the input is which children hold ``name``, and nothing else."""
+
+    if not name or name in {".", ".."} or any(c in name for c in "*?[]/\\"):
+        raise ValueError("child_matches takes one literal file name")
+    root = _norm(directory)
+    if root is None:
+        raise ValueError("child_matches takes a directory path")
+    question = os.path.join(root, "*", name)
+    with _bookkeeping():
+        answer = _child_matches(question)
+        for recorder in tuple(_active):
+            with recorder.lock:
+                if recorder.matches.setdefault(question, answer) != answer:
+                    recorder.incomplete.append(f"answer changed: {question}")
+    return [Path(path) for path in answer]
+
+
 class _Recorder:
     """Everything one verifier run touched, observed at the moment it touched it."""
 
@@ -263,6 +291,7 @@ class _Recorder:
         self.probes: dict[str, list[object]] = {}
         self.incomplete: list[str] = []
         self.trees: dict[str, list[object]] = {}
+        self.matches: dict[str, list[str]] = {}  # child_matches: question -> answer
         self.allowed_spawns = 0
         self.lock = threading.Lock()
 
@@ -345,7 +374,7 @@ class _Recorder:
         with self.lock:
             self.writes |= set(seen["writes"])
             self.incomplete += seen["incomplete"]
-            for name in ("reads", "listings", "probes", "trees"):
+            for name in ("reads", "listings", "probes", "trees", "matches"):
                 mine: dict[str, Any] = getattr(self, name)
                 for path, state in seen[name].items():
                     if (
@@ -514,7 +543,15 @@ def _run_recorded(payload: bytes) -> tuple[Any, dict[str, Any]]:
         value = step(*args, **kwargs)
     return value, {
         name: getattr(recorder, name)
-        for name in ("reads", "writes", "listings", "probes", "incomplete", "trees")
+        for name in (
+            "reads",
+            "writes",
+            "listings",
+            "probes",
+            "incomplete",
+            "trees",
+            "matches",
+        )
     }
 
 
@@ -673,6 +710,7 @@ def _covered(body: Mapping[str, Any]) -> dict[str, Any]:
         "listings": body["listings"],
         "probes": body["probes"],
         "trees": {path: _tree_fingerprint(path) for path in body.get("trees", {})},
+        "matches": body["matches"],
         "incomplete": [],
     }
 
@@ -692,6 +730,11 @@ def _revalidate(body: Mapping[str, object]) -> str | None:
     )
     trees = body.get("trees", {})
     assert isinstance(trees, dict)
+    matches = body["matches"]
+    assert isinstance(matches, dict)
+    for question, answer in matches.items():
+        if _child_matches(question) != answer:
+            return f"answer differs: {question}"
     for path, expected_tree in trees.items():
         if _tree_digest(path) != expected_tree:
             return f"tree differs: {path}"
@@ -752,6 +795,9 @@ def _build_body(
             and _listing_digest(path) != observed
         ):
             return None, f"directory changed during verification: {path}"
+    for question, answer in recorder.matches.items():
+        if _child_matches(question) != answer:
+            return None, f"answer changed during verification: {question}"
     trees: dict[str, str] = {}
     for path, fingerprint in recorder.trees.items():
         digest_now = _tree_digest(path)
@@ -781,6 +827,7 @@ def _build_body(
             "key": key,
             "reads": reads,
             "trees": trees,
+            "matches": dict(sorted(recorder.matches.items())),
             "listings": listings,
             "probes": {p: probes[p] for p in sorted(probes)},
             "writes": {p: d for p, d in written.items() if d is not None},
@@ -998,7 +1045,14 @@ def run_with_receipt(
             assert isinstance(old_body, dict)
             if any(
                 old_body[field] != body_new[field]
-                for field in ("result", "reads", "trees", "listings", "probes")
+                for field in (
+                    "result",
+                    "reads",
+                    "trees",
+                    "matches",
+                    "listings",
+                    "probes",
+                )
             ):
                 raise VerificationReceiptMismatch(
                     f"live re-run of {name} disagrees with its stored receipt"

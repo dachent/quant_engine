@@ -844,7 +844,7 @@ def test_a_plain_pool_whose_reads_are_unknown_stores_nothing(world):
 
 def test_processes_that_saw_one_file_in_two_states_store_nothing():
     recorder = vr._Recorder()
-    seen = {k: {} for k in ("reads", "listings", "probes", "trees")}
+    seen = {k: {} for k in ("reads", "listings", "probes", "trees", "matches")}
     seen |= {"writes": set(), "incomplete": []}
     recorder.absorb({**seen, "reads": {"x": (1, 1)}})
     assert not recorder.incomplete
@@ -951,3 +951,34 @@ def test_a_reused_inner_check_still_counts_as_an_input_of_the_outer_one(
     assert outer() == 2010  # a file only the reused inner check looked for
     monkeypatch.setenv(vr.MODE_ENV, "refresh")
     assert outer() == 2010  # a full live run agrees with the nested receipt
+
+
+def test_child_matches_ignores_unrelated_files_and_sees_a_second_match(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv(vr.MODE_ENV, "persist")
+    parent = tmp_path / "run"
+    (parent / "a").mkdir(parents=True)
+    (parent / "a" / "note.json").write_text("{}", encoding="utf-8")
+    live: list[int] = []
+
+    def check() -> int:
+        def compute() -> int:
+            live.append(1)
+            return len(vr.child_matches(parent, "note.json"))
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check("where", [], {}, repo_root=world["repo"], compute=compute)
+
+    assert check() == 1
+    (parent / "unrelated.log").write_text("x", encoding="utf-8")
+    (parent / "b").mkdir()
+    assert check() == 1 and len(live) == 1
+    (parent / "b" / "note.json").write_text("{}", encoding="utf-8")
+    assert check() == 2 and len(live) == 2
+    (parent / "a" / "note.json").unlink()
+    assert check() == 1 and len(live) == 3
+    for name in ("*.json", "a/b", "..", ""):
+        with pytest.raises(ValueError):
+            vr.child_matches(parent, name)

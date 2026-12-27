@@ -1022,6 +1022,8 @@ def xirr(cashflows: Sequence[tuple[date, Decimal]]) -> Decimal | None:
     lo, hi, flo, _fhi = bracket
     for _ in range(400):
         mid = (lo + hi) / 2
+        if mid in (lo, hi):
+            break  # the midpoint is an end again: at this precision the bracket cannot move any more
         fmid = npv(mid)
         if (fmid < 0) == (flo < 0):
             lo, flo = mid, fmid

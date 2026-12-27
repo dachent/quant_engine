@@ -449,6 +449,8 @@ def _solve_rate(flows: Sequence[tuple[date, Decimal]]) -> Decimal | None:
         return low
     for _ in range(400):
         middle = (low + high) / 2
+        if middle in (low, high):
+            break  # the midpoint is an end again: at this precision the bracket cannot move any more
         f_middle = _npv(flows, middle)
         if (f_middle < 0) == (f_low < 0):
             low, f_low = middle, f_middle

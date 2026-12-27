@@ -32,6 +32,7 @@ from quant_engine.core import (
     CacheBaseError,
     InterpreterRefusal,
     require_interpreter,
+    child_matches,
     reuse_check,
     run_storage,
     timed_stage,
@@ -1353,7 +1354,7 @@ def _locate_run_observation(
     # roots, so more than one distinct file matching it is an ambiguous world.
     found: dict[str, Path] = {}
     for ancestor in list(generation.resolve().parents)[:6]:
-        for candidate in (ancestor / text, *sorted(ancestor.glob(f"*/{text}"))):
+        for candidate in (ancestor / text, *child_matches(ancestor, text)):
             if candidate.is_file() and not candidate.is_symlink():
                 content = candidate.read_bytes()
                 if _observation_identity_matches(content, sha256):

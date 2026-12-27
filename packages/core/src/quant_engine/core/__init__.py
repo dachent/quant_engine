@@ -4,6 +4,7 @@ from quant_engine.core.verification_receipt import MODE_ENV as RECEIPT_MODE_ENV
 from quant_engine.core.verification_receipt import RENDER_REUSE_ENV, RENDER_STATE_ENV
 from quant_engine.core.verification_receipt import (
     CHECK_RECEIPT_ENV,
+    child_matches,
     reuse_check,
     reuse_render,
     reuse_verified_render,
@@ -245,6 +246,7 @@ __all__ = [
     "STAGE_TIMING_LOG_ENV",
     "summarize_stage_timing",
     "CHECK_RECEIPT_ENV",
+    "child_matches",
     "reuse_check",
     "reuse_verified_render",
     "submit_recorded",
