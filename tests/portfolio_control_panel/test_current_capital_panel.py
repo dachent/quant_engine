@@ -13,6 +13,8 @@ from copy import deepcopy
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 from typing import Any
 
@@ -493,3 +495,35 @@ def test_only_a_zero_value_strategy_may_have_no_accounts(
         {"$ref": "#/$defs/custody_handoff_current_strategy", "$defs": schema["$defs"]}
     )
     assert validator.is_valid(row) is valid
+
+
+# ---- the total's date is not taken over by one small old balance ---------------
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node required")
+@pytest.mark.parametrize("old_day", ["2025-11-24", "2026-01-06"])
+def test_the_total_names_the_old_part_instead_of_taking_its_date(
+    old_day: str, tmp_path: Path
+) -> None:
+    here = Path(__file__).resolve()
+    data = _data()
+    data["capital_as_of"]["retained_excluded"] = old_day
+    data["capital_as_of"]["total_liquid"] = old_day
+    payload, calls = tmp_path / "payload.json", tmp_path / "calls.json"
+    payload.write_text(json.dumps(data), encoding="utf-8")
+    calls.write_text('[{"eval": "capitalTotalAsOf()"}]', encoding="utf-8")
+    app = here.parents[2] / "apps" / "portfolio-control-panel" / "app.js"
+    done = subprocess.run(
+        ["node", str(here.with_name("shell_harness.mjs")), str(app), str(payload)]
+        + ["", str(calls)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    old = " (retained excluded $0.19 includes a balance from Nov 24, 2025)"
+    assert [item["value"] for item in json.loads(done.stdout)["returns"]] == [
+        " · as of Jan 6, 2026" + (old if old_day == "2025-11-24" else "")
+    ]

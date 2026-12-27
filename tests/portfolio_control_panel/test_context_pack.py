@@ -107,6 +107,20 @@ def test_every_fact_has_an_as_of_a_known_grade_and_known_caveats() -> None:
     assert sum(pack["grade_counts"].values()) == len(pack["facts"])
 
 
+def test_a_whole_account_comparison_is_not_called_the_strategy() -> None:
+    data = _payload()
+    for entry in data["model_vs_actual"]["strategies"]:
+        if entry["strategy_id"] == "p123-ai-factor":
+            for window in entry["windows"]:
+                window["basis"] = "PARENT_ACCOUNT_LIVE_SERIES"
+    pack = _pack(data)
+    text = json.dumps(pack)
+    label = "whole account (not only this strategy) minus model since start"
+    assert text.count(label) == 2  # points and dollars, this strategy only
+    assert text.count("Whole account (not only this strategy) against model") == 1
+    assert "whole account (not only" not in json.dumps(_pack())
+
+
 def test_grades_follow_the_evidence() -> None:
     pack = _pack()
     assert _fact(pack, "portfolio.capital")["grade"] == "A"

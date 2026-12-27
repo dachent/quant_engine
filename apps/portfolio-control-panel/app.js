@@ -514,6 +514,15 @@
     const state = capitalState(key);
     return state.ready && state.asOf ? ` · as of ${formatDate(state.asOf)}` : "";
   };
+  // The total is dated by its oldest part, so a cents-sized closed balance would date all of it.
+  // Name the newest part's date, and every part (with its amount) that is older than that.
+  const capitalTotalAsOf = () => {
+    const parts = CAPITAL_COMPONENTS.map((part) => ({ ...part, ...capitalState(part.key) }));
+    if (!parts.every((part) => part.asOf)) return capitalAsOf("total_liquid");
+    const newest = parts.map((part) => part.asOf).sort().at(-1);
+    const older = parts.filter((part) => part.asOf !== newest).map((part) => `${part.label.toLowerCase()} ${currencyExact(part.value)} includes a balance from ${formatDate(part.asOf)}`);
+    return ` · as of ${formatDate(newest)}${older.length ? ` (${older.join("; ")})` : ""}`;
+  };
   const capitalNotReadyNote = () => `Not ready at the cutoff: ${CAPITAL_COMPONENTS.filter((part) => !capitalState(part.key).ready).map((part) => part.label.toLowerCase()).join(", ")}`;
   const capitalRingMarkup = () => {
     const parts = CAPITAL_COMPONENTS.map((part) => ({ ...part, ...capitalState(part.key), share: null }));
@@ -806,7 +815,7 @@
     const cards = block.strategies.map((row) => {
       const since = row.tracking.since_start;
       const sinceText = since
-        ? `Account ${safe(since.account_return_points)}% against model ${safe(since.model_return_points)}%, gap ${safe(since.gap_points)} points (${usd(since.gap_usd)}) from ${safe(formatDate(since.start))} to ${safe(formatDate(since.end))}${since.ends_at_cutoff ? "" : " (window ends before the cutoff)"}; ${safe(since.evidence)}`
+        ? `${since.account_basis === "PARENT_ACCOUNT_LIVE_SERIES" ? "Whole account, not only this strategy:" : "Account"} ${safe(since.account_return_points)}% against model ${safe(since.model_return_points)}%, gap ${safe(since.gap_points)} points (${usd(since.gap_usd)}) from ${safe(formatDate(since.start))} to ${safe(formatDate(since.end))}${since.ends_at_cutoff ? "" : " (window ends before the cutoff)"}; ${safe(since.evidence)}`
         : "—";
       const next = row.next_status ? `${safe(row.next_status)} at ${ratio(row.next_status_at)}` : "";
       const act = row.action ? (row.action.text ? safe(row.action.text) : `Held: about ${usd(row.action.usd)}`) : "No action";
@@ -904,7 +913,7 @@
     $("#command-reason").textContent = performanceLineageMismatch
       ? `UNAVAILABLE_SOURCE_LINEAGE_MISMATCH · ${performanceLineageReason}`
       : data.advisory.reason;
-    const liquidNote = capitalState("total_liquid").ready ? `Systematic plus reserve plus retained excluded${capitalAsOf("total_liquid")}${capitalAggregateSuffix("total_liquid")}` : capitalNotReadyNote();
+    const liquidNote = capitalState("total_liquid").ready ? `Systematic plus reserve plus retained excluded${capitalTotalAsOf()}${capitalAggregateSuffix("total_liquid")}` : capitalNotReadyNote();
     const reserveNote = capitalState("reserve").ready ? `Zero strategy risk budget${capitalAsOf("reserve")}${capitalAggregateSuffix("reserve")}` : "Not ready at the cutoff · zero strategy risk budget";
     renderKpis("#command-kpis", performanceLineageMismatch ? [
       ["Total liquid", capitalAmount("total_liquid"), liquidNote],
@@ -1245,7 +1254,7 @@
 
   function renderCapitalKpis() {
     renderKpis("#capital-kpis", [
-      ["Liquid capital", capitalAmount("total_liquid"), capitalState("total_liquid").ready ? `Current at the cutoff${capitalAsOf("total_liquid")}${capitalAggregateSuffix("total_liquid")}` : capitalNotReadyNote()],
+      ["Liquid capital", capitalAmount("total_liquid"), capitalState("total_liquid").ready ? `Current at the cutoff${capitalTotalAsOf()}${capitalAggregateSuffix("total_liquid")}` : capitalNotReadyNote()],
       ["Current strategies", String(data.counts.strategies), "Reserve is not a strategy"],
       ["Accounts", String(data.counts.accounts), "Stable internal identities"],
       ["Positions", humanStatus(data.fact_status.positions), data.counts.positions ? positionKpiNote() : "No accepted position source", data.counts.positions ? "warning" : "danger"],

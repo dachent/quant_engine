@@ -204,6 +204,14 @@ def _pct(value: object, digits: int = 1) -> str:
     return f"{float(str(value)) * 100:.{digits}f}"
 
 
+def _account_side(since: Mapping[str, Any]) -> str:
+    """Name what the account figure covers: a parent account holds more than the strategy."""
+
+    if since.get("account_basis") == "PARENT_ACCOUNT_LIVE_SERIES":
+        return "whole account (not only this strategy)"
+    return "account"
+
+
 def _fact(
     facts: list[dict[str, Any]],
     fact_id: str,
@@ -505,13 +513,14 @@ def build_facts(
         since = tr["since_start"]
         if since is not None:
             window = f"{since['start']} to {since['end']}"
+            side = _account_side(since)
             cav = ["AUDIT_DERIVED"] + (
                 [] if since["ends_at_cutoff"] else ["UNDER_ONE_YEAR"]
             )
             _fact(
                 facts,
                 f"strategy.{key}.gap_since_start",
-                f"{r['name']}: account minus model since start",
+                f"{r['name']}: {side} minus model since start",
                 str(since["gap_points"]),
                 "points",
                 since["end"],
@@ -523,7 +532,7 @@ def build_facts(
                 _fact(
                     facts,
                     f"strategy.{key}.gap_since_start_usd",
-                    f"{r['name']}: account minus model since start, in dollars",
+                    f"{r['name']}: {side} minus model since start, in dollars",
                     str(since["gap_usd"]),
                     "USD",
                     since["end"],
@@ -774,7 +783,7 @@ def build_pack(
         since = r["tracking"]["since_start"]
         if since:
             row.append(
-                f"Account against model since {since['start']}: gap {since['gap_points']} points ({since['evidence']}) [strategy.{key}.gap_since_start]."
+                f"{_account_side(since).capitalize()} against model since {since['start']}: gap {since['gap_points']} points ({since['evidence']}) [strategy.{key}.gap_since_start]."
             )
         if key in by_id:
             row.append(_card(by_id[key]))
