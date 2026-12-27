@@ -1349,6 +1349,15 @@ def _verify_financial_outcomes(spec: PipelineSpec, caller: str) -> dict[str, Any
     )
 
 
+def verify_financial_outcomes(spec: PipelineSpec, *, caller: str) -> dict[str, Any]:
+    """The product completion verifier for callers outside the pipeline (release checks).
+
+    Same verifier and same receipt as the pipeline's own boundaries, so one unchanged set
+    of inputs is verified in full once and re-hashed everywhere else."""
+
+    return _verify_financial_outcomes(spec, caller)
+
+
 def _with_financial_outcomes_module(call: Callable[[Any], T]) -> T:
     """Import the verifier under its own name and run ``call`` with the tools directory on
     ``sys.path`` (the verifier imports its siblings lazily).

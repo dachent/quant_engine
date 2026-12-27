@@ -2331,7 +2331,8 @@
       "env": {
         "PLAYWRIGHT_MODULE": "{playwright_module}",
         "PLAYWRIGHT_EXECUTABLE_PATH": "{playwright_executable}",
-        "NODE_OPTIONS": "--max-old-space-size=8192"
+        "NODE_OPTIONS": "--max-old-space-size=8192",
+        "QE_VERIFICATION_RECEIPTS": "refresh"
       },
       "requires": [
         "commit"

@@ -73,7 +73,7 @@ GRAPH_DEFAULT = (
     Path(__file__).resolve().parents[1] / "ops" / "mvp2-release" / "release-stages.json"
 )
 SCHEMA_DEFAULT = GRAPH_DEFAULT.with_name("release-stages.schema.json")
-DEFAULT_RECEIPT_MODE = "off"  # live verifiers, nothing retained; see run_stage
+DEFAULT_RECEIPT_MODE = "persist"  # one full pass per input set; see run_stage
 STATE_NAME = "release-driver-state.json"
 TIMING_NAME = "release-driver-timing.log"
 BASELINE_INPUT = "acceptance/expected-baseline.json"
@@ -1839,10 +1839,11 @@ def _execute_stage(
         timing_dir.mkdir(parents=True, exist_ok=True)
         timing_log = timing_dir / f"{stage['id']}.{attempt}.jsonl"
         record["timing_log"] = stage_timing_env(env, timing_log, run.repo)
-        # Cross-process verification receipts (#885) reuse a stored pass across stages. A
-        # release stage must not retain or trust a stored pass by default: the default is
-        # "off" (every verifier runs live, nothing is written beside the state root). An
-        # operator's own value (persist/refresh) wins.
+        # Cross-process verification receipts (#885): a verifier runs in full once per set of
+        # inputs, and later stages re-hash everything it read and reuse the pass only if
+        # nothing differs. ``post-commit-verify`` declares "refresh" in the graph: it always
+        # runs live and fails if it disagrees with a stored pass, so no release completes on
+        # reused passes alone. An operator's own value (off/refresh) wins over this default.
         env.setdefault(RECEIPT_MODE_ENV, DEFAULT_RECEIPT_MODE)
         record["receipts_mode"] = env[RECEIPT_MODE_ENV]
         stage_render_env(env, run.cycle)

@@ -2028,3 +2028,16 @@ def test_a_resumed_attended_run_passes_every_flag_of_the_first_run() -> None:
         "--qa-dir",
         "--resume",
     }
+
+
+def test_only_the_final_check_always_verifies_in_full() -> None:
+    """Every stage may reuse a pass over unchanged inputs except the one after the commit."""
+
+    graph = json.loads(driver.GRAPH_DEFAULT.read_text(encoding="utf-8"))
+    declared = {
+        stage["id"]: stage["env"]["QE_VERIFICATION_RECEIPTS"]
+        for stage in graph["stages"]
+        if "QE_VERIFICATION_RECEIPTS" in stage.get("env", {})
+    }
+    assert driver.DEFAULT_RECEIPT_MODE == "persist"
+    assert declared == {"post-commit-verify": "refresh"}
