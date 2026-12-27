@@ -300,7 +300,7 @@ def row_warm_cache(run: driver.Run, env: Env) -> None:
     base = _path(run, "retained_cache_base")
     if not any(item.is_file() for item in base.rglob("*")):
         raise driver.Refusal(
-            f"retained_cache_base {base} holds no file: seed it (release_cache_base.py seed) or set cold_run: true"
+            f"retained_cache_base {base} holds no file: restore the newest archive into it (release_archive.py restore --cache-base) or set cold_run: true"
         )
 
 

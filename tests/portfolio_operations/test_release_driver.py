@@ -738,6 +738,7 @@ def test_the_shipped_graph_is_self_consistent() -> None:
         if "builtin" not in stage:
             assert stage["argv"][0] in ("{python}", "{node}")
     config_keys |= placeholders(graph["provider_run_sources"]) - known
+    config_keys.remove("config_file")  # the driver supplies this one itself
     assert config_keys == {
         "python",
         "repo_root",
@@ -1235,7 +1236,7 @@ def test_the_final_pack_follows_the_commit_and_the_probe_pack_never_does() -> No
     by_id = {stage["id"]: stage for stage in graph["stages"]}
     assert ids.index("pack-evidence") > ids.index("commit")
     assert (
-        by_id["pack-evidence"]["requires"] == ["post-commit-verify"]
+        by_id["pack-evidence"]["requires"] == ["post-commit-verify", "archive"]
         and by_id["post-commit-verify"]["requires"] == ["commit"]
         and ids.index("post-commit-verify") > ids.index("commit")
         and by_id["pack-evidence"]["only_mode"] == "release"

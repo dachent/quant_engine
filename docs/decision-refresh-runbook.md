@@ -61,12 +61,21 @@ python tools/release_cycle_manifest.py resolve  --manifest <cm> --roots-file roo
 Refusals to expect and what they mean: `COVERAGE_BEFORE_CUTOFF` / `FINALITY_BEFORE_CUTOFF` (a source ends before D: capture it or stop; never shorten D), `NO_ELIGIBLE_GENERATION` (every verdict is printed), `AMBIGUOUS_GENERATION` (two captures share an as_of: remove the stray staged one).
 
 ## 7. Cache base (fits are reused, not recomputed)
+Start from the newest archive, always. `LATEST.json` in the archive root names it; nobody has to remember a folder.
 ```bash
-python tools/release_cache_base.py verify --base <last sealed base>      # proves the base is what promote recorded
-python tools/release_cache_base.py seed --base <last sealed base> --target <cycle>/cachebase   # hard links
+python tools/release_archive.py restore --archive-root <workspace>/evidence/release-archives --cache-base <cycle>/cachebase
 # set retained_cache_base to <cycle>/cachebase in the run config: the driver requires it inside the cycle, and G0 refuses
 # an empty one unless the config says "cold_run": true. The run's own retained cache root is the overlay.
 ```
+The restore checks every file against its sha256 and refuses a damaged archive or a target that already holds something.
+If a newer sealed base from a refresh is still on this machine, `release_cache_base.py seed --base <base> --target <cycle>/cachebase`
+links that one instead.
+
+**Why always start from the archive.** History that did not change is not calculated again. A saved result is used only when
+everything it was calculated from is identical, so an old number cannot get into a new release; a row the new days touch is
+simply calculated. **The archive never stands in for new data:** every refresh still captures each source through its cutoff
+(sections 2 and 3). The archived downloads are there to rebuild and check the old release.
+
 The base is a read-only input: the attended launch refuses a missing, symlinked or modified promoted base, a synced root, and a base that overlaps the output root or the run's retained cache root.
 Read the date of the last full fit from the base provenance (`created_at`); it is shown on every surface that reuses fits.
 
@@ -93,3 +102,37 @@ The driver's commit gate and release preflight call the same check on the cycle 
 python tools/release_cache_base.py promote ...      # seal the new overlay as the next base
 ```
 Copy the context pack, memo and `PROVISIONAL.json` to OneDrive. Compare numbers with the last release (restatements before last week's cutoff must be explained). Delete nothing from the refresh root until the memo is accepted.
+
+## 11. After every release: the archive (standard, automatic)
+Every release ends with the `archive` stage (`tools/release_archive.py create`). `pack-evidence` requires it, so a release
+cannot finish without it, and nobody runs it by hand. Release first, archive second: if the stage fails, the release is live and
+unharmed; fix the cause and run the driver again.
+
+What it does, in this order:
+1. copies the run's inputs, provider downloads and saved calculations to `<workspace>/evidence/release-archives/<cutoff>-<release id>/`;
+2. reads every stored byte back and compares it;
+3. points `LATEST.json` at the new archive;
+4. only then removes the saved calculations of older archives. Their inputs and downloads are kept.
+
+Why it is done every time:
+- **Speed.** Without the saved calculations the next refresh calculates all of history again.
+- **Proof.** Any release can be rebuilt and checked later from exactly the files it was built from.
+- **Clean-up.** The scratch folder can be deleted as soon as the stage passes, because nothing that matters is only there.
+- **It cannot be forgotten.** The 2026-12-18 archive was made by hand, and that copy missed one file. The tool refuses when a file the
+  run configuration names is missing.
+
+Why only the newest saved calculations are kept: they are most of an archive's size and can always be calculated again from the
+inputs. Inputs and downloads cannot, because a provider may restate or withdraw them.
+
+Files that hold website login data are never copied. The receipt (`<cycle>/release-archive.json`) counts them and names each one
+that has no governed copy; look at that list before deleting the scratch folder.
+
+`scratch_roots` in the run configuration must name the folder that holds everything the run downloaded and staged (or list more
+folders in `archive_sources`). A file outside them is still picked up when an archived JSON file names it, but only that file.
+
+```bash
+python tools/release_archive.py verify --archive-root <workspace>/evidence/release-archives      # proves the newest archive
+python tools/release_archive.py restore --archive-root <workspace>/evidence/release-archives --dest <empty folder> --workspace <workspace>
+```
+To rebuild an old release add `--archive <cutoff>-<release id>` and use `--original` instead of `--dest`: the run configuration
+holds absolute paths, so the files must go back to the folders they came from.

@@ -257,6 +257,8 @@ _PATH_STAGES = {
     "schemas/portfolio/baseline-declared-inputs.schema.json": [],
     "tools/release_restore_world.py": [],
     "tools/release_evidence_pack.py": [],
+    # copies a committed release's inputs and fits to an archive after the commit; no delivery artifact
+    "tools/release_archive.py": [],
     # operator-run commit-path canary; writes nothing the release binds, no delivery artifact
     "tools/release_canary.py": [],
     "tools/check_gitleaks_suppressions.py": [],

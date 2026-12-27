@@ -17,7 +17,7 @@ Measured on a `replica-only` rehearsal at main `ea2d7cbe` (cutoff 2026-12-18, th
 | replica-spec | 358 | 174 |
 | the ceremony on the replica | 3,318 | 674 |
 
-The whole rehearsal, first stage to the end of the replica ceremony, took **67.8 minutes** of driver time (waiting for the merge is left out, and so is the restart that a missing dependency caused). A full release runs the real lane beside the replica lane and then adds `commit` and `post-commit-verify`. Those two were not run on the live roots with this code: E 8 to 10 minutes, from the same steps on the replica, so E about 77 minutes in total. Replace the estimate with the next release's own numbers.
+The whole rehearsal, first stage to the end of the replica ceremony, took **67.8 minutes** of driver time (waiting for the merge is left out, and so is the restart that a missing dependency caused). A full release runs the real lane beside the replica lane and then adds `commit` and `post-commit-verify`. Those two were not run on the live roots with this code: E 8 to 10 minutes, from the same steps on the replica, so E about 77 minutes in total. The `archive` stage, added after the rehearsal, took 3 minutes on that release's own data (17,873 inputs and 2,495 saved calculations, 1.8 GB stored), so plan on E 80 minutes. Replace the estimates with the next release's own numbers.
 
 What changed: a verification runs in full once per set of inputs and is re-hashed after that (`docs/release-driver.md`, "One full pass per check"). The financial-outcome check ran 19 times in F4; the rehearsal ran it three times in full (production spec, replica spec, replica preflight) and reused it six times. `post-commit-verify` always runs in full. The diagnostic `preflight`, `plan`, `dry-run` and findings stages are not part of a release.
 
@@ -29,12 +29,14 @@ Two real runs are measured. **A5** (cold: its own empty fit cache) was a full re
 
 ## 1. The two tiers
 
+The hours in this table are the November runs. For planning use section 0: E about 80 minutes for a full release.
+
 | Tier | What it is | Stages it includes | Writes to real roots? | D34 wall (pure compute) |
 |---|---|---|---|---|
 | **Provisional decision refresh** | The same frozen code on newer data; produces a stamped, never-publishable root so the owner can look at current numbers. See `docs/decision-refresh-runbook.md`. | staging to ledger, prep chain, attended run, QA, resume, production-spec, then the **replica-only** ceremony | No | about 4.4 h (staging 0.3 h, attended + QA + resume 2.2 h, recipe to production-spec 0.4 h, replica copy plus the replica-only ceremony 1.5 h; the ceremony figure, 4,708 s, is from the provisional run, not D34) |
 | **Full release** | Same as above, then the real lanes and the commit. | the above, plus attest, preflight, plan, dry-run, findings, release note, the replica lane, the real lane, **commit**, post-commit verify, evidence pack | Yes (generations, pointers, attestation) | about 7.0 h compute; D34 elapsed 10.7 h because decisions and one refusal were waited for |
 
-A full release does not repeat the provisional ceremony: it replaces the replica-only ceremony stage by the replica lane plus the real lane. Plan on the full-release figure when a commit is the goal.
+A full release does not repeat the provisional ceremony: it replaces the replica-only ceremony stage by the replica lane plus the real lane. Plan on the full release of section 0 when a commit is the goal.
 
 ## 2. What each stage is for, and what it cost (D34)
 
@@ -82,19 +84,30 @@ D34's attended step is slower than A5's (70 min against 52.5) and its resume far
 
 ## 4. What a cycle one trading day later reuses and what it rebuilds
 
-Reused as is (verify the hash, never assume): the frozen code and its environment if no code changed, the fit cache and its base (content-addressed, so rows whose training window did not change hit), the input bundles that do not depend on the cutoff, the declarations and policies, the helper scripts.
+Reused as is (verify the hash, never assume): the frozen code and its environment if no code changed, the fit cache and its base (restored from the newest release archive; content-addressed, so rows whose training window did not change hit), the input bundles that do not depend on the cutoff, the declarations and policies, the helper scripts.
 
 Rebuilt every time: the ledger, baseline, attribution and selected inputs (they are bound to the cutoff), the calendar authority (a first attempt that stops at the calendar gap by design, then the authority stage), the attended output and its panel, the QA, the production spec, the replica workspace, both lanes, the commit, the verify and the pack. A rerecord (`release_driver rerecord`) re-binds only stages produced under the same configuration, so it does not apply to a new cutoff and does not apply after a code change either.
 
-Realistic wall clock for one more day, once its inputs are captured and pinned: 8 to 9 hours, 10 to 11 if two or three decisions are waited for. The captures and the audit-input derivation are other sessions' time and are not in that figure.
+Realistic wall clock for one more day, once its inputs are captured and pinned: **E about 80 minutes** for a full release (section 0). Two things are not in that figure:
+
+- The rehearsal it comes from used the same cutoff as the release before it. A new day also calculates the windows that contain it; that extra time is not measured yet.
+- Capturing the sources, deriving the audit inputs, and any wait for a decision.
+
+Until 2026-12-27 this section said 8 to 9 hours. That was right for the November runs and is wrong now.
 
 ## 5. Known slow spots
 
-1. **The fit cache key is invalidated by any edit to the files it hashes.** As measured in D34 the key hashes the whole decomposition producer, the canonical-json helper, the methodology file and `uv.lock`, so a one-line change in any of them makes every cached fit miss and the next run refits all of them (D34's production-spec recorded 5,440 model fits and A5's 5,404, plus the lens fits in the attended step). A new trading day only misses the windows whose training span includes it. PR 1065 narrows the fit-cache key to the fit code and the numeric stack; once it has merged this sentence is out of date for the fit cache, but the production-spec replay receipts still key the whole files.
-2. **A silent preamble on resume (about 21 minutes in D34).** Before it writes its first file, an attended resume re-reads every bound artifact of every completed stage, and it did so three times in a row with nothing written in between; each pass re-reads and parses about 1.9 GB of analytics generations (measured at about 72 s per pass for the analytics stage alone) plus the report, panel and ledger checks. Those three passes explain an estimated 6 to 12 of the 21 minutes (about 2 to 4 minutes per pass); the rest is not attributed, because the per-child timing records of that run were deleted by a scratch cleanup before the question was asked (see section 6). The same full re-verification also ran after every child, which grows with the number of finished stages. The driver additionally saw one silent interval for the whole child because the child's output was captured until it ended. PR 1068 proposes the change in `tools/portfolio_pipeline_materialize.py` (one verification shared by the gate, the resume and the execute start; a native read of only the stage a child just wrote; immutability checks on the earlier stages; one mandatory full pass at the end; streamed child output; phase timers written to the timing log). Until it has merged and been run once, the measured numbers above are the old behaviour, and the saving is not measured.
-3. **Report and panel re-verification (about 21 min in A5).** The report and panel candidate re-verify bytes the previous stage already proved. Persisting verification receipts so they are checked once (the verify-once work, PR 1002) is the larger remaining saving, estimated at about 20 minutes on a weekly refresh.
-4. **release-preflight spends about 8 minutes validating financial outcomes before it checks the provider generations.** A missing provider generation refuses only after those 500 seconds (this happened in D34). PR 1068 runs the provider-admission check first as well, and again after the candidate QA.
-5. **The replica lane (about 90 minutes) and the post-commit verify (about 46 minutes)** are serial and mandatory in a full release.
+The five slow spots of the November runs, and where each stands after the 2026-12-27 rehearsal:
+
+| Slow spot in November | Cost then | Now |
+|---|---|---|
+| Any edit to the decomposition producer or `uv.lock` made every cached fit miss | a full refit (5,440 fits in D34's production-spec) | the key covers only the fit code and the numeric stack (PR 1065). `production-spec` still replays 5,440 fits as an independent check, in 259 s |
+| `resume` read every finished stage again, three times, before writing anything | about 21 of 46 minutes (D34) | 335 s for the whole stage (PR 1068 and the receipts of section 0) |
+| The report and the panel were verified again after the stage before had proved them | about 21 minutes (A5) | verified once per set of inputs, then re-hashed (section 0) |
+| `preflight` checked the provider generations only after 500 s of financial validation | 500 s before a refusal | the provider check runs first (PR 1068) |
+| The replica lane and `post-commit-verify` | 5,381 s and 2,766 s (D34) | 674 s for the replica-only ceremony; `post-commit-verify` always runs in full and is not timed yet with this code |
+
+What is left is mostly real work: `attended` (1,655 s), the replica ceremony (674 s), `resume` (335 s) and `production-spec` (259 s).
 
 ## 6. Keep the timing evidence
 
