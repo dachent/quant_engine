@@ -1001,8 +1001,9 @@ def test_a_pdf_text_child_is_covered_by_the_hash_of_the_pdf_and_of_the_program(
         def compute() -> int:
             live.append(1)
             line = subprocess.list2cmdline(["pdftotext", "-layout", str(pdf), "-"])
-            sys.audit("subprocess.Popen", None, line, None, None)
-            sys.audit("_winapi.CreateProcess", None, "x", None)
+            for command in (line, "pdftotext -v"):
+                sys.audit("subprocess.Popen", None, command, None, None)
+                sys.audit("_winapi.CreateProcess", None, "x", None)
             return len(live)
 
         vr.clear_memory_receipts()  # another process

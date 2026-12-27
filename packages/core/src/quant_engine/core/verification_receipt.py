@@ -151,12 +151,16 @@ def _child_tokens(command: object) -> list[str]:
 
 
 def file_reader_child(command: object) -> list[str] | None:
-    """What ``pdftotext -layout|-raw <file> -`` depends on: the program and the file.
+    """What ``pdftotext -layout|-raw <file> -`` depends on: the program and the file
+    (``pdftotext -v`` prints its version: the program alone).
 
     It prints the text of one named file and writes nothing, so those two files, hashed like
     any other input, cover it. ``None`` for every other command."""
 
     tokens = _child_tokens(command)
+    if tokens == ["pdftotext", "-v"]:
+        program = shutil.which(tokens[0])
+        return None if program is None else [program]
     if (
         len(tokens) != 4
         or tokens[0] != "pdftotext"
