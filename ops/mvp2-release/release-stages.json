@@ -1575,7 +1575,6 @@
     },
     {
       "id": "pipeline-spec",
-      "parallel_group": "recipe-parts",
       "live_guard_keys": [
         "build_portfolio_root",
         "retained_cache_root"
@@ -1592,7 +1591,11 @@
         "{run}/preparation/capital-input-generation.json"
       ],
       "outputs": [
-        "{run}/pipeline-spec.json"
+        "{run}/pipeline-spec.json",
+        "{run}/portfolio-orchestration-contract.json",
+        "{run}/financial-mvp-product-conformance.json",
+        "{run}/financial-mvp-hwm-input-authority.json",
+        "{run}/financial-mvp-bound-contract.json"
       ],
       "argv": [
         "{python}",
@@ -1626,9 +1629,8 @@
     },
     {
       "id": "semantic",
-      "parallel_group": "recipe-parts",
       "requires": [
-        "recipe"
+        "pipeline-spec"
       ],
       "outputs": [
         "{run}/evidence/post-build-semantic.json"
@@ -1641,11 +1643,13 @@
         "{recipe}",
         "--output",
         "{run}/evidence/post-build-semantic.json"
+      ],
+      "inputs": [
+        "{run}/financial-mvp-bound-contract.json"
       ]
     },
     {
       "id": "financial-artifacts",
-      "parallel_group": "recipe-parts",
       "requires": [
         "recipe"
       ],
