@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from itertools import combinations
 import json
@@ -705,6 +706,44 @@ def _pdftotext(path: Path) -> str:
             f"statement text cannot be extracted: {path.name}"
         ) from exc
     return result.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
+#: (reader, SHA-256 of the pinned bytes) -> text. The same bytes read by the same reader give
+#: the same text, so one process reads each statement once. Failures are never kept.
+_EXTRACTED: dict[tuple[Callable[[Path], str], str], str] = {}
+_EXTRACT_WORKERS: Final = 8
+
+
+def _extract_once(reader: Callable[[Path], str], path: Path, digest: str) -> str:
+    """The text of one statement whose bytes were just checked against ``digest``."""
+
+    key = (reader, digest)
+    text = _EXTRACTED.get(key)
+    if text is None:
+        text = _EXTRACTED[key] = reader(path)
+    return text
+
+
+def _extract_ahead(
+    pdf_dir: Path, sums: Mapping[str, str], readers: Sequence[Callable[[Path], str]]
+) -> None:
+    """Read the pinned statements side by side. Only a file whose bytes match its pin is
+    read, and nothing is decided here: ``build`` repeats every check in order and raises."""
+
+    def one(name: str) -> None:
+        path = pdf_dir / name
+        try:
+            if path.is_symlink() or not path.is_file():
+                return
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest == sums[name]:
+                for reader in readers:
+                    _extract_once(reader, path, digest)
+        except (OSError, ZeroFinancingError):
+            return
+
+    with ThreadPoolExecutor(max_workers=_EXTRACT_WORKERS) as pool:
+        list(pool.map(one, sorted(sums)))
 
 
 def statement_text(path: Path) -> str:
@@ -1979,7 +2018,11 @@ def build(
     if provider_id != LAYOUT_PROVIDER_ID:
         raise ZeroFinancingError("the statement layout reader is bound to one provider")
     raw_extract = extract_raw or (pdftotext_raw if extract is None else None)
+    own_reader = extract is None
     extract = extract or _pdftotext  # resolved at call time
+    if own_reader:
+        readers = [extract, *([raw_extract] if raw_extract is not None else [])]
+        _extract_ahead(pdf_dir, sums, readers)
     names = sorted(sums)
     if not names:
         raise ZeroFinancingError("no statements are pinned")
@@ -2014,7 +2057,7 @@ def build(
         if label not in mapping:
             raise ZeroFinancingError(f"statement label is not mapped: {label}")
         account, last3 = mapping[label]
-        text = extract(path)
+        text = _extract_once(extract, path, digest) if own_reader else extract(path)
         facts = parse_statement(text, date.fromisoformat(day))
         if facts["last3"] != last3:
             raise ZeroFinancingError(
@@ -2039,7 +2082,11 @@ def build(
         raw_text: str | None = None
         if raw_extract is not None:
             try:
-                raw_text = raw_extract(path)
+                raw_text = (
+                    _extract_once(raw_extract, path, digest)
+                    if own_reader
+                    else raw_extract(path)
+                )
             except ZeroFinancingError:
                 raw_text = None
         if raw_text is not None:
