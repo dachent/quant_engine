@@ -487,6 +487,7 @@
     },
     {
       "id": "implementation-reconciliation",
+      "parallel_group": "implementation",
       "requires": [
         "ledger"
       ],
@@ -540,6 +541,7 @@
     },
     {
       "id": "implementation-return-attribution",
+      "parallel_group": "implementation",
       "requires": [
         "ledger"
       ],
@@ -1172,7 +1174,10 @@
     },
     {
       "id": "attended",
-      "needs_gate": ["g0", "g1"],
+      "needs_gate": [
+        "g0",
+        "g1"
+      ],
       "requires": [
         "pre-chain",
         "prep-spec"
@@ -1346,6 +1351,7 @@
     },
     {
       "id": "qa-browser",
+      "parallel_group": "qa",
       "requires": [
         "g2"
       ],
@@ -1373,8 +1379,9 @@
     },
     {
       "id": "qa-interaction",
+      "parallel_group": "qa",
       "requires": [
-        "qa-browser"
+        "g2"
       ],
       "outputs": [
         "{qa}/interaction-results.json"
@@ -1393,11 +1400,15 @@
         "{qa}/interaction-results.json",
         "--expected-calculation-cutoff",
         "{requested_as_of}"
+      ],
+      "needs_gate": [
+        "g2"
       ]
     },
     {
       "id": "qa-native",
       "requires": [
+        "qa-browser",
         "qa-interaction"
       ],
       "stdout_to": "{cycle}/logs/qa-native.json",
@@ -1564,6 +1575,7 @@
     },
     {
       "id": "pipeline-spec",
+      "parallel_group": "recipe-parts",
       "live_guard_keys": [
         "build_portfolio_root",
         "retained_cache_root"
@@ -1614,6 +1626,7 @@
     },
     {
       "id": "semantic",
+      "parallel_group": "recipe-parts",
       "requires": [
         "recipe"
       ],
@@ -1632,6 +1645,7 @@
     },
     {
       "id": "financial-artifacts",
+      "parallel_group": "recipe-parts",
       "requires": [
         "recipe"
       ],
@@ -1800,6 +1814,7 @@
     },
     {
       "id": "findings-panel",
+      "parallel_group": "findings",
       "guard_spec": "{prod_spec}",
       "requires": [
         "dry-run"
@@ -1850,6 +1865,7 @@
     },
     {
       "id": "findings-targets",
+      "parallel_group": "findings",
       "guard_spec": "{prod_spec}",
       "requires": [
         "dry-run"
@@ -1865,29 +1881,6 @@
         "{prod_spec}",
         "--release-id",
         "{serial_release_id}"
-      ],
-      "explicit": true,
-      "only_ceremony": "full"
-    },
-    {
-      "id": "release-note",
-      "guard_spec": "{prod_spec}",
-      "requires": [
-        "findings-panel",
-        "findings-targets"
-      ],
-      "outputs": [
-        "{production}/RELEASE-NOTE.md"
-      ],
-      "argv": [
-        "{python}",
-        "{tools}/release_note.py",
-        "--panel-validation",
-        "{panel_root}/validation/{panel_gid}",
-        "--targets-log",
-        "{production}/validate-targets.log",
-        "--out",
-        "{production}/RELEASE-NOTE.md"
       ],
       "explicit": true,
       "only_ceremony": "full"
@@ -2053,7 +2046,13 @@
     },
     {
       "id": "lane-replica",
-      "recheck": ["host:free-space", "repo:frozen", "authority:pointer-graph", "g3:spec-pair", "pins:resolve-in-world"],
+      "recheck": [
+        "host:free-space",
+        "repo:frozen",
+        "authority:pointer-graph",
+        "g3:spec-pair",
+        "pins:resolve-in-world"
+      ],
       "only_ceremony": "full",
       "requires": [
         "replica-spec"
@@ -2116,7 +2115,14 @@
     },
     {
       "id": "lane-real",
-      "recheck": ["host:free-space", "repo:frozen", "authority:pointer-graph", "g3:spec-pair", "canary:baseline", "pins:resolve-in-world"],
+      "recheck": [
+        "host:free-space",
+        "repo:frozen",
+        "authority:pointer-graph",
+        "g3:spec-pair",
+        "canary:baseline",
+        "pins:resolve-in-world"
+      ],
       "requires": [
         "replica-spec"
       ],
@@ -2243,6 +2249,30 @@
       "replica_spec_guard": "{replica_spec}"
     },
     {
+      "id": "release-note",
+      "guard_spec": "{prod_spec}",
+      "requires": [
+        "lane-real"
+      ],
+      "outputs": [
+        "{production}/RELEASE-NOTE.md"
+      ],
+      "argv": [
+        "{python}",
+        "{tools}/release_note.py",
+        "--panel-validation",
+        "{panel_root}/validation/{panel_gid}",
+        "--targets-log",
+        "{lane_real}/findings.1.stdout.log",
+        "--out",
+        "{production}/RELEASE-NOTE.md"
+      ],
+      "only_ceremony": "full",
+      "inputs": [
+        "{lane_real}/findings.1.stdout.log"
+      ]
+    },
+    {
       "id": "pack-probe",
       "explicit": true,
       "requires": [
@@ -2279,7 +2309,13 @@
     {
       "id": "commit",
       "explicit": true,
-      "recheck": ["host:free-space", "repo:frozen", "authority:pointer-graph", "canary:commit-path", "pins:resolve-in-world"],
+      "recheck": [
+        "host:free-space",
+        "repo:frozen",
+        "authority:pointer-graph",
+        "canary:commit-path",
+        "pins:resolve-in-world"
+      ],
       "requires": [
         "lane-replica",
         "lane-real"
