@@ -5749,18 +5749,27 @@ def build_report(
             input_generation=invested_capital_input_generation_path,
         ),
     )
-    verification = _tool("portfolio_report.py", "verify", *report_arguments)
-    published = _tool(
-        "portfolio_report.py",
-        "publish",
-        *report_arguments,
-        "--output-root",
-        str(output_root),
-        "--private-stage-root",
-        str(output_root),
-        "--portfolio-root",
-        str(portfolio_root) if portfolio_root is not None else str(output_root),
-    )
+    # Both rebuild the report from its inputs and compare it with the finished candidate,
+    # which neither writes, so they run side by side. A failed verification fails the stage
+    # whatever the publication into the private stage did.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        verifying = pool.submit(
+            _tool, "portfolio_report.py", "verify", *report_arguments
+        )
+        publishing = pool.submit(
+            _tool,
+            "portfolio_report.py",
+            "publish",
+            *report_arguments,
+            "--output-root",
+            str(output_root),
+            "--private-stage-root",
+            str(output_root),
+            "--portfolio-root",
+            str(portfolio_root) if portfolio_root is not None else str(output_root),
+        )
+        verification = verifying.result()
+        published = publishing.result()
     return {
         **published,
         "candidate_dir": str(candidate_dir),
