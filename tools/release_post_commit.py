@@ -36,6 +36,7 @@ Exit 0 on success, 1 on a refusal or a failed step, 2 on a usage error.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Sequence
 import hashlib
 import json
@@ -303,6 +304,45 @@ def _run_step(argv: Sequence[str], log: Path, repo: Path) -> int:
         ).returncode
 
 
+#: a step that reads what another one writes; every other step is independent
+_AFTER = {"post-commit-validation": "post-commit-validate"}
+
+
+def _run_side_by_side(
+    plan: Sequence[tuple[str, list[str]]], log_dir: Path, repo: Path
+) -> dict[str, int | Exception]:
+    """Run the steps of ``plan`` at the same time: exit code, or why it could not run.
+
+    A step in ``_AFTER`` waits for the one it reads from and does not run if that failed;
+    the caller goes through the outcomes in plan order, so it meets the first failure first."""
+
+    def step(name: str, argv: Sequence[str]) -> int | Exception:
+        try:
+            return _run_step(argv, log_dir / f"{name}.log", repo)
+        except (Refusal, OSError) as exc:
+            return exc
+
+    def chain(steps: Sequence[tuple[str, list[str]]]) -> dict[str, int | Exception]:
+        done: dict[str, int | Exception] = {}
+        for name, argv in steps:
+            before = done.get(_AFTER.get(name, ""), 0)
+            done[name] = (
+                step(name, argv)
+                if before == 0
+                else Refusal(f"{name} did not run: {_AFTER[name]} failed")
+            )
+        return done
+
+    chains: dict[str, list[tuple[str, list[str]]]] = {}
+    for name, argv in plan:
+        chains.setdefault(_AFTER.get(name, name), []).append((name, argv))
+    outcomes: dict[str, int | Exception] = {}
+    with ThreadPoolExecutor(max_workers=max(1, len(chains))) as pool:
+        for done in pool.map(chain, chains.values()):
+            outcomes.update(done)
+    return outcomes
+
+
 def verify(args: argparse.Namespace) -> dict[str, Any]:
     repo = Path(args.repo_root).resolve()
     tools = Path(args.tools_dir).resolve() if args.tools_dir else repo / "tools"
@@ -445,9 +485,13 @@ def verify(args: argparse.Namespace) -> dict[str, Any]:
         # the rehearsal runs after the receipt is written and can no longer refuse the release
         plan = tuple(item for item in plan if item[0] not in REHEARSAL_STEPS)
     post_receipt_id = ""
-    for name, argv in plan:
+    codes = _run_side_by_side(plan, Path(args.log_dir), repo)
+    for name, _argv in plan:
         log = Path(args.log_dir) / f"{name}.log"
-        code = _run_step(argv, log, repo)
+        outcome = codes[name]
+        if isinstance(outcome, Exception):
+            raise outcome
+        code = outcome
         steps.append({"step": name, "rc": code, "log_sha256": _sha(log.read_bytes())})
         if code != 0:
             raise Refusal(f"{name} exited {code}")
@@ -501,12 +545,17 @@ def run_rehearsal(
     """
 
     steps: list[dict[str, Any]] = []
-    for name, argv in plan:
+    codes = _run_side_by_side(plan, Path(args.log_dir), repo)
+    for name, _argv in plan:
         entry: dict[str, Any] = {"step": name}
         try:
-            log = Path(args.log_dir) / f"{name}.log"
-            entry["rc"] = _run_step(argv, log, repo)
-            entry["log_sha256"] = _sha(log.read_bytes())
+            outcome = codes[name]
+            if isinstance(outcome, Exception):
+                raise outcome
+            entry["rc"] = outcome
+            entry["log_sha256"] = _sha(
+                (Path(args.log_dir) / f"{name}.log").read_bytes()
+            )
         except (Refusal, OSError) as exc:
             entry["rc"] = -1
             entry["error"] = str(exc)[:300]
