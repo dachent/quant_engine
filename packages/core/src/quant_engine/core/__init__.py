@@ -7,7 +7,7 @@ from quant_engine.core.verification_receipt import (
     render_reuse_authorized,
     render_reuse_covers,
 )
-from quant_engine.core.verification_receipt import stage_render_env
+from quant_engine.core.verification_receipt import stage_render_env, submit_recorded
 from quant_engine.core.stage_timing import (
     TIMING_LOG_ENV as STAGE_TIMING_LOG_ENV,
     stage as timed_stage,
@@ -239,6 +239,7 @@ __all__ = [
     "stage_render_env",
     "STAGE_TIMING_LOG_ENV",
     "summarize_stage_timing",
+    "submit_recorded",
     "timed_stage",
     "release_directory_identity",
     "COLD_CACHE_KINDS",

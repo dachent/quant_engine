@@ -35,7 +35,7 @@ always runs live.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 import contextlib
 import contextvars
 import hashlib
@@ -52,7 +52,7 @@ import shlex
 import stat as stat_module
 import sys
 import threading
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from quant_engine.core import stage_timing
 
@@ -277,6 +277,15 @@ class _Recorder:
         ):
             self.allowed_spawns += 1  # its CreateProcess/exec event follows
             return
+        if (
+            event == "_winapi.CreateProcess"
+            and getattr(_own_workers, "starting", False)
+            and args
+            and args[0] in {sys.executable, getattr(sys, "_base_executable", None)}
+        ):
+            # Python 3.11 passes the command line to this event as garbage, so the worker is
+            # known by its program and by the one call, on this thread, that may start it.
+            return  # a worker of ``submit_recorded``: it records and hands back its own reads
         if event in {"_winapi.CreateProcess", "os.posix_spawn", "os.exec"} and (
             self.allowed_spawns > 0
         ):
@@ -328,6 +337,22 @@ class _Recorder:
                     if path not in self.listings:
                         self.listings[path] = _listing_digest(path)
 
+    def absorb(self, seen: Mapping[str, Any]) -> None:
+        """Add what a worker process touched. Two processes that saw the same path in
+        different states mean it changed during the run, so nothing is stored."""
+
+        with self.lock:
+            self.writes |= set(seen["writes"])
+            self.incomplete += seen["incomplete"]
+            for name in ("reads", "listings", "probes", "trees"):
+                mine: dict[str, Any] = getattr(self, name)
+                for path, state in seen[name].items():
+                    if (
+                        mine.setdefault(path, state) != state
+                        and path not in self.writes
+                    ):
+                        self.incomplete.append(f"processes disagree on {path}")
+
     def on_probe(self, path: object) -> None:
         normalized = _norm(path)
         if normalized is None:
@@ -344,6 +369,7 @@ _installed = False
 _install_lock = threading.Lock()
 
 
+_own_workers = threading.local()  # set only while ``submit_recorded`` starts a worker
 _busy = (
     threading.local()
 )  # the recorder's own scandir/readlink/stat are not the verifier's
@@ -452,6 +478,43 @@ def _record() -> Iterator[_Recorder]:
         yield recorder
     finally:
         _active.remove(recorder)
+
+
+def _run_recorded(payload: bytes) -> tuple[Any, dict[str, Any]]:
+    """In a worker: unpickle (which imports the step) and run it under a recorder."""
+
+    with _record() as recorder:
+        step, args, kwargs = pickle.loads(payload)  # noqa: S301 - made by our own parent
+        value = step(*args, **kwargs)
+    return value, {
+        name: getattr(recorder, name)
+        for name in ("reads", "writes", "listings", "probes", "incomplete", "trees")
+    }
+
+
+def submit_recorded(
+    pool: ProcessPoolExecutor, step: Callable[..., T], *args: Any, **kwargs: Any
+) -> tuple[Future[Any], Callable[[], T]]:
+    """Run ``step`` in ``pool`` so that a receipt of the caller still covers its reads.
+
+    Returns the future and a function that waits for it, adds everything the worker
+    touched to the recordings now open here, and returns the step's value. A step that
+    cannot be pickled raises here, before the pool ever sees it."""
+
+    payload = pickle.dumps((step, args, kwargs))
+    _own_workers.starting = True
+    try:
+        future = pool.submit(_run_recorded, payload)
+    finally:
+        _own_workers.starting = False
+
+    def finish() -> T:
+        value, seen = future.result()
+        for recorder in tuple(_active):
+            recorder.absorb(seen)
+        return cast(T, value)
+
+    return future, finish
 
 
 def _repo_head(repo_root: Path) -> str:

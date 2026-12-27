@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ProcessPoolExecutor
 import json
+import multiprocessing
 from pathlib import Path
 import subprocess
 import sys
@@ -784,3 +786,73 @@ def test_render_reuse_covers_only_its_own_cycle(tmp_path):
     assert not vr.render_reuse_covers(tmp_path / "c2" / "out", env)
     assert not vr.render_reuse_covers(tmp_path / "c1" / ".." / "c2", env)
     assert not vr.render_reuse_covers(tmp_path, {})
+
+
+def _worker_total(folder: Path) -> int:
+    total = sum(json.loads(p.read_bytes())["v"] for p in sorted(folder.iterdir()))
+    return total + (100 if (folder.parent / "optional.json").exists() else 0)
+
+
+def _pooled(world, live: list[int], extra=lambda: None):
+    def compute() -> dict[str, object]:
+        live.append(1)
+        with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+            _future, finish = vr.submit_recorded(pool, _worker_total, world["data"])
+            total = finish()
+        extra()
+        return {"total": total}
+
+    return lambda: _run(world, "pooled", compute)
+
+
+def test_a_file_only_a_worker_read_is_part_of_the_read_set(world):
+    live: list[int] = []
+    run = _pooled(world, live)
+    assert run() == run() == {"total": 3}
+    assert len(live) == 1
+    (world["data"] / "b.json").write_text('{"v": 5}', encoding="utf-8")
+    assert run() == {"total": 6}
+    (world["data"] / "c.json").write_text('{"v": 1}', encoding="utf-8")
+    assert run() == {"total": 7}
+    (world["data"].parent / "optional.json").write_text("{}", encoding="utf-8")
+    assert run() == {"total": 107}
+    assert len(live) == 4
+
+
+def test_any_other_child_beside_the_workers_still_stores_nothing(world):
+    live: list[int] = []
+    run = _pooled(
+        world,
+        live,
+        lambda: subprocess.run([sys.executable, "-c", "pass"], check=True) and None,
+    )
+    assert run() == run()
+    assert len(live) == 2
+
+
+def test_a_plain_pool_whose_reads_are_unknown_stores_nothing(world):
+    live: list[int] = []
+
+    def compute() -> dict[str, object]:
+        live.append(1)
+        with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+            return {"total": pool.submit(_worker_total, world["data"]).result()}
+
+    assert _run(world, "plain", compute) == _run(world, "plain", compute)
+    assert len(live) == 2
+
+
+def test_processes_that_saw_one_file_in_two_states_store_nothing():
+    recorder = vr._Recorder()
+    seen = {k: {} for k in ("reads", "listings", "probes", "trees")}
+    seen |= {"writes": set(), "incomplete": []}
+    recorder.absorb({**seen, "reads": {"x": (1, 1)}})
+    assert not recorder.incomplete
+    recorder.absorb({**seen, "reads": {"x": (1, 2)}})
+    assert recorder.incomplete == ["processes disagree on x"]
+
+
+def test_a_step_that_cannot_be_pickled_is_refused_before_the_pool_sees_it():
+    with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+        with pytest.raises((AttributeError, TypeError, vr.pickle.PicklingError)):
+            vr.submit_recorded(pool, lambda: None)

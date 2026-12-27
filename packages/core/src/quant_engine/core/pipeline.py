@@ -1350,23 +1350,24 @@ def _verify_financial_outcomes(spec: PipelineSpec, caller: str) -> dict[str, Any
 
 
 def _with_financial_outcomes_module(call: Callable[[Any], T]) -> T:
-    """Load the verifier module as the boundary always did and run ``call`` with the
-    tools directory on ``sys.path`` (the verifier imports its siblings lazily)."""
+    """Import the verifier under its own name and run ``call`` with the tools directory on
+    ``sys.path`` (the verifier imports its siblings lazily).
+
+    The name matters: the verifier hands its own functions to worker processes, which can
+    only find them in a module they can import. A private name made every hand-over fail."""
 
     tools_root = Path(__file__).resolve().parents[5] / "tools"
     path = tools_root / "portfolio_financial_outcomes.py"
     if path.is_symlink() or not path.is_file():
         raise PipelineValidationError("financial outcome verifier is unavailable")
-    module_spec = importlib.util.spec_from_file_location(
-        "quant_engine_pipeline_financial_outcomes", path
-    )
-    if module_spec is None or module_spec.loader is None:
-        raise PipelineValidationError("financial outcome verifier is unavailable")
-    module = importlib.util.module_from_spec(module_spec)
     previous_path = list(sys.path)
     try:
         sys.path.insert(0, str(tools_root))
-        module_spec.loader.exec_module(module)
+        module = importlib.import_module("portfolio_financial_outcomes")
+        if Path(str(module.__file__)).resolve() != path:
+            raise PipelineValidationError(
+                "financial outcome verifier was loaded from another checkout"
+            )
         return call(module)
     finally:
         sys.path[:] = previous_path

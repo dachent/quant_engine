@@ -37,8 +37,8 @@
       "sys.path": 1
     },
     "packages/core/src/quant_engine/core/pipeline.py": {
-      "exec_module": 4,
-      "spec_from_file_location": 4,
+      "exec_module": 3,
+      "spec_from_file_location": 3,
       "sys.path": 6
     },
     "tools/build_account_manifest_generation.py": {
