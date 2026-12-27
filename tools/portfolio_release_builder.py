@@ -4860,8 +4860,29 @@ def verify_lens_moves(
     lens_control: Mapping[str, Any],
     sleeve_entries: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Recompute the lens-moves table from the release's own roots and compare bytes."""
+    """Recompute the lens-moves table from the release's own roots and compare bytes.
 
+    Every stage that reads the lenses asks for it and it parses every lens generation, so a
+    release cycle recomputes it once and re-hashes what it read after that."""
+
+    def verify() -> str:
+        _verify_lens_moves_live(lenses_root, lens_control, sleeve_entries)
+        return "verified"
+
+    reuse_check(
+        "lens_moves",
+        [lenses_root, lens_control, sleeve_entries],
+        {},
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=verify,
+    )
+
+
+def _verify_lens_moves_live(
+    lenses_root: Path,
+    lens_control: Mapping[str, Any],
+    sleeve_entries: Sequence[Mapping[str, Any]],
+) -> None:
     moves = _lens_moves_import()
     runs_control = _lens_runs(lenses_root, lens_control["control_runs"])
     runs_sleeve = _lens_runs(lenses_root, sleeve_entries)

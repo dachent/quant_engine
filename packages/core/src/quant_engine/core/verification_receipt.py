@@ -49,6 +49,7 @@ import platform
 import subprocess
 import re
 import shlex
+import shutil
 import stat as stat_module
 import sys
 import threading
@@ -99,7 +100,8 @@ _INCOMPLETE_EVENTS = frozenset(
 )
 
 _BENIGN_DLLS = frozenset({"kernel32", "user32", "tzres.dll"})
-_ENV_NAMES = ("TZ", "PYTHONUTF8", "PYTHONHASHSEED", "HOME", "USERPROFILE")
+# PATH decides which program ``file_reader_child`` stands for
+_ENV_NAMES = ("TZ", "PYTHONUTF8", "PYTHONHASHSEED", "HOME", "USERPROFILE", "PATH")
 
 
 _PINNED_GIT_SHOW = re.compile(r"[0-9a-f]{40}:[^\s:]+")
@@ -135,6 +137,36 @@ def allowed_child_command(command: object) -> bool:
         ["rev-parse", "--show-toplevel", "HEAD^{commit}"],
         ["rev-parse", "HEAD^{tree}"],
     )
+
+
+def _child_tokens(command: object) -> list[str]:
+    if isinstance(command, str):
+        try:
+            command = shlex.split(command, posix=False)
+        except ValueError:
+            return []
+    if not isinstance(command, (list, tuple)):
+        return []
+    return [str(item).strip('"') for item in command]
+
+
+def file_reader_child(command: object) -> list[str] | None:
+    """What ``pdftotext -layout|-raw <file> -`` depends on: the program and the file.
+
+    It prints the text of one named file and writes nothing, so those two files, hashed like
+    any other input, cover it. ``None`` for every other command."""
+
+    tokens = _child_tokens(command)
+    if (
+        len(tokens) != 4
+        or tokens[0] != "pdftotext"
+        or tokens[1] not in {"-layout", "-raw"}
+        or tokens[2].startswith("-")
+        or tokens[3] != "-"
+    ):
+        return None
+    program = shutil.which(tokens[0])
+    return None if program is None else [program, tokens[2]]
 
 
 class VerificationReceiptMismatch(RuntimeError):
@@ -310,6 +342,14 @@ class _Recorder:
         ):
             self.allowed_spawns += 1  # its CreateProcess/exec event follows
             return
+        if event == "subprocess.Popen" and len(args) > 1:
+            files = file_reader_child(args[1])
+            # a relative name resolves in the child's directory, which may not be ours
+            if files is not None and all(os.path.isabs(name) for name in files):
+                for name in files:
+                    self._note_read(os.path.abspath(name))
+                self.allowed_spawns += 1
+                return
         if (
             event == "_winapi.CreateProcess"
             and getattr(_own_workers, "starting", False)
@@ -356,13 +396,8 @@ class _Recorder:
             with self.lock:
                 if writing:
                     self.writes.add(path)
-                if reading and path not in self.reads:
-                    try:
-                        info = _REAL_STAT(path)
-                        self.reads[path] = (info.st_size, info.st_mtime_ns)
-                    except OSError:
-                        self.reads[path] = None
-                        self.probes.setdefault(path, ["missing"])
+                if reading:
+                    self._note_read(path)
         elif event in {"os.listdir", "os.scandir"} and args:
             if isinstance(args[0], int):
                 self.flag("listing-by-descriptor")
@@ -372,6 +407,16 @@ class _Recorder:
                 with self.lock:
                     if path not in self.listings:
                         self.listings[path] = _listing_digest(path)
+
+    def _note_read(self, path: str) -> None:
+        if path in self.reads:
+            return
+        try:
+            info = _REAL_STAT(path)
+            self.reads[path] = (info.st_size, info.st_mtime_ns)
+        except OSError:
+            self.reads[path] = None
+            self.probes.setdefault(path, ["missing"])
 
     def absorb(self, seen: Mapping[str, Any]) -> None:
         """Add what a worker process touched. Two processes that saw the same path in

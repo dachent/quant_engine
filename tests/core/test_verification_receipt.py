@@ -984,3 +984,38 @@ def test_child_matches_ignores_unrelated_files_and_sees_a_second_match(
     for name in ("*.json", "a/b", "..", ""):
         with pytest.raises(ValueError):
             vr.child_matches(parent, name)
+
+
+def test_a_pdf_text_child_is_covered_by_the_hash_of_the_pdf_and_of_the_program(
+    world, tmp_path, monkeypatch
+):
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    monkeypatch.setenv(vr.MODE_ENV, "persist")
+    pdf, program = tmp_path / "a b.pdf", tmp_path / "pdftotext.exe"
+    pdf.write_bytes(b"one")
+    program.write_bytes(b"v1")
+    monkeypatch.setattr(vr.shutil, "which", lambda _name: str(program))
+    live: list[int] = []
+
+    def check() -> int:
+        def compute() -> int:
+            live.append(1)
+            line = subprocess.list2cmdline(["pdftotext", "-layout", str(pdf), "-"])
+            sys.audit("subprocess.Popen", None, line, None, None)
+            sys.audit("_winapi.CreateProcess", None, "x", None)
+            return len(live)
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check("pdf", [], {}, repo_root=world["repo"], compute=compute)
+
+    assert check() == check() == 1
+    pdf.write_bytes(b"two")
+    assert check() == check() == 2
+    program.write_bytes(b"v2")
+    assert check() == check() == 3
+    for refused in (
+        ["pdftotext", "-layout", "x.pdf", "out.txt"],
+        ["pdftotext", "-layout", "-opw", "-"],
+        ["other", "-layout", "x.pdf", "-"],
+    ):
+        assert vr.file_reader_child(refused) is None
