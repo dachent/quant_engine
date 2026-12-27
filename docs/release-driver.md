@@ -311,6 +311,22 @@ A manual run outside the driver has no timing log unless the operator sets one (
 the repo), so it loses the stderr timing lines, the log, and any counter taken from them; its
 results are unchanged, since timings are never hashed into a generation, receipt or journal.
 
+**One full pass per check (`QE_VERIFICATION_RECEIPTS`, `QE_CHECK_RECEIPT_ROOT`).** Several stages ask the
+same question about the same files. The driver sets the receipt mode to `persist`, so such a check runs in
+full once and leaves a receipt naming every file it read, every folder it listed and every path it looked
+for, with their hashes. A later call re-hashes all of them and reuses the result only if nothing differs; any
+change, a different revision or a different command line runs the check again, and a failure is never stored.
+This covers the financial outcome check, the provider admission, the layered history, the dependence source
+and the panel render. Three things always run live: the build's own work, the first check of it, and
+`post-commit-verify`, which declares `refresh`: it runs in full and fails if it disagrees with a stored pass.
+`QE_VERIFICATION_RECEIPTS=off` turns all reuse off. Outside a driver run there is no
+`QE_CHECK_RECEIPT_ROOT`, so the checks other than the financial one never reuse anything.
+
+**Steps that run at the same time.** The report's `verify` and `publish`, the replica's three post-commit
+checks, the live release's post-commit checks, and the cases of the recovery rehearsal are independent of
+each other and run side by side. Receipts keep the old order, and the first failure in that order is the one
+reported.
+
 ## Offline plan
 
 `plan --offline --ids ids.json --recorded cmds.json` prints every stage's command line from the
