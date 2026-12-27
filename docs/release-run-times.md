@@ -2,6 +2,29 @@
 
 How long a refresh or a release takes, stage by stage, measured on real runs, in plain language. Use it to plan a cycle and to see where the time goes. It holds no account numbers and no amounts.
 
+## 0. Current times (2026-12-27)
+
+Measured on a `replica-only` rehearsal at main `ea2d7cbe` (cutoff 2026-12-18, the same inputs and the same sealed cache base as the release before it, one session on the machine), against that release (F4, 2026-12-26). Sections 1 to 6 describe the older runs and explain what each stage is for.
+
+| Stage | F4 (s) | Now (s) |
+|---|---:|---:|
+| attended | 3,458 | 1,655 |
+| g2 | 77 | 74 |
+| qa-browser and qa-interaction (now at the same time) | 410 | 203 |
+| resume | 1,263 | 335 |
+| recipe-probe, recipe | 75 | 14 |
+| production-spec | 521 | 259 |
+| replica-spec | 358 | 174 |
+| the ceremony on the replica | 3,318 | 674 |
+
+The whole rehearsal, first stage to the end of the replica ceremony, took **67.8 minutes** of driver time (waiting for the merge is left out, and so is the restart that a missing dependency caused). A full release runs the real lane beside the replica lane and then adds `commit` and `post-commit-verify`. Those two were not run on the live roots with this code: E 8 to 10 minutes, from the same steps on the replica, so E about 77 minutes in total. Replace the estimate with the next release's own numbers.
+
+What changed: a verification runs in full once per set of inputs and is re-hashed after that (`docs/release-driver.md`, "One full pass per check"). The financial-outcome check ran 19 times in F4; the rehearsal ran it three times in full (production spec, replica spec, replica preflight) and reused it six times. `post-commit-verify` always runs in full. The diagnostic `preflight`, `plan`, `dry-run` and findings stages are not part of a release.
+
+A change that only touches panel text still takes the full path. Accepting the finished analytics and report under a new code version would save E 25 minutes, because the panel, both specs, the lanes and the commit must run anyway. It is not built: it would let a release mix code versions.
+
+## The older runs
+
 Two real runs are measured. **A5** (cold: its own empty fit cache) was a full release at cutoff 2026-11-06. **D34** was the full release at cutoff 2026-11-19, the run that followed a provisional refresh at the same cutoff. Machine: 32 threads, other sessions running at the same time, so times are as-run, not best case. Seconds are the driver's own stage walls (`release-driver-timing.log`, written by the #882 counters) unless marked E (estimate).
 
 ## 1. The two tiers
