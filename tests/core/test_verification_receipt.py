@@ -861,7 +861,7 @@ def test_a_step_that_cannot_be_pickled_is_refused_before_the_pool_sees_it():
 def test_checks_share_one_full_render_until_an_input_changes(
     world, tmp_path, monkeypatch
 ):
-    monkeypatch.setenv(vr.VERIFIED_RENDER_ENV, str(tmp_path / "checked"))
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "checked"))
     live: list[int] = []
 
     def render() -> tuple[dict[str, bytes], dict[str, object]]:
@@ -884,6 +884,34 @@ def test_checks_share_one_full_render_until_an_input_changes(
     check("off")
     check("refresh")
     assert len(live) == 4
-    monkeypatch.delenv(vr.VERIFIED_RENDER_ENV)
+    monkeypatch.delenv(vr.CHECK_RECEIPT_ENV)
     check()
+    assert len(live) == 5
+
+
+def test_a_repeated_check_runs_once_per_cycle_and_only_where_the_driver_says(
+    world, tmp_path, monkeypatch
+):
+    live: list[int] = []
+
+    def check() -> dict[str, object]:
+        def compute() -> dict[str, object]:
+            live.append(1)
+            value = json.loads((world["data"] / "a.json").read_bytes())["v"]
+            if value < 0:
+                raise ValueError("refused")
+            return {"v": value}
+
+        vr.clear_memory_receipts()  # another process
+        return vr.reuse_check(
+            "admission", [world["data"]], {}, repo_root=world["repo"], compute=compute
+        )
+
+    assert check() == check() and len(live) == 2  # no cycle directory: always live
+    monkeypatch.setenv(vr.CHECK_RECEIPT_ENV, str(tmp_path / "cycle"))
+    assert check() == check() == {"v": 1} and len(live) == 3
+    (world["data"] / "a.json").write_text('{"v": -1}', encoding="utf-8")
+    for _attempt in range(2):  # a refusal is never remembered
+        with pytest.raises(ValueError, match="refused"):
+            check()
     assert len(live) == 5

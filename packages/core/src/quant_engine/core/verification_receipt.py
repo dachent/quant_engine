@@ -1122,7 +1122,7 @@ def reuse_render(
     )
 
 
-VERIFIED_RENDER_ENV = "QE_VERIFIED_RENDER_ROOT"
+CHECK_RECEIPT_ENV = "QE_CHECK_RECEIPT_ROOT"
 
 
 def reuse_verified_render(
@@ -1140,13 +1140,42 @@ def reuse_verified_render(
     driver names the directory; without it, or when receipts are ``off`` or ``refresh``,
     every check renders live."""
 
-    root = os.environ.get(VERIFIED_RENDER_ENV)
+    root = os.environ.get(CHECK_RECEIPT_ENV)
     if not root or os.environ.get(MODE_ENV) in {"off", "refresh"}:
         return compute()
     return _stored_render(
         name,
         args,
         kwargs,
+        repo_root=repo_root,
+        state_root=Path(root),
+        compute=compute,
+    )
+
+
+def reuse_check(
+    name: str,
+    args: Sequence[object],
+    kwargs: Mapping[str, object],
+    *,
+    repo_root: Path,
+    compute: Callable[[], T],
+) -> T:
+    """A check that returns plain JSON data, run in full once per release cycle and input state.
+
+    Active only where the release driver names the directory (``QE_CHECK_RECEIPT_ROOT``);
+    everywhere else, and when receipts are ``off``, the check simply runs. ``refresh`` runs it
+    live and fails if it disagrees with the stored pass. A failure is never stored."""
+
+    root = os.environ.get(CHECK_RECEIPT_ENV)
+    if not root:
+        return compute()
+    return run_with_receipt(
+        name,
+        {
+            "args": _argument_identity(list(args)),
+            "kwargs": _argument_identity(dict(kwargs)),
+        },
         repo_root=repo_root,
         state_root=Path(root),
         compute=compute,

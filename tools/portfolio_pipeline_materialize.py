@@ -32,6 +32,7 @@ from quant_engine.core import (
     CacheBaseError,
     InterpreterRefusal,
     require_interpreter,
+    reuse_check,
     run_storage,
     timed_stage,
     verify_if_promoted,
@@ -1366,7 +1367,22 @@ def _locate_run_observation(
     return next(iter(found.values()))
 
 
-def _provider_admission_authority(
+def _provider_admission_authority(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """The verified provider admission of one ledger generation.
+
+    Nearly every preparation step asks for it and it re-reads every selected provider source
+    (about 25 s), so a release cycle verifies it in full once and re-hashes it after that."""
+
+    return reuse_check(
+        "provider_admission",
+        args,
+        kwargs,
+        repo_root=Path(__file__).resolve().parents[1],
+        compute=lambda: _provider_admission_authority_live(*args, **kwargs),
+    )
+
+
+def _provider_admission_authority_live(
     generation: Path,
     contract: Mapping[str, Any],
     *,
