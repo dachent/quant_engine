@@ -32,6 +32,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 try:  # run as a script or imported as ``tools.capture_refresh``
+    from capture_inventory import shortfalls
     from capture_pipeline import (
         MANIFEST_NAME,
         WINDOW_ABSENT,
@@ -45,6 +46,7 @@ try:  # run as a script or imported as ``tools.capture_refresh``
         refresh_table,
     )
 except ImportError:  # pragma: no cover
+    from tools.capture_inventory import shortfalls
     from tools.capture_pipeline import (
         MANIFEST_NAME,
         WINDOW_ABSENT,
@@ -58,6 +60,8 @@ except ImportError:  # pragma: no cover
         refresh_table,
     )
 
+# what the last published release captured: a login is kept until a new capture has all of it
+INVENTORY = Path(__file__).resolve().parents[1] / "contracts/capture-inventory-v1.json"
 LOGIN_PATH_MARKERS = (
     "login",
     "signin",
@@ -287,6 +291,15 @@ def release_login(
             s, pins={}, evidence_root=evidence_root, cutoff=cutoff
         )
     ]
+    if INVENTORY.is_file():
+        expected = json.loads(INVENTORY.read_text(encoding="utf-8"))
+        gaps += [
+            (s.source_id, name, reason, "")
+            for s in behind or [source]
+            for name, reason in shortfalls(
+                expected.get(s.source_id, {}), evidence_root / s.source_id
+            )
+        ]
     for gap in gaps:
         print("  " + "  ".join(gap).rstrip())
     if gaps:

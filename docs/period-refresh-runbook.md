@@ -128,6 +128,18 @@ What a capture must carry is in `docs/providers/`, `docs/data-policy.md` and
   current `financial-mvp-source` contract before anything consumes it: the
   runner refuses on ledger/contract identity mismatch.
 
+**Everything the last release captured must be in this one.** `--record` compares the new capture with
+`contracts/capture-inventory-v1.json`, built from the files the last published release used, and keeps the
+login until nothing is missing, no history file has fewer rows and no request set has fewer files. Never edit
+the inventory by hand. After publishing a release, rebuild it from that release's evidence root and commit it:
+
+```powershell
+python tools/capture_inventory.py build <release evidence root> contracts/capture-inventory-v1.json
+python tools/capture_inventory.py check contracts/capture-inventory-v1.json <evidence root>
+```
+
+Keep every signed-in tab alive until the check passes for its login.
+
 ## 2. Rebuild the admission chain (ledger -> baseline -> history)
 
 Start only after step 5 of section 1 passes. If any input moved, re-derive the dependent
