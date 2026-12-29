@@ -25,7 +25,7 @@ def test_missing_shrunk_and_fewer_hashed_files_are_reported(tmp_path: Path) -> N
     _write(new, "2" * 64 + ".bin")
     assert ci.shortfalls(ci.inventory(last), last) == []
     assert ci.shortfalls(ci.inventory(last), new) == [
-        ("<request-hash>.bin", "FEWER_FILES 2->1"),
+        ("<counted>.bin", "FEWER_FILES 2->1"),
         ("a_pricehistory.csv", "ROWS_SHRANK 5->4"),
         ("b.csv", "NOT_CAPTURED"),
     ]

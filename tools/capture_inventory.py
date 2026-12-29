@@ -18,9 +18,9 @@ from pathlib import Path
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}|\d{8}(?:T[\d.]+Z?)?(?:-\d+)*")
 # only files that accumulate history may be held to their old row count
 _GROWS = re.compile(r"history|perf|transactions|activity|returns|nav", re.I)
-_IGNORE = {"capture-manifest.json"}
-# request-hash names differ every run: they are held to their number, not their name
-_HASHED = re.compile(r"^[0-9a-f]{64}(\.\w+)$")
+_IGNORE = {"capture-manifest.json", "skipped-404.txt"}  # a tool's own log, not data
+# request-hash names and statement numbers differ every run: these are held to their number, not their name
+_COUNTED = re.compile(r"^(?:[0-9a-f]{64}|stmt-\d+)(\.\w+)$")
 
 
 def key(name: str) -> str:
@@ -34,8 +34,8 @@ def inventory(source_dir: Path) -> dict[str, int]:
     for path in source_dir.rglob("*"):
         if not path.is_file() or path.name in _IGNORE:
             continue
-        if match := _HASHED.match(path.name):
-            name = f"<request-hash>{match[1]}"
+        if match := _COUNTED.match(path.name):
+            name = f"<counted>{match[1]}"
             hashed[name] = hashed.get(name, 0) + 1
             continue
         rows = 0
@@ -52,7 +52,7 @@ def shortfalls(expected: dict[str, int], source_dir: Path) -> list[tuple[str, st
     for name, rows in sorted(expected.items()):
         if name not in have:
             gaps.append((name, "NOT_CAPTURED"))
-        elif name.startswith("<request-hash>") and have[name] < rows:
+        elif name.startswith("<counted>") and have[name] < rows:
             gaps.append((name, f"FEWER_FILES {rows}->{have[name]}"))
         elif _GROWS.search(name) and have[name] < rows:
             gaps.append((name, f"ROWS_SHRANK {rows}->{have[name]}"))

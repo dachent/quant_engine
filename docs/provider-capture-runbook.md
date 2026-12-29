@@ -111,6 +111,9 @@ stopped simulations are held to the day they ended.
 
 ## Quantbase
 
+- **First, before any capture:** `python tools/quantbase_shape_check.py --cdp-url <url>`. Exit 1 means the site no
+  longer sends what the converter reads: stop and fix the converter. Never pass `--allow-provider-drift` to get past it.
+
 - **Get:** Volatis price history, Volatis holdings, Volatis rebalance history, account activity.
 - **How:** `tools/quantbase_cdp_har_recorder.py capture` while the owner's pages are opened, then
   `tools/quantbase_har_to_csv.py convert`. Record the converted CSV directory. The recording itself
