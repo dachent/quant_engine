@@ -167,7 +167,6 @@ REQUIRED_FILES: Final = frozenset(
         "ssg_all_funds_stats.csv",
         "user_profile.csv",
         "volatis_strategy_rebalance_history.csv",
-        "volatis_strategy_stats.csv",
     }
 )
 
@@ -601,6 +600,7 @@ _ACTIVITY_REQUIRED: Final[dict[str, frozenset[str]]] = {
 _STATS_OPTIONAL: Final = frozenset(
     {
         "additional_details",
+        "annual_returns",
         "bonds_experience_min",
         "brokerage",
         "correlation",
@@ -909,8 +909,11 @@ def _invest(
     ignored: dict[str, set[str]] | None = None,
 ) -> tuple[dict[str, bytes], dict[str, object]]:
     document = _exact(body, frozenset({"pageProps", "__N_SSG"}), "funds.invest")
+    page = dict(_object(document["pageProps"], "pageProps"))
+    if ignored is not None and page.pop("netPerformance", None) is not None:
+        ignored.setdefault("pageProps", set()).add("netPerformance")
     props = _exact(
-        document["pageProps"],
+        page,
         frozenset({"fundPriceData", "fundStatsData"}),
         "pageProps",
     )
@@ -921,7 +924,14 @@ def _invest(
     stats_ids = _stats_ids(props["fundStatsData"]) if ignored is not None else {}
     no_id: set[str] = set()
     reduced_keys = price_keys - {"fund_id"}
-    for item in _array(props["fundPriceData"], "fundPriceData"):
+    prices = props["fundPriceData"]
+    if prices is None and ignored is not None and mode == "account-level":
+        # The redesigned page sends no public series. Only the Volatis series is
+        # published, and account-level mode reads it from the dashboard below.
+        prices = []
+        series[VOLATIS_TITLE] = []
+        identifiers[VOLATIS_TITLE] = stats_ids.get(VOLATIS_TITLE)
+    for item in _array(prices, "fundPriceData"):
         if ignored is not None and isinstance(item, dict) and "fund_id" not in item:
             # The provider's price rows may omit the fund id; the same response's
             # fundStatsData names its funds by title and id, so it is read from there.
@@ -1029,6 +1039,8 @@ _SUPPORTED: Final = frozenset(
         "funds.statistics",
         "funds.rebalance-history",
         "funds.invest",
+        # requested by the redesigned fund page; holds nothing we publish
+        "funds.index",
     }
 )
 
@@ -1084,7 +1096,8 @@ def derive_csv_files(
     if partner is not None:
         add("partner_status.csv", _partner_status(partner))
     stats = _by_title(responses, "funds.statistics", "fund")
-    if set(stats) != {VOLATIS_TITLE}:
+    # the redesigned fund page no longer requests statistics, so none is accepted
+    if stats and set(stats) != {VOLATIS_TITLE}:
         raise QuantbaseCsvError("funds.statistics must hold exactly the Volatis fund")
     for item in responses:
         if item.capability == "funds.statistics" and (
@@ -1092,7 +1105,8 @@ def derive_csv_files(
             > cutoff.day
         ):
             raise QuantbaseCsvError("funds.statistics window ends after the cutoff")
-    add("volatis_strategy_stats.csv", _volatis_stats(stats[VOLATIS_TITLE]))
+    if stats:
+        add("volatis_strategy_stats.csv", _volatis_stats(stats[VOLATIS_TITLE]))
     rebalances = _by_title(responses, "funds.rebalance-history", "title")
     if VOLATIS_TITLE not in rebalances:
         raise QuantbaseCsvError("capture lacks the Volatis rebalance history")

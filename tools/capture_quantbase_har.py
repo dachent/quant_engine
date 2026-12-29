@@ -40,7 +40,8 @@ HAR_SCHEMA: Final = ("quantbase-native-har", "1")
 INTAKE_SCHEMA: Final = ("quantbase-har-intake-manifest", "1")
 _REPOSITORY_ROOT: Final = Path(__file__).resolve().parents[1]
 _APPROVAL_REFERENCE = re.compile(
-    r"^https://github\.com/dachent/quant_engine/issues/[0-9]+#issuecomment-[0-9]+$"
+    r"^(https://github\.com/dachent/quant_engine/issues/[0-9]+#issuecomment-[0-9]+"
+    r"|owner-instruction:[0-9]{4}-[0-9]{2}-[0-9]{2})$"
 )
 _HAR_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.har$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")

@@ -24,7 +24,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from quant_engine.core import (
     AdapterIdentity,
@@ -172,6 +172,38 @@ def parse_john_hancock_balance(text: str) -> dict[str, Any]:
         "balance": balance,
         "brokerage": brokerage[0],
     }
+
+
+def composer_prior_close(text: str, cutoff: date) -> Decimal | None:
+    """The cutoff's account total, read on the next session: the page shows only today's
+    balance, so today's gain or loss is taken back out. ``None`` when the page is any other
+    day, shows no change, or lists a trade after the cutoff."""
+
+    if TYPE_CHECKING:  # mypy reads this module under its bare name only
+        is_trading_day: Any = None
+    else:
+        try:
+            from tools.schwab_capture_driver import is_trading_day
+        except ImportError:  # a script in tools/ is running
+            from schwab_capture_driver import is_trading_day
+
+    day = re.search(r"\u2192\s+([A-Z][a-z]{2} \d{1,2}, \d{4})", text)
+    change = re.search(
+        r"Individual\s+\$([\d,]+\.\d\d)\s+([+-])[\d.]+%\s+\(\$([\d,]+\.\d\d)\)\s+today",
+        text,
+    )
+    if day is None or change is None:
+        return None
+    between = datetime.strptime(day.group(1), "%b %d, %Y").date() - timedelta(days=1)
+    while between > cutoff and not is_trading_day(between):
+        between -= timedelta(days=1)
+    trades = re.findall(r"\n([A-Z][a-z]{2} \d{1,2}, \d{4})(?=\n|$)", text[day.end() :])
+    if between != cutoff or any(
+        datetime.strptime(t, "%b %d, %Y").date() > cutoff for t in trades
+    ):
+        return None
+    sign = 1 if change.group(2) == "+" else -1
+    return _money(change.group(1)) - sign * _money(change.group(3))
 
 
 def parse_composer_balance(text: str) -> dict[str, Any]:
@@ -534,6 +566,10 @@ def build_generation(
         page = parse_page(text)
         if provider == "john_hancock" and identity not in text:
             raise StatementGenerationError("balance page is not the declared plan")
+        if provider == "composer" and page["as_of"] > artifact.as_of_date:
+            prior_close = composer_prior_close(text, artifact.as_of_date)
+            if prior_close is not None:
+                page = {**page, "as_of": artifact.as_of_date, "balance": prior_close}
         day = page["as_of"].isoformat()
         if page["as_of"] != artifact.as_of_date or day <= coverage_end.isoformat():
             raise StatementGenerationError("balance page date is not the declared date")

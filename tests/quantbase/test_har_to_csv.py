@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import csv
+from datetime import date
 import importlib.util
 import io
 import json
@@ -1313,7 +1314,7 @@ def test_an_unknown_activity_type_and_a_missing_stats_column_refuse_under_drift(
         Case(tmp_path / "s", stats).convert("account-level", allow_provider_drift=True)
     # the 21 explicit optional columns and extra keys are still tolerated
     Case(tmp_path / "ok", _drift).convert("account-level", allow_provider_drift=True)
-    assert len(converter._STATS_OPTIONAL) == 21
+    assert len(converter._STATS_OPTIONAL) == 22
 
 
 def test_a_volatis_dashboard_without_holdings_is_refused(tmp_path: Path) -> None:
@@ -1343,3 +1344,24 @@ def test_a_dashboard_without_the_exact_volatis_fund_is_refused(
 
     with pytest.raises(ERROR, match="dashboard has no 'Volatis Strategy' fund"):
         Case(tmp_path, drop_or_rename).convert()
+
+
+def test_the_redesigned_fund_page_keeps_the_volatis_series_without_public_prices() -> (
+    None
+):
+    bodies = _bodies()
+    _drift(bodies)
+    page = bodies["funds.invest"]["pageProps"]
+    page["fundPriceData"] = None
+    page["netPerformance"] = {"as_of": "x", "funds": []}
+
+    files, _ = converter._invest(
+        bodies["funds.invest"],
+        "account-level",
+        bodies["portfolio.dashboard"],
+        converter._Cutoff(date(2026, 10, 7)),
+        {},
+    )
+    assert [n for n in files if n.endswith("_pricehistory.csv")] == [
+        "ssg_Volatis_Strategy_pricehistory.csv"
+    ]

@@ -292,7 +292,7 @@ def test_held_qsi_and_qb_kinds_are_driver_valid_and_cover_their_tickers() -> Non
         ["UVXY"],
     ]
     tt = y.build_config("tt", CUTOFF, "R4")
-    assert [len(g["symbols"]) for g in tt["groups"]] == [44]
+    assert [len(g["symbols"]) for g in tt["groups"]] == [45]
     for kind, config in (("held", held), ("qsi", qsi), ("qb", qb), ("tt", tt)):
         assert config == y.build_config(kind, CUTOFF, "R4")
         assert y.config_sha256(config) != y.config_sha256(

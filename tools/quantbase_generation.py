@@ -179,7 +179,6 @@ _REQUIRED_FILES: Final = frozenset(
         "ssg_all_funds_stats.csv",
         "user_profile.csv",
         "volatis_strategy_rebalance_history.csv",
-        "volatis_strategy_stats.csv",
     }
 )
 _DATE_FIELDS: Final = frozenset(

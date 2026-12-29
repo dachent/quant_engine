@@ -1299,6 +1299,23 @@ def _numbers_problem(source_id: str, item: Item, path: Path, root: Path) -> str 
     return problem
 
 
+def _composer_cutoff(path: Path, cut: date, end: date) -> date:
+    """A Composer page read on the session after the cutoff still gives the cutoff's total."""
+    if TYPE_CHECKING:  # mypy reads this module under its bare name only
+        composer_prior_close: Any = None
+    else:
+        try:
+            from tools.statement_nav_generation import composer_prior_close
+        except ImportError:  # a script in tools/ is running
+            from statement_nav_generation import composer_prior_close
+    return (
+        cut
+        if composer_prior_close(path.read_text(encoding="utf-8", errors="replace"), cut)
+        is not None
+        else end
+    )
+
+
 def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
     """The newest date a captured file holds: in the named CSV column, JSON key or XML attribute, in the text lines that
     contain ``column``, or anywhere when no field is named. A date after the capture day is an axis end or a schedule,
@@ -1403,6 +1420,12 @@ def item_gaps(
                     end = dated(by_id[item.dated_by], root, captured_on, files)
                 elif item.rule == "LAST_DATE" or item.field is not None:
                     end = _last_date(path, item.field, captured_on)
+                if (
+                    item.item_id == "composer_portfolio"
+                    and end is not None
+                    and end > cut
+                ):
+                    end = _composer_cutoff(path, cut, end)
                 if end is None:
                     reason = "ITEM_NO_DATE" if best is None else reason
                 elif item.rule == "ON_CUTOFF" and end > cut:
