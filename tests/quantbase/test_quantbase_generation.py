@@ -438,3 +438,8 @@ def test_plan_identity_and_row_width_fail_closed(tmp_path: Path) -> None:
             expected_file_count=len(FILES),
             expected_record_count=len(FILES) + 1,
         )
+
+
+def test_native_price_history_labels_count_toward_coverage() -> None:
+    assert generation._parsed_date("12/24/2026") == date(2026, 12, 24)
+    assert generation._parsed_date("13/40/2026") is None

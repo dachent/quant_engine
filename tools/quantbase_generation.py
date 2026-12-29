@@ -291,6 +291,9 @@ def _parsed_date(value: str) -> date | None:
             if timestamp > 10_000_000_000:
                 timestamp /= 1000
             parsed = datetime.fromtimestamp(timestamp, tz=timezone.utc).date()
+        elif re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", raw):
+            # the native price-history "time" labels
+            parsed = datetime.strptime(raw, "%m/%d/%Y").date()
         else:
             parsed = datetime.fromisoformat(raw.replace("Z", "+00:00")).date()
     except (OverflowError, OSError, ValueError):
