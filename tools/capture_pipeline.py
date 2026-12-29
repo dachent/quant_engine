@@ -1488,7 +1488,31 @@ def item_warnings(
     strict = replace(
         source, items=tuple(replace(i, hands_over_to=None) for i in source.items)
     )
-    return [g for g in item_gaps(strict, **kw) if g[0].item_id not in blocking]
+    short = [g for g in item_gaps(strict, **kw) if g[0].item_id not in blocking]
+    return short + newer_ends_earlier(source, pins=pins, evidence_root=evidence_root)
+
+
+def newer_ends_earlier(
+    source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None
+) -> list[tuple[Item, str, str]]:
+    """Items whose latest download ends before an older download of the same item: an older folder would mask it."""
+    if evidence_root is None:
+        return []
+    runs = _capture_runs(source.source_id, pins=pins, evidence_root=evidence_root)
+    out = []
+    for item in source.items:
+        ends: dict[date, date] = {}  # capture day -> newest end that day
+        for root, captured_on, files in runs:
+            for name in files:
+                path = root / name
+                if item.rule != "LAST_DATE" or not fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}") or not path.is_file():
+                    continue
+                end = _last_date(path, item.field, captured_on)
+                if end is not None:
+                    ends[captured_on] = max(end, ends.get(captured_on, end))
+        if ends and ends[max(ends)] < max(ends.values()):
+            out.append((item, "NEWER_DOWNLOAD_ENDS_EARLIER", ends[max(ends)].isoformat()))
+    return out
 
 
 def _login(source: Source) -> str:

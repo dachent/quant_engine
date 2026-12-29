@@ -106,6 +106,16 @@
    "admits": [],
    "owner_declared_ok": false,
    "items": [
+    {
+     "id": "schwab_margin_history",
+     "kind": "cash",
+     "file": "schwab-history-*.txt",
+     "tool": "tools/schwab_zf_capture.py",
+     "end": {
+      "rule": "LAST_DATE",
+      "field": "ET, "
+     }
+    },
     {"id": "schwab_cash_balances", "kind": "cash", "file": "schwab-balances-*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "LAST_DATE", "field": "ET, "}}
    ]
   },

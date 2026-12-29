@@ -32,6 +32,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 try:  # run as a script or imported as ``tools.capture_refresh``
+    import capture_required_list
     from capture_inventory import shortfalls
     from capture_pipeline import (
         MANIFEST_NAME,
@@ -47,6 +48,7 @@ try:  # run as a script or imported as ``tools.capture_refresh``
         refresh_table,
     )
 except ImportError:  # pragma: no cover
+    from tools import capture_required_list
     from tools.capture_inventory import shortfalls
     from tools.capture_pipeline import (
         MANIFEST_NAME,
@@ -316,6 +318,7 @@ def release_login(
 
 
 def main(argv: list[str] | None = None) -> int:
+    global INVENTORY
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cutoff")
     ap.add_argument("--pins", type=Path)
@@ -330,7 +333,14 @@ def main(argv: list[str] | None = None) -> int:
         / "contracts"
         / "capture-sources-v1.json",
     )
+    ap.add_argument("--data-root", type=Path, help="holds the last release's record")
     a = ap.parse_args(argv)
+    # first, before any login is printed: everything the last release read has a capture source
+    try:
+        INVENTORY = capture_required_list.check(a.data_root)
+    except capture_required_list.GateError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
     sources = load_sources(a.contracts, repo_root=Path(__file__).resolve().parents[1])
     if a.record:
         if a.source not in sources:

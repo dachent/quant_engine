@@ -2489,11 +2489,34 @@
       "only_ceremony": "full"
     },
     {
+      "id": "release-record",
+      "explicit": true,
+      "requires": [
+        "archive"
+      ],
+      "only_mode": "release",
+      "argv": [
+        "{python}",
+        "{tools}/capture_required_list.py",
+        "record",
+        "--config",
+        "{config_file}",
+        "--archive-root",
+        "{source_workspace}/evidence/release-archives"
+      ],
+      "outputs": [
+        "{cycle}/release-record.txt"
+      ],
+      "stdout_to": "{cycle}/release-record.txt",
+      "only_ceremony": "full"
+    },
+    {
       "id": "pack-evidence",
       "explicit": true,
       "requires": [
         "post-commit-verify",
-        "archive"
+        "archive",
+        "release-record"
       ],
       "only_mode": "release",
       "argv": [

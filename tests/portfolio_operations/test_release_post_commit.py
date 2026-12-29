@@ -456,7 +456,12 @@ def test_the_manifest_and_graph_wire_the_stage_after_commit() -> None:
     assert post["requires"] == ["commit"]
     assert post["only_ceremony"] == "full" and post["only_mode"] == "release"
     assert stages["archive"]["requires"] == ["post-commit-verify"]
-    assert stages["pack-evidence"]["requires"] == ["post-commit-verify", "archive"]
+    assert stages["release-record"]["requires"] == ["archive"]
+    assert stages["pack-evidence"]["requires"] == [
+        "post-commit-verify",
+        "archive",
+        "release-record",
+    ]
     argv = " ".join(item for item in post["argv"] if isinstance(item, str))
     assert "{resolved_cycle}" in argv and "{code_commit}" in argv
     assert "post-commit" in stages["pack-evidence"]["argv"]

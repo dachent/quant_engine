@@ -9,14 +9,14 @@ code is right and this page is a bug. The build steps are in `docs/period-refres
 **No login is released until the command prints `RELEASE <LOGIN>`.** Nothing else counts as done: not
 "the file is there", not "the tool finished".
 
-1. Table: `python tools/capture_refresh.py --cutoff <D> --pins <pins.json> --evidence-root <E>`.
+1. Table: `python tools/capture_refresh.py --data-root <data root> --cutoff <D> --pins <pins.json> --evidence-root <E>`.
    It lists every item to get, grouped by login. `CANNOT PROCEED: <item> is missing` means a file only
    the owner can export. Ask for it, and for every login, in **one** message, before anything else.
 2. Work through one login at a time. Capture into a new directory `<E>\<source_id>\<run>\`.
 3. Right after each extract, while the page is still signed in:
 
    ```powershell
-   python tools/capture_refresh.py --record <E>\<source_id>\<run> --source <source_id> --cutoff <D>
+   python tools/capture_refresh.py --data-root <data root> --record <E>\<source_id>\<run> --source <source_id> --cutoff <D>
    ```
 
    - `KEEP <LOGIN> OPEN` (exit 1) names each item that is missing, too old or whose numbers do not

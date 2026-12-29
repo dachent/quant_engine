@@ -777,7 +777,13 @@ def test_the_stage_order_is_the_order_pass_26_ran_them() -> None:
         *pass26[pass26.index("replica-copy") + 1 :],
         "release-note",  # reads the real lane's findings, so it needs no diagnostic pass
     ]
-    assert ids[-4:] == ["commit", "post-commit-verify", "archive", "pack-evidence"]
+    assert ids[-5:] == [
+        "commit",
+        "post-commit-verify",
+        "archive",
+        "release-record",
+        "pack-evidence",
+    ]
 
 
 def _stage(stage_id: str) -> dict[str, Any]:

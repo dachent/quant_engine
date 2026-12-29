@@ -289,6 +289,10 @@ _PATH_STAGES = {
     "contracts/capture-sources-v1.json": [],
     "tools/capture_pipeline.py": [],
     "tools/capture_refresh.py": [],
+    "tools/portfolio_model_vs_actual_ports.py": [],
+    "tools/portfolio_model_vs_actual_spec.py": [],
+    "tools/capture_required_list.py": [],
+    "tools/p123_settings_check.py": [],
     # last release's file list, warnings only; and the two operator checks run outside every stage
     "contracts/capture-inventory-v1.json": [],
     "tools/capture_inventory.py": [],

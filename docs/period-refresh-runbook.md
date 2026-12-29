@@ -74,7 +74,7 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
 1. **Run the table.**
 
    ```powershell
-   python tools/capture_refresh.py --cutoff <cutoff> --pins <pins.json> --evidence-root <dir>
+   python tools/capture_refresh.py --data-root <data root> --cutoff <cutoff> --pins <pins.json> --evidence-root <dir>
    ```
 
    `contracts/capture-sources-v1.json` declares every source and, for each one, every **item** the
@@ -88,7 +88,7 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    provider. Give each tool an output directory `<evidence root>\<source_id>\<run>\`, then at once:
 
    ```powershell
-   python tools/capture_refresh.py --record <evidence root>\<source_id>\<run> --source <source_id> --cutoff <cutoff>
+   python tools/capture_refresh.py --data-root <data root> --record <evidence root>\<source_id>\<run> --source <source_id> --cutoff <cutoff>
    ```
 
    It checks every item behind that login: present, unchanged, new enough, numbers closing.
