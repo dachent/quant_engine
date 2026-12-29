@@ -272,6 +272,11 @@ def row_capture_items(run: driver.Run, env: Env) -> None:
             source, pins=pins, evidence_root=evidence, cutoff=cutoff
         )
     ]
+    for sid, source in sources.items():
+        for item, _, end in capture_pipeline.item_warnings(
+            source, pins=pins, evidence_root=evidence, cutoff=cutoff
+        ):
+            print(f"WARNING {sid}/{item.item_id} ends {end}, before {cutoff}")
     if gaps:
         raise driver.Refusal(f"{len(gaps)} capture item(s) not ready: {_first(gaps)}")
 

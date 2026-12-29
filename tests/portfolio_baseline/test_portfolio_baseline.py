@@ -5240,15 +5240,24 @@ def test_n56_catalog_version_two_only_when_custody_cash_is_present() -> None:
 # repository's real contract bytes; only the custody admission gate, which needs a
 # published admission receipt, is replaced by a gate that returns the real contract.
 
-_FX_GENERATION = "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789"
-
-
 def _e3_real_contract() -> dict[str, Any]:
     return json.loads(
         (
             REPOSITORY_ROOT / "contracts/portfolio-financial-mvp-source-v1.json"
         ).read_text(encoding="utf-8")
     )
+
+
+def _e3_admitted_fx_generation() -> str:
+    [fx] = [
+        row
+        for row in _e3_real_contract()["source_segments"]
+        if row["source_id"] == "portfolio-fx-rates"
+    ]
+    return fx["current_generation"]["generation_id"]
+
+
+_FX_GENERATION = _e3_admitted_fx_generation()
 
 
 def _e3_install_gate(monkeypatch: pytest.MonkeyPatch, contract: dict[str, Any]) -> None:
@@ -5344,7 +5353,12 @@ def test_e3_an_admitted_fx_generation_with_unconverted_rows_is_partial_not_faile
     assert disposition["fx_affected_record_count"] == 3
     assert disposition["generation_id"] == _FX_GENERATION
     assert disposition["admitted_start"] == "2025-01-01"
-    assert disposition["admitted_end"] == "2026-12-18"
+    [fx] = [
+        row
+        for row in _e3_real_contract()["source_segments"]
+        if row["source_id"] == "portfolio-fx-rates"
+    ]
+    assert disposition["admitted_end"] == fx["current_generation"]["as_of"]
     assert disposition["currencies"] == ["EUR"]
 
 

@@ -42,6 +42,7 @@ try:  # run as a script or imported as ``tools.capture_refresh``
         Source,
         hash_files,
         item_gaps,
+    item_warnings,
         load_sources,
         refresh_table,
     )
@@ -56,6 +57,7 @@ except ImportError:  # pragma: no cover
         Source,
         hash_files,
         item_gaps,
+    item_warnings,
         load_sources,
         refresh_table,
     )
@@ -291,15 +293,19 @@ def release_login(
             s, pins={}, evidence_root=evidence_root, cutoff=cutoff
         )
     ]
+    for s in behind or [source]:
+        for item, _, end in item_warnings(
+            s, pins={}, evidence_root=evidence_root, cutoff=cutoff
+        ):
+            print(f"  WARNING {s.source_id}  {item.item_id}  ends {end}")
+    # fewer files than last release is reported, not held: the contract items above are what a build needs
     if INVENTORY.is_file():
         expected = json.loads(INVENTORY.read_text(encoding="utf-8"))
-        gaps += [
-            (s.source_id, name, reason, "")
-            for s in behind or [source]
+        for s in behind or [source]:
             for name, reason in shortfalls(
                 expected.get(s.source_id, {}), evidence_root / s.source_id
-            )
-        ]
+            ):
+                print(f"  WARNING {s.source_id}  {name}  {reason}")
     for gap in gaps:
         print("  " + "  ".join(gap).rstrip())
     if gaps:

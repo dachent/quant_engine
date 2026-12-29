@@ -128,18 +128,23 @@ What a capture must carry is in `docs/providers/`, `docs/data-policy.md` and
   current `financial-mvp-source` contract before anything consumes it: the
   runner refuses on ledger/contract identity mismatch.
 
-**Everything the last release captured must be in this one.** `--record` compares the new capture with
-`contracts/capture-inventory-v1.json`, built from the files the last published release used, and keeps the
-login until nothing is missing, no history file has fewer rows and no request set has fewer files. Never edit
-the inventory by hand. After publishing a release, rebuild it from that release's evidence root and commit it:
+**Stops and warnings.** Only a contract item that is missing, altered, or short of what the build reads
+stops the run. A history that a live series takes over from (`end.hands_over_to`, today the Portfolio123
+backtest twin) must reach that series' first date; still pull it in full, and if it lags the cutoff the
+check prints `WARNING` and carries on. `--record` also compares the files with last release
+(`contracts/capture-inventory-v1.json`) and prints `WARNING` for a missing file, a shorter history or a
+smaller request set: fix what you can while the login is live. After publishing, rebuild that inventory:
 
 ```powershell
 python tools/capture_inventory.py build <release evidence root> contracts/capture-inventory-v1.json
-python tools/capture_inventory.py check contracts/capture-inventory-v1.json <evidence root>
 ```
 
-Keep every signed-in tab alive until the check passes for its login.
+**New FX rates need no approval.** After building this cycle's FX generation, move the pin and commit,
+before the run freezes `code_commit`. It refuses if any earlier rate changed or the file is short:
 
+```powershell
+python tools/pin_fx_generation.py <pinned generation dir> <new generation dir> <cutoff>
+```
 ## 2. Rebuild the admission chain (ledger -> baseline -> history)
 
 Start only after step 5 of section 1 passes. If any input moved, re-derive the dependent

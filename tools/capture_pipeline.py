@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 import fnmatch
@@ -136,6 +136,8 @@ class Item:
     ends_on: str | None = None
     reason: str | None = None
     dated_by: str | None = None  # the item of the same run that carries the date
+    # a history another item takes over from: it need only reach that item's first date
+    hands_over_to: str | None = None
 
 
 @dataclass(frozen=True)
@@ -226,7 +228,7 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         if (
             set(r) != {"id", "kind", "file", "tool", "end"}
             or set(end)
-            - {"rule", "field", "max_lag_days", "ends_on", "reason", "dated_by"}
+            - {"rule", "field", "max_lag_days", "ends_on", "reason", "dated_by", "hands_over_to"}
             or not ID_RE.fullmatch(r["id"])
             or r["id"] in out
             or r["kind"] not in ITEM_KINDS
@@ -245,7 +247,7 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         # a file time proves nothing (unzipping resets it): an item without a date of its own names the one that has it
         undated = end["rule"] in ("CAPTURED", "ENDED") and "field" not in end
         if (
-            (lag or "ends_on" in end or tool is None)
+            (lag or "ends_on" in end or "hands_over_to" in end or tool is None)
             or (undated and "dated_by" not in end)
         ) and not (isinstance(reason, str) and reason.strip()):
             raise CaptureRefused("CONTRACT_ITEM_REASON", f"{sid}:{r['id']}")
@@ -256,7 +258,7 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         ):
             raise CaptureRefused("CONTRACT_STAGE_TOOL_MISSING", f"{sid}:{r['id']}")
         out[r["id"]] = Item(
-            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason, end.get("dated_by"),
+            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason, end.get("dated_by"), end.get("hands_over_to"),
         )  # fmt: skip
     for item in out.values():
         if item.dated_by is not None and (
@@ -265,6 +267,12 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
             or out[item.dated_by].rule == "CAPTURED"
         ):
             raise CaptureRefused("CONTRACT_DATED_BY", f"{sid}:{item.item_id}")
+        live = out.get(item.hands_over_to or "")
+        # the successor is held to the cutoff itself, never to another handover
+        if item.hands_over_to is not None and (
+            live is None or live.rule != "LAST_DATE" or live.hands_over_to is not None
+        ):
+            raise CaptureRefused("CONTRACT_HANDOVER", f"{sid}:{item.item_id}")
     return tuple(out.values())
 
 
@@ -1376,6 +1384,18 @@ def _capture_runs(
     return runs
 
 
+def _first_date(path: Path, field: str | None) -> date | None:
+    """The oldest ISO date in the named CSV column."""
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        days = [
+            str(row.get(field or "") or "")[:10] for row in csv.DictReader(stream)
+        ]
+    try:
+        return min((date.fromisoformat(d) for d in days if d), default=None)
+    except ValueError:
+        return None
+
+
 def item_gaps(
     source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
 ) -> list[tuple[Item, str, str]]:
@@ -1401,9 +1421,26 @@ def item_gaps(
         ]
         return max((e for e in ends if e is not None), default=None)
 
+    def takeover(item: Item) -> date | None:
+        """The first date of the successor, from its newest capture."""
+        for root, _, files in reversed(runs):
+            firsts = [
+                first
+                for name in files
+                if fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}")
+                and (root / name).is_file()
+                and (first := _first_date(root / name, item.field)) is not None
+            ]
+            if firsts:
+                return min(firsts)
+        return None
+
     gaps = []
     for item in source.items:
         need = cut - timedelta(days=item.max_lag_days)
+        if item.hands_over_to is not None:
+            # no successor captured: nothing has taken over, so the cutoff stands
+            need = min(cut, takeover(by_id[item.hands_over_to]) or cut)
         if item.ends_on is not None:
             need = min(cut, date.fromisoformat(item.ends_on))
         reason, best = "ITEM_MISSING", None
@@ -1440,6 +1477,18 @@ def item_gaps(
         if best is None or best < need:
             gaps.append((item, reason, best.isoformat() if best else ""))
     return gaps
+
+
+def item_warnings(
+    source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
+) -> list[tuple[Item, str, str]]:
+    """Items good enough to build on but short of the cutoff. Reported, never a stop."""
+    kw: dict[str, Any] = {"pins": pins, "evidence_root": evidence_root, "cutoff": cutoff}
+    blocking = {item.item_id for item, _, _ in item_gaps(source, **kw)}
+    strict = replace(
+        source, items=tuple(replace(i, hands_over_to=None) for i in source.items)
+    )
+    return [g for g in item_gaps(strict, **kw) if g[0].item_id not in blocking]
 
 
 def _login(source: Source) -> str:

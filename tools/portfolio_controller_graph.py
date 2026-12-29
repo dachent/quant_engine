@@ -289,6 +289,11 @@ _PATH_STAGES = {
     "contracts/capture-sources-v1.json": [],
     "tools/capture_pipeline.py": [],
     "tools/capture_refresh.py": [],
+    # last release's file list, warnings only; and the two operator checks run outside every stage
+    "contracts/capture-inventory-v1.json": [],
+    "tools/capture_inventory.py": [],
+    "tools/quantbase_shape_check.py": [],
+    "tools/pin_fx_generation.py": [],
     "tools/capture_stages/ibkr_equity_history.py": [],
     "tools/capture_stages/schwab_cash.py": [],
     "tools/capture_stages/statement_browser.py": [],

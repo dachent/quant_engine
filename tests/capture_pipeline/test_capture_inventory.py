@@ -31,7 +31,7 @@ def test_missing_shrunk_and_fewer_hashed_files_are_reported(tmp_path: Path) -> N
     ]
 
 
-def test_a_login_is_kept_while_the_capture_is_short(tmp_path, monkeypatch, capsys) -> None:
+def test_a_shorter_capture_than_last_release_warns_and_releases(tmp_path, monkeypatch, capsys) -> None:
     inventory = tmp_path / "inventory.json"
     inventory.write_text(json.dumps({"composer_balance": {"never.csv": 0}}), encoding="utf-8")
     monkeypatch.setattr(cr, "INVENTORY", inventory)
@@ -39,8 +39,8 @@ def test_a_login_is_kept_while_the_capture_is_short(tmp_path, monkeypatch, capsy
     sources = cr.load_sources(
         Path(__file__).parents[2] / "contracts/capture-sources-v1.json", repo_root=Path(__file__).parents[2]
     )
-    assert cr.release_login(sources["composer_balance"], sources, tmp_path, "2026-12-24") == 1
-    assert "never.csv  NOT_CAPTURED" in capsys.readouterr().out
+    assert cr.release_login(sources["composer_balance"], sources, tmp_path, "2026-12-24") == 0
+    assert "WARNING composer_balance  never.csv  NOT_CAPTURED" in capsys.readouterr().out
 
 
 def test_page_numbers_match_with_or_without_padding() -> None:
