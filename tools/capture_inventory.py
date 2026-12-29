@@ -24,7 +24,8 @@ _COUNTED = re.compile(r"^(?:[0-9a-f]{64}|stmt-\d+)(\.\w+)$")
 
 
 def key(name: str) -> str:
-    return _STAMP.sub("#", name)
+    # tools differ on zero-padding a page number: page_1 and page_0001 are one page
+    return _STAMP.sub("#", re.sub(r"_page_0+(?=\d)", "_page_", name))
 
 
 def inventory(source_dir: Path) -> dict[str, int]:

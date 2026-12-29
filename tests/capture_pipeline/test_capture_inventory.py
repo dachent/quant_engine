@@ -41,3 +41,8 @@ def test_a_login_is_kept_while_the_capture_is_short(tmp_path, monkeypatch, capsy
     )
     assert cr.release_login(sources["composer_balance"], sources, tmp_path, "2026-12-24") == 1
     assert "never.csv  NOT_CAPTURED" in capsys.readouterr().out
+
+
+def test_page_numbers_match_with_or_without_padding() -> None:
+    assert ci.key("r2g_1_page_0001.json") == ci.key("r2g_1_page_1.json")
+    assert ci.key("r2g_1_page_10.json") != ci.key("r2g_1_page_1.json")
