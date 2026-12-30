@@ -156,6 +156,41 @@ def test_replay_flags_the_pages_missed_in_c7ac6f09() -> None:
     assert fund and all(e["source"] for e in fund)  # one Quantbase run writes them
 
 
+def test_every_file_the_12_24_capture_folders_held_has_a_source() -> None:
+    read = dict.fromkeys(
+        [
+            "ev/grizzlybulls_signals/menu-check/live.csv",
+            "ev/grizzlybulls_signals/menu-check/blended.csv",
+            "ev/p123_model_live/r1/books/capture/raw/p123_investment_resource.json",
+            "ev/vtma_volatis_robuxio_models/r1/RUNBOOK_QUANTBASE.md",
+            "ev/yahoo_market_data/r3/pull/base/config.json",
+            "ev/yahoo_market_data/r3/pull/base/stage/base/MANIFEST.json",
+            "ev/yahoo_market_data/r3/pull/base/stage/base/coverage.json",
+            "ev/yahoo_market_data/r3/pull/base/stage/base/raw/base-proxies/history.csv",
+        ],
+        "",
+    )
+    entries = required.report(read, json.loads(required.CONTRACT.read_bytes()))
+    assert not required._orphans(entries)
+
+
+def test_the_record_stage_names_an_unsourced_download_at_once(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "ev").mkdir()
+    (tmp_path / "run.json").write_text(
+        json.dumps({"capture_evidence_root": str(tmp_path / "ev")}), encoding="utf-8"
+    )
+    monkeypatch.setattr(required.release_archive, "latest", lambda root: tmp_path)
+    monkeypatch.setattr(
+        required, "derive", lambda root: {"entries": [{**ORPHAN, "captured": True}]}
+    )
+    required.record(tmp_path / "run.json", tmp_path)
+    assert "no capture source: schwab  p  (1)" in capsys.readouterr().err
+
+
 def test_a_newer_download_that_ends_earlier_is_warned(tmp_path: Path) -> None:
     for run, day, last in (
         ("kept", "2026-12-23", "12/17"),

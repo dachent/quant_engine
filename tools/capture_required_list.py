@@ -203,6 +203,10 @@ def record(config: Path, archive_root: Path) -> Path:
         if d.is_dir()
     }
     for name, value in ((INVENTORY, inventory), (REQUIRED, derive(archive_root))):
+        if name == REQUIRED:
+            # said now, while the run is at hand, not when the next refresh is refused
+            for line in _lines(_orphans(value["entries"])):
+                print(f"WARNING no capture source: {line}", file=sys.stderr)
         data = json.dumps(value, indent=1, sort_keys=True).encode()
         path = archive / name
         # a resumed stage that derives the same bytes completes; other bytes are refused
@@ -211,6 +215,16 @@ def record(config: Path, archive_root: Path) -> Path:
         elif path.read_bytes() != data:
             raise OSError(f"{path} holds another record")
     return archive / REQUIRED
+
+
+def _orphans(entries: list[dict]) -> list[dict]:
+    """Downloads the next refresh would not know how to repeat."""
+
+    return [e for e in entries if not e["source"] and e.get("captured", True)]
+
+
+def _lines(entries: list[dict]) -> list[str]:
+    return [f"{e['provider']}  {e['pattern']}  ({e['count']})" for e in entries]
 
 
 class GateError(Exception):
@@ -236,7 +250,7 @@ def check(data_root: Path) -> Path:
             f"{published['release_id'][:12]}"
         )
     unsourced = [e for e in required["entries"] if not e["source"]]
-    orphans = [e for e in unsourced if e.get("captured", True)]
+    orphans = _orphans(required["entries"])
     # outside a capture folder, build outputs and carried history cannot be told apart
     if len(unsourced) > len(orphans):
         print(
@@ -245,7 +259,7 @@ def check(data_root: Path) -> Path:
             file=sys.stderr,
         )
     if orphans:
-        lines = [f"  {e['provider']}  {e['pattern']}  ({e['count']})" for e in orphans]
+        lines = [f"  {line}" for line in _lines(orphans)]
         raise GateError(
             f"{len(orphans)} required entries have no capture source:\n"
             + "\n".join(lines)
