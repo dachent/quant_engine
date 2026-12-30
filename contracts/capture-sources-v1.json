@@ -35,6 +35,7 @@
   "CAPTURED": "the file carries no date of its own: dated_by names the item of the same run whose date reaches the cutoff; without dated_by (French only) the capture day does, for the stated reason",
   "ENDED": "the item legitimately ends early: its end reaches ends_on, for the stated reason"
  },
+ "provider_labels": ["schwab", "p123", "ibkr", "matrixport", "quantbase", "composer", "john_hancock", "grizzly", "yahoo", "french", "robuxio", "qsi", "tt_"],
  "sources": [
   {
    "source_id": "schwab_balances_nav", "produces": ["*.json"],

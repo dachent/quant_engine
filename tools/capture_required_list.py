@@ -31,21 +31,6 @@ CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "capture-sources-
 TEXT = (".json", ".txt", ".csv", ".md")
 MAX_DOCUMENT = 8 * 1024 * 1024
 MAX_DIRECTORY = 200  # a larger directory is a data root, not one input
-PROVIDERS = (
-    "schwab",
-    "p123",
-    "ibkr",
-    "matrixport",
-    "quantbase",
-    "composer",
-    "john_hancock",
-    "grizzly",
-    "yahoo",
-    "french",
-    "robuxio",
-    "qsi",
-    "tt_",
-)
 REQUIRED = "capture-required-list.json"
 INVENTORY = "capture-inventory.json"
 # records a tool writes about downloads, never downloads themselves
@@ -142,7 +127,8 @@ def read_set(archive: Archive) -> dict[str, str]:
 
 def provider(path: str) -> str:
     lower = path.lower()
-    return next((p.rstrip("_") for p in PROVIDERS if p in lower), "other")
+    labels = json.loads(CONTRACT.read_bytes())["provider_labels"]
+    return next((p.rstrip("_") for p in labels if p in lower), "other")
 
 
 def pattern(name: str) -> str:

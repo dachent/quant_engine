@@ -27,12 +27,12 @@ from xml.etree import ElementTree
 import pyarrow.parquet as parquet  # type: ignore[import-untyped]
 
 from quant_engine.core import (
+    is_nyse_trading_day,
     InterpreterRefusal,
     last_nyse_trading_day,
     require_current_interpreter,
 )
 from quant_engine.core.contracts import canonical_json_bytes
-from quant_engine.core.market_calendar import is_nyse_trading_day
 from quant_engine.portfolio_ledger import decimal_text
 
 from portfolio_strategy_history import (

@@ -32,8 +32,11 @@ import shutil
 import sys
 from typing import Any, Final, Mapping, Sequence
 
-from quant_engine.core import InterpreterRefusal, require_current_interpreter
-from quant_engine.core.market_calendar import is_nyse_trading_day
+from quant_engine.core import (
+    InterpreterRefusal,
+    is_nyse_trading_day,
+    require_current_interpreter,
+)
 from quant_engine.turingtrader import SourceManifestError, build_source_manifest
 
 

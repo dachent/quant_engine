@@ -14,6 +14,11 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+try:  # run as a script or imported as ``tools.pin_fx_generation``
+    import portfolio_financial_mvp_contract as mvp
+except ImportError:  # pragma: no cover
+    from tools import portfolio_financial_mvp_contract as mvp
+
 REPO = Path(__file__).resolve().parents[1]
 CONTRACT = "contracts/portfolio-financial-mvp-source-v1.json"
 BINDS_THE_CONTRACT = (  # these record the contract's own hashes
@@ -65,9 +70,6 @@ def repin(old: Path, new: Path, cutoff: str, text: str) -> str:
 
 def main(argv: Sequence[str]) -> int:
     old, new, cutoff = Path(argv[0]), Path(argv[1]), argv[2]
-    sys.path.insert(0, str(REPO))
-    from tools import portfolio_financial_mvp_contract as mvp
-
     path = REPO / CONTRACT
 
     def hashes() -> tuple[str, str]:

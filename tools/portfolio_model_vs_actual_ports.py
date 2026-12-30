@@ -909,7 +909,9 @@ def qsi(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("port", choices=("eu", "aif", "robuxio", "volatis", "qsi"))
+    parser.add_argument(
+        "port", choices=("eu", "aif", "robuxio-crypto", "volatis", "qsi")
+    )
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--model", type=Path, help="model series CSV or vendor xlsx")
     parser.add_argument("--activity", type=Path, help="Quantbase account_activity.csv")
@@ -953,7 +955,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     args.end,
                 )
             }
-        elif args.port == "robuxio":
+        elif args.port == "robuxio-crypto":
             if not (args.matrixport_nav and args.account and args.usd_in):
                 parser.error("robuxio needs --matrixport-nav, --account and --usd-in")
             result = robuxio(
