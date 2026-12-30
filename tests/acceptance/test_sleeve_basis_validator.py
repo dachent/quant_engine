@@ -57,39 +57,17 @@ def _imports(path: Path) -> set[str]:
     [
         (
             "acceptance/validate/sleeve_basis.py",
-            {"strategy_basis", "derive_a", "derive_b", "portfolio_report", "tools"},
-        ),
-        (
-            "acceptance/derive_a/basis.py",
-            {
-                "strategy_basis",
-                "derive_b",
-                "portfolio_report",
-                "tools",
-                "sleeve_ledger",
-            },
+            {"strategy_basis", "portfolio_report", "tools"},
         ),
     ],
 )
-def test_the_derivations_share_no_code_with_the_producer_or_each_other(
+def test_the_derivation_shares_no_code_with_the_producer(
     path: str, forbidden: set[str]
 ) -> None:
     imported = {name.lstrip(".").split(".")[0] for name in _imports(REPO / path)}
     assert not imported & forbidden
     assert not any(name.startswith("sleeve_") for name in imported)
     assert not any(name.startswith("quant_engine") for name in imported)
-
-
-def test_derive_b_declaration_code_imports_nothing_of_the_producer() -> None:
-    source = (REPO / "acceptance/derive_b/derive.py").read_text(encoding="utf-8")
-    assert "import strategy_basis" not in source
-    assert "from strategy_basis" not in source
-    assert (
-        "derive_a"
-        not in source.split("def load_strategy_basis")[1].split(
-            "# R2 derived sleeve epochs"
-        )[0]
-    )
 
 
 # -------------------------------------------------------------------- declaration
@@ -433,7 +411,6 @@ def _context(
         gen=gen,  # type: ignore[arg-type]
         cutoff=date(2026, 2, 6),
         cutoff_source="test",
-        expected=expected,
         strategy_basis=declaration,
         sleeve_facts=facts,
         facts_sources=synth.sources() if facts is not None else None,
@@ -573,115 +550,6 @@ def test_a_published_mwr_is_compared_with_the_independent_one() -> None:
 
 
 # ------------------------------------------------------------- expected baselines
-
-
-def test_the_restated_rows_are_computed_from_the_baseline_epoch_rows() -> None:
-    before = synth.baseline()
-    changes = {
-        (c.metric_id, c.entity): c
-        for c in sleeve_basis.restated_rows(before, _declared())
-    }
-    assert changes[("twr.strategy", synth.DECLARED)].after == "0.088737000000"
-    assert changes[("capital.strategy.cutoff", synth.DECLARED)].after == "1575.00"
-    assert (
-        changes[("capital.portfolio.systematic.cutoff", "portfolio")].after == "9575.00"
-    )
-    weight = changes[("weight.strategy.cutoff", synth.DECLARED)].after
-    assert Decimal(weight) == (Decimal(1575) / 9575).quantize(Decimal("1e-12"))
-    other = changes[("weight.strategy.cutoff", "synthetic-beta")]
-    assert "perimeter changed" in other.reason
-    assert not any(
-        c.metric_id in ("mwr.strategy", "twr.account") for c in changes.values()
-    )
-
-
-def test_with_the_declaration_only_the_four_families_move() -> None:
-    before = synth.baseline()
-    after = sleeve_basis.apply_restatement(before, _declared())
-    assert sleeve_basis.diff_expected(before, after, _declared()) == []
-    moved = {
-        (a["metric_id"], a["entity"])
-        for a, b in zip(after["metrics"], before["metrics"], strict=True)
-        if a["expected"] != b["expected"]
-    }
-    assert {m for m, _ in moved} == set(sleeve_basis.RESTATED_FAMILIES)
-    assert ("twr.strategy", "synthetic-beta") not in moved
-    assert ("capital.strategy.cutoff", "synthetic-beta") not in moved
-    assert ("mwr.strategy", synth.DECLARED) not in moved
-
-
-def test_without_the_declaration_nothing_changes() -> None:
-    before = synth.baseline()
-    assert sleeve_basis.diff_expected(before, copy.deepcopy(before), None) == []
-    # and a declaration that is in force but not applied is a finding on every moved row
-    codes = {
-        f.code
-        for f in sleeve_basis.diff_expected(before, copy.deepcopy(before), _declared())
-    }
-    assert codes == {"ROW_NOT_THE_RESTATED_VALUE"}
-
-
-def _after() -> dict[str, Any]:
-    return sleeve_basis.apply_restatement(synth.baseline(), _declared())
-
-
-def _row(document: dict[str, Any], metric: str, entity: str) -> dict[str, Any]:
-    return next(
-        r
-        for r in document["metrics"]
-        if r["metric_id"] == metric and r["entity"] == entity
-    )
-
-
-def test_swapping_the_parent_value_back_into_a_restated_row_is_found() -> None:
-    after = _after()
-    _row(after, "twr.strategy", synth.DECLARED)["expected"] = "0.050000000000"
-    found = sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    assert [f.code for f in found] == ["ROW_NOT_THE_RESTATED_VALUE"]
-    assert found[0].where == f"twr.strategy|{synth.DECLARED}|ITD"
-
-
-def test_an_unrelated_row_that_moves_is_found() -> None:
-    after = _after()
-    _row(after, "mwr.strategy", "synthetic-beta")["expected"] = "0.5"
-    _row(after, "twr.strategy", "synthetic-gamma")["expected"] = "0.3"
-    _row(after, "capital.strategy.cutoff", "synthetic-beta")["expected"] = "3001.00"
-    found = sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    assert {f.code for f in found} == {"ROW_CHANGED_WITHOUT_REASON"}
-    assert {f.where.split(".expected")[0] for f in found} == {
-        "mwr.strategy|synthetic-beta|ITD",
-        "twr.strategy|synthetic-gamma|ITD",
-        "capital.strategy.cutoff|synthetic-beta|",
-    }
-
-
-def test_a_vanished_row_and_an_extra_row_are_found() -> None:
-    after = _after()
-    after["metrics"].pop(3)
-    after["metrics"].append(
-        {"metric_id": "capital.account.cutoff", "entity": "x", "expected": "1"}
-    )
-    codes = {
-        f.code for f in sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    }
-    assert {"ROW_REMOVED", "ROW_ADDED"} <= codes
-
-
-def test_a_changed_not_derivable_set_is_found() -> None:
-    after = _after()
-    after["not_derivable"] = []
-    found = sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    assert [f.code for f in found] == ["NOT_DERIVABLE_CHANGED"]
-
-
-def test_a_baseline_without_the_epoch_rows_cannot_be_restated() -> None:
-    before = synth.baseline()
-    before["metrics"] = [
-        r for r in before["metrics"] if r["metric_id"] != "universe.derived_epoch_ids"
-    ]
-    with pytest.raises(sleeve_basis.Refusal) as caught:
-        sleeve_basis.restated_rows(before, _declared())
-    assert caught.value.code == sleeve_basis.BASELINE_NO_EPOCH
 
 
 # every committed baseline, computed: no declaration changes nothing, and the restatement
@@ -944,48 +812,7 @@ def test_the_old_perimeter_weight_of_another_strategy_is_found() -> None:
     assert _other_findings(panel) == ["PUBLISHED_OTHER_WEIGHT_DIFFERS"]
 
 
-def test_a_moved_capital_of_another_strategy_is_found_against_the_oracle() -> None:
-    panel = _panel_with_other_weights()
-    panel["strategies"][2]["current_value_usd"] = "5001"
-    assert _other_findings(panel) == ["PUBLISHED_OTHER_CAPITAL_DIFFERS"]
-
-
 def test_a_perimeter_changed_without_the_sleeve_restatement_is_found() -> None:
     panel = _panel_with_other_weights()
     panel["capital"]["systematic"] = "8175"  # the parent-account total
     assert _other_findings(panel) == ["PUBLISHED_PERIMETER_DIFFERS"]
-
-
-def test_a_moved_perimeter_in_the_baseline_without_the_restatement_is_found() -> None:
-    after = _after()
-    _row(after, "capital.portfolio.systematic.cutoff", "portfolio")["expected"] = (
-        "8175.00"
-    )
-    found = sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    assert [f.code for f in found] == ["ROW_NOT_THE_RESTATED_VALUE"]
-    assert found[0].where.startswith("capital.portfolio.systematic.cutoff")
-
-
-def test_a_nudged_weight_in_the_baseline_is_found() -> None:
-    after = _after()
-    _row(after, "weight.strategy.cutoff", "synthetic-beta")["expected"] = "0.3134"
-    found = sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    assert [f.code for f in found] == ["ROW_NOT_THE_RESTATED_VALUE"]
-
-
-def test_any_other_field_or_family_that_moves_in_the_baseline_is_found() -> None:
-    after = _after()
-    _row(after, "mwr.strategy", synth.DECLARED)["as_of"] = "2026-02-05"
-    _row(after, "capital.account.cutoff", synth.PARENT)["note"] = "x"
-    _row(
-        after,
-        "twr.account",
-        synth.SLEEVE,
-    )["expected"] = "0.1"
-    found = sleeve_basis.diff_expected(synth.baseline(), after, _declared())
-    assert {f.code for f in found} == {"ROW_CHANGED_WITHOUT_REASON"}
-    assert {f.where for f in found} == {
-        "mwr.strategy|synthetic-alpha|ITD.as_of",
-        "capital.account.cutoff|acct-parent|.note",
-        "twr.account|acct-parent-sa|ITD.expected",
-    }

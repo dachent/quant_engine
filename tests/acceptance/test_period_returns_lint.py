@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from types import SimpleNamespace
+import re
 from typing import Any
 
 from acceptance.validate import checks
@@ -132,7 +133,9 @@ def _cagr_context(
     )
     # the governed source of the opening date is the provider ledger's anchor: tests that name
     # the opening through ``_oracle`` give the context a ledger anchor with the same date
-    note = checks._OPENING_NOTE.search(str((expected or [{}])[0].get("notes", "")))
+    note = re.search(
+        r"opening (\d{4}-\d{2}-\d{2})", str((expected or [{}])[0].get("notes", ""))
+    )
     context.provider_ledger = _ledger(note.group(1)) if note else None
     return context
 
@@ -284,23 +287,6 @@ def _ledger(opening: str, strategy: str = "alpha") -> dict[str, Any]:
                 "nav_recognition_date": opening,
             }
         ]
-    }
-
-
-def test_validator_reads_the_opening_anchor_from_the_ledger_not_the_note() -> None:
-    row = _tamper_row()
-    # the hand note says 2025-09-10 but the governed ledger anchor says 2025-09-17
-    context = _cagr_context(row, _oracle("2025-09-10"))
-    context.provider_ledger = _ledger("2025-09-17")
-    assert checks._strategy_opening_date(context, "alpha", date(2025, 9, 18)) == date(
-        2025, 9, 17
-    )
-    problems = checks._opening_window_problems(context, row)
-    # the ledger-derived date matches the published row; the note disagrees and is reported
-    assert set(problems) == {"opening_note_disagrees"}
-    assert problems["opening_note_disagrees"] == {
-        "derived": "2025-09-17",
-        "expected_baseline_note": "2025-09-10",
     }
 
 

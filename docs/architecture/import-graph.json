@@ -944,11 +944,6 @@
       1
     ],
     [
-      "release_acceptance_inputs",
-      "release_cycle_manifest",
-      1
-    ],
-    [
       "release_archive",
       "release_cache_base",
       1

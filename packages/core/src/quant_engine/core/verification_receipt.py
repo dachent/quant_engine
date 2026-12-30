@@ -674,9 +674,10 @@ def tool_identity(repo_root: Path) -> str:
 
 def _excluded(path: str, code_roots: tuple[str, ...], exclude: tuple[str, ...]) -> bool:
     """Compiled code and python sources under the identity roots (covered by the
-    tool identity), the interpreter's own tree, and explicitly excluded roots."""
+    tool identity), the interpreter's own tree, and explicitly excluded roots.
+    Windows device paths (pipes, NUL) are not files: a pipe's name is new every run."""
 
-    if path.endswith((".pyc", ".pyd", ".dll")):
+    if path.startswith("\\\\.\\") or path.endswith((".pyc", ".pyd", ".dll")):
         return True
     if any(path == root or path.startswith(root + os.sep) for root in exclude):
         return True

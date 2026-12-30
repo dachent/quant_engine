@@ -912,8 +912,6 @@ def _early_world(world: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
         ),
         encoding="utf-8",
     )
-    baseline = tmp / "expected-baseline.json"
-    baseline.write_text('{"cutoff": "2026-09-17"}', encoding="utf-8")
     calendar = tmp / "calendar-authority.json"
     calendar.write_text('{"authority_evidence_sha256": "d26c6d5c"}', encoding="utf-8")
     stage = {
@@ -927,9 +925,7 @@ def _early_world(world: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
             ),
             "workspace": str(workspace),
         },
-        "expected_baseline": {"file": str(baseline), "cutoff": "{requested_as_of}"},
         "pinned_inputs": [
-            [str(baseline), "{baseline_sha}"],
             [str(calendar), "{calendar_sha}"],
         ],
         "argv": _write_stage("{cycle}/early.txt"),
@@ -937,14 +933,12 @@ def _early_world(world: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
     _config(
         world,
         requested_as_of="2026-09-17",
-        baseline_sha=hashlib.sha256(baseline.read_bytes()).hexdigest(),
         calendar_sha=hashlib.sha256(calendar.read_bytes()).hexdigest(),
     )
     return {
         "graph": _graph(world, [stage]),
         "stage": stage,
         "disclosure": disclosure,
-        "baseline": baseline,
         "calendar": calendar,
         "coordination": coordination,
         "panel_current": workspace / "dataPortfolio" / "control-panel" / "CURRENT.json",
@@ -952,7 +946,7 @@ def _early_world(world: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
     }
 
 
-def test_early_checks_pass_for_the_committed_predecessor_baseline_and_calendar(
+def test_early_checks_pass_for_the_committed_predecessor_and_calendar(
     world: dict[str, Any],  # noqa: F811
 ) -> None:
     early = _early_world(world)
@@ -980,21 +974,6 @@ def test_incident_predecessor_pin_that_is_not_the_committed_release_is_refused(
     )
     early["data"].write_text("edited", encoding="utf-8")
     assert _drive(world, early["graph"]) == 2
-
-
-def test_incident_expected_baseline_for_another_cutoff_or_pin_is_refused(
-    world: dict[str, Any],  # noqa: F811
-) -> None:
-    # R2.1: a baseline that did not match the run cost 9 invariant and 69 regression blockers at validation
-    early = _early_world(world)
-    early["baseline"].write_text('{"cutoff": "2026-09-10"}', encoding="utf-8")
-    assert (
-        _drive(world, early["graph"]) == 2
-    )  # wrong cutoff and no longer the pinned bytes
-    early["baseline"].write_text(
-        '{"cutoff": "2026-09-17", "stale": true}', encoding="utf-8"
-    )
-    assert _drive(world, early["graph"]) == 2  # right cutoff, bytes differ from the pin
 
 
 def test_incident_calendar_authority_carried_over_from_another_pass_is_refused(
@@ -1577,7 +1556,7 @@ def test_the_prepared_recipe_must_carry_the_runs_code_identity(
     assert _drive(world, _graph(world, [stage]), "--only", "attended", "--replace") == 1
 
 
-def test_a_copied_attestation_is_removed_in_the_replica_only_and_the_ceremony_uses_the_bound_baseline(
+def test_a_copied_attestation_is_removed_in_the_replica_only_and_runs_before_the_replica_attest(
     world: dict[str, Any],  # noqa: F811
 ) -> None:
     ceremony = _ceremony_world(world)
@@ -1610,8 +1589,6 @@ def test_a_copied_attestation_is_removed_in_the_replica_only_and_the_ceremony_us
     )
     assert _drive(world, graph, "--only", "clear", "--replace") == 2
     assert real_attestation.is_file()
-    argv = _stage("ceremony")["argv"]
-    assert argv[argv.index("--expected") + 1] == "{expected_baseline_arg}"
     ids = [s["id"] for s in _shipped()["stages"]]
     assert ids.index("replica-clear-attestation") < ids.index("replica-attest")
 

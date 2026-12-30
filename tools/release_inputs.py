@@ -364,7 +364,6 @@ def _add(args: argparse.Namespace) -> int:
 
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_BASELINE_ENTRY = "acceptance/expected-baseline.json"
 
 
 def _strict_date(value: str) -> str:
@@ -396,12 +395,6 @@ def _new_cutoff(args: argparse.Namespace) -> int:
     files = _pairs(args.file, "--file", "ENTRY=PATH")
     for logical in files:
         _not_a_proof_path(logical)
-    if args.baseline is not None:
-        if _BASELINE_ENTRY in files:
-            raise ReleaseInputsError(
-                f"{_BASELINE_ENTRY} is named twice (--baseline and --file)"
-            )
-        files[_BASELINE_ENTRY] = str(args.baseline)
     stale = _pairs(args.carry_stale, "--carry-stale", "ENTRY=REASON")
     drops: set[str] = set()
     for name in args.drop:
@@ -419,15 +412,6 @@ def _new_cutoff(args: argparse.Namespace) -> int:
         if logical in drops:
             raise ReleaseInputsError(f"{logical} is both replaced and dropped")
         sources[logical] = path
-        if fnmatch.fnmatchcase(logical, "acceptance/expected-baseline*.json"):
-            try:
-                header = json.loads(path.read_bytes()).get("cutoff")
-            except (ValueError, AttributeError) as exc:
-                raise ReleaseInputsError(f"{source} is not a JSON baseline") from exc
-            if header != cutoff:
-                raise ReleaseInputsError(
-                    f"baseline {source} declares cutoff {header!r}, not {cutoff}"
-                )
     carry: dict[str, str] = {}
     for pattern, reason in stale.items():
         if not reason.strip():
@@ -745,11 +729,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="ENTRY=PATH",
         help="the capture proof JSON of a trade-history input the new root seals (required for each "
         "one replaced, or carried into a later cutoff)",
-    )
-    new.add_argument(
-        "--baseline",
-        type=Path,
-        help="shorthand for --file acceptance/expected-baseline.json=PATH (its cutoff header must match)",
     )
     rebind = commands.add_parser("rebind-predecessor")
     rebind.add_argument("--root", type=Path, required=True)

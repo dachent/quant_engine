@@ -224,7 +224,6 @@ jobs:
           tools/panel_payload_size.py
           tools/check_regression_corpus.py
           tools/ci_summary.py
-          acceptance/derive_a
           acceptance/validate
           tools/release_measurements.py
           tools/capture_quantbase_har.py
@@ -275,8 +274,6 @@ jobs:
           tools/release_spec_remap.py
           tools/release_pre_chain.py
           tools/release_prepare_inputs.py
-          tools/release_acceptance_inputs.py
-          tools/release_baseline_assemble.py
           tools/strategy_basis_disclosure.py
           tools/portfolio_implementation_sleeve_basis.py
           tools/strategy_basis_lens_moves.py

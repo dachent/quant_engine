@@ -344,8 +344,6 @@ def _findings_commands(
         _py(
             "validate_generation.py",
             str(panel_dir),
-            "--expected",
-            str(a.expected),
             "--cutoff",
             a.cutoff,
             "--crosswalk",
@@ -394,8 +392,6 @@ def _post_commit_validation_commands(
         _py(
             "validate_generation.py",
             str(panel_dir),
-            "--expected",
-            str(a.expected),
             "--cutoff",
             a.cutoff,
             "--crosswalk",
@@ -731,7 +727,6 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--replica-spec", type=Path, required=True)
             cmd.add_argument("--replica-panel-dir", type=Path, required=True)
         cmd.add_argument("--out-dir", type=Path, required=True)
-        cmd.add_argument("--expected", type=Path, required=True)
         cmd.add_argument("--cutoff", required=True)
         cmd.add_argument("--crosswalk", type=Path, required=True)
         for attr, flag in BASIS_ARGS:

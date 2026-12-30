@@ -1646,36 +1646,6 @@ def test_commit_release_succeeds_with_clean_release_validation_findings(
     assert read_current(root).generation_id == proposed.generation_id
 
 
-def test_commit_release_refuses_with_a_null_expected_baseline(
-    tmp_path: Path, monkeypatch, real_verify_release_validation
-) -> None:
-    """T2.8 (PR #487 bot finding 4113723374): a findings document produced
-    without ``--expected`` (``expected_baseline_sha256: null``) has zero
-    ``BLOCKER_*`` findings -- the skipped regression suite is only
-    ``NOT_READY`` -- so it must still refuse at the real publication sink."""
-    _enable_real_release_validation(monkeypatch, real_verify_release_validation)
-    root = tmp_path / "root"
-    _, proposed = _stage_pair(root, "gate-no-baseline")
-    coordination = tmp_path / "coordination"
-    manifest = prepare_release(
-        coordination_root=coordination,
-        roots={"root": root},
-        proposed_generations={"root": proposed.generation_id},
-        code_commit=COMMIT,
-        created_at=datetime(2026, 8, 2, 10, tzinfo=UTC),
-        gates=_gate(),
-    )
-    _write_release_validation_findings(root, proposed.generation_id, baseline=None)
-
-    with pytest.raises(ReleaseValidationError, match="expected_baseline_sha256"):
-        commit_release(
-            coordination_root=coordination,
-            release_id=manifest.release_id,
-            roots={"root": root},
-        )
-    assert read_current(root).generation_id != proposed.generation_id
-
-
 def test_commit_release_refuses_with_a_blocking_release_validation_finding(
     tmp_path: Path, monkeypatch, real_verify_release_validation
 ) -> None:

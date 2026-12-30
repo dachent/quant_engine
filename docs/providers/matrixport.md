@@ -164,8 +164,7 @@ Share count at D = T share count is an unclosed caveat for any LATE Matrixport p
 extract captures current state at D so it does not touch R3.
 The wallet coverage `updated_at_utc` is the real clock at the moment the endpoint's coverage
 row is written (`storage.py` 431; the pipeline passes no time), so a late pull makes it a later date
-than the cutoff day. `provider_ledger.py` `_matrixport_flow_coverage` and the acceptance replica
-`derive_a` require that date to be the observed boundary day up to three days after it (a Friday
+than the cutoff day. `provider_ledger.py` `_matrixport_flow_coverage` requires that date to be the observed boundary day up to three days after it (a Friday
 cutoff pulled through Monday); a date before the boundary, or more than three days after it, is
 refused with `Matrixport wallet coverage boundary differs`. The history endpoints end at the
 run window (the cutoff day), so a later capture observed every row up to the boundary.

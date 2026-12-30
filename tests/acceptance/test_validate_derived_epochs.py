@@ -147,37 +147,6 @@ def test_a_derived_epochs_legs_are_not_held_to_provider_flow_records() -> None:
     assert [item.entity for item in checks.check_flow_admission(plain)] == [OTHER]
 
 
-def test_a_retained_epoch_is_checked_from_its_manifest_row() -> None:
-    row = {
-        **_row(f"{PARENT}-s1", "retained", "2026-06-23"),
-        "start": "2026-01-30",
-        "end": "2026-06-23",
-        "observation_linked_return": "0.0241",
-        "mwr_xirr": "0.0899",
-        "mwr_opening_date": "2026-01-30",
-        "mwr_terminal_date": "2026-06-23",
-        "opening_capital": "100",
-        "net_capital": "90",
-        "capital_flow_trace": [{}, {}, {}],
-    }
-    ctx = _context(accounts={PARENT: "1"}, manifest=[row], twr=[])
-    account = f"{PARENT}-s1"
-    expected = {
-        "twr.account": "0.0241",
-        "mwr.account": "0.0899",
-        "flows.account.net": Decimal("-10"),
-        "flows.account.count": 3,
-    }
-    for metric, value in expected.items():
-        views = checks.resolve_metric(ctx, metric, account)
-        assert [view.value for view in views] == [value], metric
-    # an account the manifest does not derive from a listed account gets no such view
-    other = _context(
-        accounts={PARENT: "1"}, manifest=[{**row, "account_id": "x-s1"}], twr=[]
-    )
-    assert checks.resolve_metric(other, "twr.account", "x-s1") == []
-
-
 def test_a_derived_account_of_an_active_parent_and_strategy_is_in_the_product_universe() -> (
     None
 ):

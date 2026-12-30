@@ -30,7 +30,6 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY_ROOT / "tools"))
 
 import check_release_validation_findings  # noqa: E402
-import validate_generation  # noqa: E402
 
 EXCLUDED = "X1"  # EXCLUDED_DEPRECATED_HISTORY_ONLY in the crosswalk fixture
 PERFORMANCE = ("twr.account", "mwr.account", "flows.account.net", "flows.account.count")
@@ -52,8 +51,6 @@ def _context(
         gen=load_generation(gen_dir, discover=discover),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        expected=[],
-        expected_not_derivable=rows,
         repo_root=(gen_dir.parent / "test-authority"),
     )
 
@@ -100,49 +97,6 @@ def test_there_are_five_finding_classes() -> None:
     )
 
 
-def test_owner_excluded_performance_rows_emit_no_finding(tmp_path: Path) -> None:
-    gen_dir = build(tmp_path)
-    context = _context(gen_dir, [_row(m, EXCLUDED) for m in PERFORMANCE])
-    assert _not_derivable(checks.run_checks(context)) == []
-    exclusions = checks.expected_exclusions(context)
-    assert sorted((r["metric_id"], r["entity"]) for r in exclusions) == sorted(
-        (m, EXCLUDED) for m in PERFORMANCE
-    )
-    assert {r["disposition"] for r in exclusions} == {
-        "EXCLUDED_DEPRECATED_HISTORY_ONLY"
-    }
-    assert all(r["reason"] for r in exclusions)
-
-
-def test_capital_and_active_and_unknown_rows_stay_not_ready(tmp_path: Path) -> None:
-    gen_dir = build(tmp_path)
-    rows = [
-        _row("capital.account.cutoff", EXCLUDED),
-        _row("date.source_last_observation", EXCLUDED),
-        _row("twr.account", "A1"),
-        _row("twr.account", "Q7"),
-    ]
-    context = _context(gen_dir, rows)
-    assert _not_derivable(checks.run_checks(context)) == sorted(
-        [(f"{r['metric_id']}:{r['entity']}", checks.NOT_READY) for r in rows]
-    )
-    assert checks.expected_exclusions(context) == []
-
-
-def test_an_out_of_vocabulary_exclusion_is_not_an_owner_exclusion(
-    tmp_path: Path,
-) -> None:
-    hook = _add_crosswalk_row(
-        account_id="P7", product_epoch_disposition="EXCLUDED_PROVISIONAL"
-    )
-    gen_dir = build(tmp_path, Spec(post_write=[hook]))
-    context = _context(gen_dir, [_row("twr.account", "P7")])
-    assert _not_derivable(checks.run_checks(context)) == [
-        ("twr.account:P7", checks.NOT_READY)
-    ]
-    assert checks.expected_exclusions(context) == []
-
-
 def test_the_immaterial_disposition_is_pinned_too(tmp_path: Path) -> None:
     hook = _add_crosswalk_row(
         account_id="M3", product_epoch_disposition="EXCLUDED_IMMATERIAL"
@@ -150,39 +104,6 @@ def test_the_immaterial_disposition_is_pinned_too(tmp_path: Path) -> None:
     gen_dir = build(tmp_path, Spec(post_write=[hook]))
     context = _context(gen_dir, [_row("mwr.account", "M3")])
     assert _not_derivable(checks.run_checks(context)) == []
-    assert [r["disposition"] for r in checks.expected_exclusions(context)] == [
-        "EXCLUDED_IMMATERIAL"
-    ]
-
-
-def test_the_details_file_carries_the_exclusions_and_the_document_does_not(
-    tmp_path: Path,
-) -> None:
-    gen_dir = build(tmp_path)
-    baseline = tmp_path / "expected.json"
-    baseline.write_text(
-        json.dumps(
-            {
-                "cutoff": CUTOFF,
-                "metrics": [],
-                "not_derivable": [_row("twr.account", EXCLUDED)],
-            }
-        )
-    )
-    out, details = tmp_path / "findings.json", tmp_path / "details.json"
-    validate_generation.main(
-        [str(gen_dir), "--expected", str(baseline), "--cutoff", CUTOFF]
-        + ["--out", str(out), "--details-out", str(details)]
-    )
-    document = json.loads(out.read_text())
-    assert "expected_exclusions" not in document
-    assert not [
-        f for f in document["findings"] if f["check_id"] == "expected.not_derivable"
-    ]
-    exclusions = json.loads(details.read_text())["expected_exclusions"]
-    assert [(r["metric_id"], r["entity"], r["disposition"]) for r in exclusions] == [
-        ("twr.account", EXCLUDED, "EXCLUDED_DEPRECATED_HISTORY_ONLY")
-    ]
 
 
 def test_a_real_shaped_findings_document_passes_the_release_gate(

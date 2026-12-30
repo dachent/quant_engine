@@ -84,10 +84,7 @@ def _run(
 
 
 def _full_replacement(tmp_path: Path) -> list[str]:
-    baseline = _file(tmp_path, "b.json", json.dumps({"cutoff": NEW}).encode())
     return [
-        "--baseline",
-        baseline,
         "--file",
         f"{POLICY}={_file(tmp_path, 'p.json', b'{}')}",
         "--file",
@@ -96,7 +93,7 @@ def _full_replacement(tmp_path: Path) -> list[str]:
 
 
 def test_registry_flag() -> None:
-    assert is_cutoff_dependent(BASELINE)
+    assert not is_cutoff_dependent(BASELINE)  # no longer read by anything
     assert is_cutoff_dependent(CALENDAR)
     assert not is_cutoff_dependent(HISTORIC)
     assert not is_cutoff_dependent(TAGMAP)
@@ -117,12 +114,11 @@ def test_replace_everything_seals_new_cutoff(
     report = json.loads(capsys.readouterr().out)
     loaded = load_release_inputs(out, report["manifest_sha256"])
     assert loaded.cutoff == NEW and report["source_cutoff"] == OLD
-    assert set(report["replaced"]) == {BASELINE, POLICY, CALENDAR}
+    assert set(report["replaced"]) == {POLICY, CALENDAR}
     assert report["carried_unchanged"] == {}
     # non-dependent entries are carried byte for byte
     for name in (HISTORIC, TAGMAP):
         assert (out / name).read_bytes() == FILES[name]
-    assert (out / BASELINE).read_bytes() == json.dumps({"cutoff": NEW}).encode()
 
 
 def test_new_entry_is_added_and_drop_removes(
@@ -150,7 +146,7 @@ def test_stale_carry_refused_listing_entries(
     out = tmp_path / "new"
     assert _run(source, out) == 1
     err = capsys.readouterr().err
-    for name in (BASELINE, POLICY, CALENDAR):
+    for name in (POLICY, CALENDAR):
         assert f"CARRIED_UNCHANGED {name}" in err
     assert HISTORIC not in err and TAGMAP not in err
     assert not out.exists()
@@ -161,10 +157,7 @@ def test_carry_stale_with_reason_and_glob(
     source: tuple[Path, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     out = tmp_path / "new"
-    baseline = _file(tmp_path, "b.json", json.dumps({"cutoff": NEW}).encode())
     args = [
-        "--baseline",
-        baseline,
         "--carry-stale",
         f"{POLICY}=policy text is not dated",
         "--carry-stale",
@@ -272,11 +265,9 @@ def test_duplicate_file_refused(source: tuple[Path, str], tmp_path: Path) -> Non
     twice = [
         *_full_replacement(tmp_path),
         "--file",
-        f"{BASELINE}={_file(tmp_path, 'b2', b'{}')}",
+        f"{POLICY}={_file(tmp_path, 'b2', b'{}')}",
     ]
-    assert (
-        _run(source, tmp_path / "new2", *twice) == 1
-    )  # --baseline and --file for one entry
+    assert _run(source, tmp_path / "new2", *twice) == 1  # two --file for one entry
 
 
 def test_missing_or_symlink_source_file_refused(
@@ -284,23 +275,6 @@ def test_missing_or_symlink_source_file_refused(
 ) -> None:
     missing = ["--file", f"{POLICY}={tmp_path / 'nope.json'}"]
     assert _run(source, tmp_path / "new", *missing) == 1
-
-
-@pytest.mark.parametrize("header", [OLD, "2001-01-01", None])
-def test_baseline_cutoff_mismatch_refused(
-    source: tuple[Path, str],
-    tmp_path: Path,
-    header: str | None,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    body = {} if header is None else {"cutoff": header}
-    baseline = _file(tmp_path, "bad.json", json.dumps(body).encode())
-    rest = _full_replacement(tmp_path)[2:]
-    assert _run(source, tmp_path / "new", "--baseline", baseline, *rest) == 1
-    assert "baseline" in capsys.readouterr().err
-    assert not (tmp_path / "new").exists()
-    # the same mismatch through --file is refused alike
-    assert _run(source, tmp_path / "n2", "--file", f"{BASELINE}={baseline}", *rest) == 1
 
 
 def test_existing_output_refused(source: tuple[Path, str], tmp_path: Path) -> None:

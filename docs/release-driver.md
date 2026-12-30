@@ -213,7 +213,7 @@ New run configuration keys:
 | `provenance_spec`, `provenance_spec_sha256` | the provenance spec seed and its pin. No committed tool writes the seed (the R2 `rebase_prov.py` and `make_r2_provenance_spec.py` are not in the repository): it stays an operator input, hash-pinned. `provenance-spec` copies it to `{cycle}/provenance-spec.json` with `financial_mvp` bound to the contract, registry and schema bytes of the frozen repository, so a contract change between cycles never leaves a stale `contract_sha256`; every other key is carried |
 | per-cycle seed files under `cycle` | the first stage `cycle-seeds` (`release_cycle_seeds.py stage`, see `docs/release-cycle-seeds.md`) stages only `attribution-spec-template.json` from the pinned release-inputs root; the stage `attribution-spec` (after `baseline`, before `selected-inputs`) derives `attribution-spec.json` from the template and the cycle's own baseline (`release_cycle_seeds.py derive-attribution-spec`). `in/implementation-reconciliation.json` and `in/implementation-return-attribution.json` are NOT seeds: the policy evidence of the AI Factor implementation row embeds the run's ledger generation id and receipt digest, and generation ids bind the repository sha, so they are built by the stages `implementation-reconciliation` and `implementation-return-attribution` (committed builders, `requires` `ledger`, run between `ledger` and `baseline-spec`) against this cycle's ledger generation. Their provider inputs come from the resolved cycle (`providers.<id>.generation_dir`, `providers.schwab.manifest_path`); the non-repository files (IBKR Flex XML root and current increment, SPXL market data, TT workbook, source manifest and price tape, Grizzly signal and blended histories) are release inputs under `ops/mvp2-release/inputs/implementation/` (`ibkr-xml/root/`, `ibkr-xml/current-increment.xml`, `spxl-market-data.json`, `tt-source-manifest.json`, `yahoo-tt-adjusted-full-live.json` (the name the governed TT source manifest binds: the builder compares filename, size and digest), `grizzly-signals.csv`, `grizzly-blended-history.csv`). `prep-spec` requires both stages and re-pins them (`prep_pin_root_key`, below). The builders are deterministic only with the TT sum ordered (PR 808); a root built from an older build differs in the last digits |
 | `predecessor_ledger_spec`, `predecessor_ledger_spec_sha256` | the predecessor release's ledger spec as the builder reads it (carried blocks only), remapped to this cycle's roots, and its pin |
-| `release_inputs_root`, `release_inputs_manifest_sha256` | the pinned release-inputs root (outside Git). The driver already binds the expected baseline from it; `baseline-spec` reads the declared baseline inputs from the same root |
+| `release_inputs_root`, `release_inputs_manifest_sha256` | the pinned release-inputs root (outside Git). The driver verifies it against the pin; `baseline-spec` reads the declared baseline inputs from the same root |
 | `baseline_roots` | optional object `{root id: directory}`: one `--root ID=DIR` per entry, in key order; it must name exactly the root ids the declared baseline sources use (templates such as `{cycle}/in/x` are expanded) |
 | `baseline_declared_inputs_path`, `baseline_cost_root_id` | optional: the tool's `--declared-inputs-path` and `--cost-root-id` (its defaults apply when absent) |
 | `calendar_attempt_run`, `calendar_attempt_spec` | `calendar-authority`: the first attempt's run directory and prepared spec |
@@ -381,7 +381,6 @@ A root with a NEW cutoff comes from `release_inputs.py new-cutoff` (the other su
 
 ```
 python tools/release_inputs.py new-cutoff --root <R2.2 root, short path> --manifest-sha256 <R2.2 pin> --cutoff 2026-11-06 \
-  --baseline <expected-baseline.json> \
   --file ops/mvp2-release/inputs/baseline/baseline-declared-inputs.json=<path> \
   --file ops/mvp2-release/inputs/current-epoch-crosswalk.json=<path> \
   --file ops/mvp2-release/inputs/hwm/calendar-authority.json=<path>   (one --file per replaced or added entry) \
@@ -389,9 +388,8 @@ python tools/release_inputs.py new-cutoff --root <R2.2 root, short path> --manif
 ```
 
 Every entry of the source root is carried byte for byte unless a `--file` replaces it or a `--drop` removes it; entry names and the
-registry check are those of `add` (a name the root holds is replaced without `--replace`; a new one is added). `--baseline PATH`
-is `--file acceptance/expected-baseline.json=PATH` and is refused when the baseline's `cutoff` header differs from `--cutoff` (a
-`--file` for any `acceptance/expected-baseline*.json` gets the same check). The release-input patterns that embed one cutoff's data are
+registry check are those of `add` (a name the root holds is replaced without `--replace`; a new one is added).
+The release-input patterns that embed one cutoff's data are
 `CUTOFF_DEPENDENT` in `core/release_inputs.py`; when `--cutoff` differs from the source's, the command refuses to seal while any of
 them is carried unreplaced, listing each as `CARRIED_UNCHANGED <entry>`, unless `--carry-stale ENTRY=REASON` names it (the reason is
 printed back; a registry-style glob is allowed). The output directory must not exist (no empty directory either), lie outside the
@@ -419,10 +417,6 @@ Three stale inputs each cost R2 hours; the driver refuses them at the first stag
 - **Predecessor vs CURRENT_RELEASE** (`selected-inputs`, `predecessor_check`): the disclosure inputs'
   `predecessor_comparison.release_id` must equal the COMMITTED `CURRENT_RELEASE.json` release id,
   `panel_generation_id` the panel `CURRENT.json` generation, and the pinned data file must hash to its pin.
-- **Expected baseline** (`selected-inputs`, `expected_baseline`, `pinned_inputs`): its `cutoff` must equal
-  `requested_as_of` and its bytes the run's `expected_baseline_sha256`. The baseline file records no ledger
-  or Schwab generation id, so the sha256 pin (set when the baseline is derived for this ledger) is what binds it
-  to the run's inputs; the full invariant check remains the validator at the findings step.
 - **Calendar authority** (`attended`, `pinned_inputs`): `calendar_authority` must hash to the run's
   `calendar_authority_sha256`, so the previous pass's authority is refused before the 9-minute attended start.
   The authority itself is re-authored from the first attempt's staged evidence with

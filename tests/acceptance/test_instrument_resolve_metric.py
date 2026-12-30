@@ -90,40 +90,9 @@ def test_v6_strategy_weight_resolves_from_the_published_views(tmp_path: Path) ->
     assert _expected_findings(tmp_path, [row]) == []
 
 
-def test_v6_a_wrong_strategy_weight_is_still_a_regression(tmp_path: Path) -> None:
-    row = _row(
-        "weight.strategy.cutoff", "alpha", "0.5", "ratio", tolerance="0.00000001"
-    )
-    findings = _expected_findings(tmp_path, [row])
-    assert [(f.check_id, f.klass) for f in findings] == [
-        ("expected.weight.strategy.cutoff", checks.BLOCKER_REGRESSION),
-        ("expected.weight.strategy.cutoff", checks.BLOCKER_REGRESSION),
-    ]
-
-
 def test_v6_strategy_cash_resolves_from_the_derived_cash_lines(tmp_path: Path) -> None:
     row = _row("capital.strategy_cash.cutoff", "beta", "93.97", "USD", tolerance="0.01")
     assert _expected_findings(tmp_path, [row]) == []
-
-
-def test_v6_a_wrong_strategy_cash_is_still_a_regression(tmp_path: Path) -> None:
-    row = _row(
-        "capital.strategy_cash.cutoff", "beta", "100.00", "USD", tolerance="0.01"
-    )
-    findings = _expected_findings(tmp_path, [row])
-    assert [(f.check_id, f.klass) for f in findings] == [
-        ("expected.capital.strategy_cash.cutoff", checks.BLOCKER_REGRESSION)
-    ]
-
-
-def test_v6_a_strategy_without_a_cash_line_stays_not_ready(tmp_path: Path) -> None:
-    row = _row(
-        "capital.strategy_cash.cutoff", "alpha", "10.00", "USD", tolerance="0.01"
-    )
-    findings = _expected_findings(tmp_path, [row])
-    assert [(f.check_id, f.klass) for f in findings] == [
-        ("expected.capital.strategy_cash.cutoff", checks.NOT_READY)
-    ]
 
 
 def test_v6_a_retained_account_resolves_from_the_custody_members(
@@ -132,33 +101,3 @@ def test_v6_a_retained_account_resolves_from_the_custody_members(
     row = _row("capital.account.cutoff", "RETAINED1", "0.19", "USD", tolerance="0.01")
     row["as_of"] = "2026-07-17"
     assert _expected_findings(tmp_path, [row]) == []
-
-
-def test_v6_a_wrong_retained_account_value_is_still_a_regression(
-    tmp_path: Path,
-) -> None:
-    row = _row("capital.account.cutoff", "RETAINED1", "5.00", "USD", tolerance="0.01")
-    row["as_of"] = "2026-07-17"
-    findings = _expected_findings(tmp_path, [row])
-    assert [(f.check_id, f.klass) for f in findings] == [
-        ("expected.capital.account.cutoff", checks.BLOCKER_REGRESSION)
-    ]
-
-
-def test_v6_a_member_dated_differently_from_the_oracle_is_still_reported(
-    tmp_path: Path,
-) -> None:
-    """N59: the value matches, the custody member's date differs from the oracle's."""
-
-    row = _row("capital.account.cutoff", "RETAINED1", "0.19", "USD", tolerance="0.01")
-    row["as_of"] = "2025-11-24"
-    findings = _expected_findings(tmp_path, [row])
-    assert [f.message for f in findings] == ["value matches but is dated differently"]
-
-
-def test_v6_an_account_no_view_carries_stays_not_ready(tmp_path: Path) -> None:
-    row = _row("capital.account.cutoff", "NOPE", "1.00", "USD", tolerance="0.01")
-    findings = _expected_findings(tmp_path, [row])
-    assert [(f.check_id, f.klass) for f in findings] == [
-        ("expected.capital.account.cutoff", checks.NOT_READY)
-    ]

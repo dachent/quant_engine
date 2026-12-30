@@ -1,7 +1,7 @@
 """Acceptance MVP: validate one control-panel generation (corrective program WS5).
 
     python tools/validate_generation.py <generation_dir>
-        [--expected expected-baseline.json] [--out findings.json]
+        [--out findings.json]
         [--strategy-basis strategy-basis-declaration.json --sleeve-facts facts.json]
 
 Reads the generation's published outputs (report payload, panel payload, shell and
@@ -45,7 +45,6 @@ from acceptance.validate.checks import (  # noqa: E402
     FactsSources,
     bind_admission_receipt,
     StrategyBasisRefusal,
-    expected_exclusions,
     findings_document,
     load_facts_sources,
     parse_strategy_basis,
@@ -81,51 +80,6 @@ def _read_json(path: Path, label: str) -> tuple[Any, str]:
         return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ContractError(f"{label} is not valid UTF-8 JSON: {exc}") from exc
-
-
-def load_expected(
-    path: Path,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None, str]:
-    """Rows of an expected baseline (plan 4.5D) or a derivation output file."""
-
-    value, digest = _read_json(path, "expected baseline")
-    not_derivable: list[dict[str, Any]] = []
-    cutoff: Any = None
-    rows: Any
-    if isinstance(value, list):
-        rows = value
-    elif isinstance(value, dict):
-        rows = next(
-            (value[key] for key in ("metrics", "expectations", "rows") if key in value),
-            None,
-        )
-        raw_not_derivable = value.get("not_derivable") or []
-        if not isinstance(raw_not_derivable, list):
-            raise ContractError("expected baseline not_derivable must be a list")
-        not_derivable = [item for item in raw_not_derivable if isinstance(item, dict)]
-        cutoff = value.get("cutoff") or value.get("declared_cutoff")
-    else:
-        raise ContractError("expected baseline must be a JSON list or object")
-    if not isinstance(rows, list):
-        raise ContractError("expected baseline has no metrics/expectations/rows list")
-    checked: list[dict[str, Any]] = []
-    for position, row in enumerate(rows):
-        if not isinstance(row, dict):
-            raise ContractError(f"expected baseline row {position} is not an object")
-        if not isinstance(row.get("metric_id"), str) or not isinstance(
-            row.get("entity"), str
-        ):
-            raise ContractError(
-                f"expected baseline row {position} needs string metric_id and entity"
-            )
-        if "expected" not in row and "value" not in row:
-            raise ContractError(
-                f"expected baseline row {position} has no expected/value field"
-            )
-        checked.append(row)
-    if cutoff is not None and not isinstance(cutoff, str):
-        raise ContractError("expected baseline cutoff must be an ISO date string")
-    return checked, not_derivable, cutoff, digest
 
 
 def load_corrections(path: Path) -> list[dict[str, Any]]:
@@ -289,7 +243,6 @@ def _parser() -> argparse.ArgumentParser:
         description="Validate one control-panel generation (acceptance MVP)."
     )
     parser.add_argument("generation_dir", type=Path)
-    parser.add_argument("--expected", type=Path, help="expected-baseline JSON")
     parser.add_argument(
         "--candidate",
         action="store_true",
@@ -356,12 +309,6 @@ def _parser() -> argparse.ArgumentParser:
         help="the nested-strategy tag map the facts' tag_map_sha256 must equal",
     )
     parser.add_argument(
-        "--independent-no-oracle",
-        action="store_true",
-        help="validate against no expected baseline (requires --cutoff, forbids "
-        "--expected); the only way to check a cutoff the baseline does not declare",
-    )
-    parser.add_argument(
         "--no-discover",
         action="store_true",
         help="do not look outside the generation for pointer/crosswalk/release",
@@ -375,38 +322,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:
         return EXIT_OK if exc.code == 0 else EXIT_ERROR
     try:
-        expected: list[dict[str, Any]] | None = None
-        not_derivable: list[dict[str, Any]] = []
-        expected_cutoff: str | None = None
-        expected_sha: str | None = None
-        if args.independent_no_oracle and (
-            args.expected is not None or not args.cutoff
-        ):
-            raise ContractError(
-                "--independent-no-oracle requires --cutoff and cannot be combined "
-                "with --expected"
-            )
-        if args.expected is not None:
-            expected, not_derivable, expected_cutoff, expected_sha = load_expected(
-                args.expected
-            )
-            # A baseline is valid only for the cutoff it declares: comparing its
-            # rows to another period would present one period's expectations as
-            # another period's acceptance. A baseline that declares no (or an
-            # unparseable) cutoff cannot vouch for any period, with or without
-            # --cutoff.
-            if to_date(expected_cutoff) is None:
-                raise ContractError(
-                    "the expected baseline declares no valid cutoff; it cannot be "
-                    "bound to a period (use --independent-no-oracle with --cutoff "
-                    "and no --expected)"
-                )
-            if args.cutoff and to_date(args.cutoff) != to_date(expected_cutoff):
-                raise ContractError(
-                    f"--cutoff {args.cutoff} does not match the expected baseline's "
-                    f"declared cutoff ({expected_cutoff}); re-baseline the period or "
-                    "run with --independent-no-oracle and no --expected"
-                )
         corrections = (
             load_corrections(args.corrections) if args.corrections is not None else None
         )
@@ -471,7 +386,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 (value, source)
                 for value, source in (
                     (args.cutoff, "--cutoff"),
-                    (expected_cutoff, "expected baseline"),
                     (generation.report.get("calculation_cutoff_date"), "report"),
                     (generation.panel.get("meta", {}).get("portfolio_as_of"), "panel"),
                 )
@@ -496,8 +410,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         gen=generation,
         cutoff=cutoff,
         cutoff_source=cutoff_source,
-        expected=expected,
-        expected_not_derivable=not_derivable,
         corrections=corrections,
         provider_ledger=provider_ledger,
         provider_receipt=provider_receipt,
@@ -511,7 +423,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         generation_id=generation_id,
         generation_dir=str(generation.gen_dir),
         validator_commit=validator_commit(),
-        expected_baseline_sha256=expected_sha,
+        expected_baseline_sha256=None,
         findings=findings,
     )
     try:
@@ -529,16 +441,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "generation_id": generation_id,
                     "cutoff": cutoff.isoformat(),
                     "cutoff_source": cutoff_source,
-                    "mode": (
-                        "INDEPENDENT_NO_ORACLE"
-                        if args.independent_no_oracle
-                        else "EXPECTED_BASELINE"
-                        if expected is not None
-                        else "NO_EXPECTED_BASELINE"
-                    ),
                     "reference_notes": generation.external.notes,
                     "rollup": rollup(findings),
-                    "expected_exclusions": expected_exclusions(context),
                     "findings": [
                         {**finding.as_json(), "message": finding.message}
                         for finding in findings

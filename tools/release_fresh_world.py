@@ -57,7 +57,6 @@ CONFIG_BOUND_INPUTS: Final = (
     "predecessor_ledger_spec",
     "predecessor_selected_inputs",
     "predecessor_prep_spec",
-    "expected_baseline",
     "disclosure_inputs",
 )
 # pins this tool may recompute: (config key, config key of the file it pins)
@@ -66,7 +65,6 @@ REFRESHED_PINS: Final = (
     ("calendar_authority_sha256", "calendar_authority"),
 )
 SLEEVES_RELATIVE: Final = "ops/mvp2-release/inputs/sleeves"
-BASELINE_RELATIVE: Final = "acceptance/expected-baseline.json"
 SLEEVE_ROOT_ID: Final = "sleeve-policy"
 # where the calendar-seed stage writes the reissued authority, relative to the cycle (the graph's calendar_seed_reissued)
 CALENDAR_SEED_OUTPUT: Final = "calendar-seed-authority.json"
@@ -213,15 +211,14 @@ def config(
     if release_inputs_root is not None:
         if release_inputs_manifest_sha256 is None:
             raise WorldError("a release-inputs root needs its manifest sha256 pin")
-        inputs = _inputs(release_inputs_root, release_inputs_manifest_sha256)
+        _inputs(release_inputs_root, release_inputs_manifest_sha256)  # verify the pin
         old = cfg.get("release_inputs_root")
         new = release_inputs_root.as_posix()
         if isinstance(old, str) and old != new:
             cfg = _replace(cfg, old, new)
         cfg["release_inputs_root"] = new
         cfg["release_inputs_manifest_sha256"] = release_inputs_manifest_sha256
-        if "expected_baseline_sha256" in cfg:
-            cfg["expected_baseline_sha256"] = inputs.sha256(BASELINE_RELATIVE)
+        cfg.pop("expected_baseline_sha256", None)
     cfg["candidate_commit"] = candidate_commit
     cfg["code_commit"] = code_commit
     for item in sets:

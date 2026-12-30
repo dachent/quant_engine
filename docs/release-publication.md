@@ -171,7 +171,7 @@ upstream input explains all downstream changes).
 
 ## Release inputs outside Git (`release_inputs`)
 
-Cutoff-dependent inputs (the expected baseline, the governed capital/HWM/sleeve/receipt inputs,
+Cutoff-dependent inputs (the governed capital/HWM/sleeve/receipt inputs,
 retained baselines) change every period. While tracked they change the git tree, so the data-only
 gate profile (`gate_profile`) always falls back to the full gates. `quant_engine.core.release_inputs`
 resolves them from a **release-inputs root outside the repository** instead.
@@ -184,13 +184,12 @@ resolves them from a **release-inputs root outside the repository** instead.
   With neither set, the repo copies are used and nothing changes.
 * The loader fails closed and verifies **every** entry at load: a missing root, manifest or file, a
   pin mismatch, a changed or resized file, an unsafe path, a symlink, a duplicate entry, a path the
-  registry does not classify as a release input, a baseline cutoff other than the run's, or an
-  `expected_baseline_sha256` that disagrees with the manifest all refuse. There is no fallback to a
+  registry does not classify as a release input, or a set built for another cutoff than the run's all refuse. There is no fallback to a
   repo copy once a root is configured.
 * `tools/release_inputs.py`: `census` (tracked files by disposition), `extract` (copy a commit's
   release-input blobs into a new root outside the repo and write the manifest; prints the pin),
   `rebind-predecessor` (build the next root whose disclosure predecessor is the committed release, derived from its bytes; prints the new pin; see `docs/release-driver.md`),
-  `verify`, `path` (both take `--cutoff` and refuse a set for another one). The driver re-hashes the pinned baseline at every stage start and every kept-stage check; `stop`/`status` never load the root.
+  `verify`, `path` (both take `--cutoff` and refuse a set for another one). The driver re-verifies the whole set at every stage start and every kept-stage check; `stop`/`status` never load the root.
 * The registry (`REGISTRY` in `release_inputs.py`) classifies tracked paths: `release-input` (leaves
   Git), `code-bound` (embeds the cutoff but is read by code from a fixed repo path; moving it needs a
   code change, so it still moves the tool identity), `policy` (stays).
@@ -202,11 +201,10 @@ resolves them from a **release-inputs root outside the repository** instead.
 * **Readers.** A tool that needs one of the removed files calls
   `quant_engine.core.resolve_release_input(repo_root, relative, root=, manifest_sha256=, cutoff=)`
   (or loads the set with `load_release_inputs`): the pinned root when configured, never a repo copy,
-  and a refusal when the file is absent. `release_prepare_inputs.py prep-spec` and
-  `release_acceptance_inputs.py sleeve-inputs` take `--release-inputs-root` and
+  and a refusal when the file is absent. `release_prepare_inputs.py prep-spec` takes `--release-inputs-root` and
   `--release-inputs-manifest-sha256`; the stage graph passes them. `tests/core/test_release_input_readers.py`
   fails when any tool, derivation or release script names a removed path without the loader.
-* **Tests that read real values** (`test_expected_baseline`, the real-baseline checks in
+* **Tests that read real values** (the real-baseline checks in
   `test_validate_alignment`, the governed-input tests in `test_sleeve_disclosures`,
   `test_build_sleeve_facts_release`, `test_attended_preparation` and
   `test_portfolio_financial_mvp_contract`) resolve their inputs through

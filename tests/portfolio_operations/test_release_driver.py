@@ -770,7 +770,6 @@ def test_the_shipped_graph_is_self_consistent() -> None:
         "candidate_commit",
         "base_ref",
         "coordination_root",
-        "expected_baseline_sha256",
         "calendar_authority",
         "calendar_authority_sha256",
         # staging group (docs/release-driver.md, "Staging group")

@@ -64,7 +64,6 @@ REGISTRY: Final[tuple[tuple[str, str], ...]] = (
 # (``tools/release_inputs.py new-cutoff``). The other release inputs (historical baselines, the
 # strategy-basis declaration: undated basis rulings, no cutoff or as-of date) are not cutoff-bound.
 CUTOFF_DEPENDENT: Final[tuple[str, ...]] = (
-    "acceptance/expected-baseline.json",
     "ops/mvp2-release/inputs/base-spec/*",
     "ops/mvp2-release/inputs/baseline/*",
     "ops/mvp2-release/inputs/capital/*",

@@ -8,7 +8,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -336,21 +335,8 @@ def test_seam_extract_then_driver_consumes(
         graph,
         offline=True,
     )
-    baseline = out / BASELINE
-    assert run.expand("{expected_baseline}") == str(baseline)
-    assert run.expand("{expected_baseline_arg}") == str(baseline)
-    assert (
-        run.values["expected_baseline_sha256"]
-        == hashlib.sha256(FILES[BASELINE]).hexdigest()
-    )
-    stage = next(s for s in graph["stages"] if "expected_baseline" in s)
-    driver.check_expected_baseline(
-        run, stage
-    )  # the producer's cutoff is the run's cutoff
-    assert [run.expand(item) for pair in stage["pinned_inputs"] for item in pair] == [
-        str(baseline),
-        run.values["expected_baseline_sha256"],
-    ]
+    assert run.release_inputs is not None
+    assert run.release_inputs.manifest_sha256 == pin
 
 
 def test_seam_extract_refuses_inside_repo_and_nonempty(tmp_path: Path) -> None:
@@ -381,7 +367,7 @@ def test_seam_extract_refuses_inside_repo_and_nonempty(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "damage", ["tamper", "missing", "wrong-pin", "no-pin", "cutoff", "sha-pin"]
+    "damage", ["tamper", "missing", "wrong-pin", "no-pin", "cutoff"]
 )
 def test_driver_fails_closed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str
@@ -409,79 +395,12 @@ def test_driver_fails_closed(
         extra["release_inputs_manifest_sha256"] = "1" * 64
     elif damage == "no-pin":
         del extra["release_inputs_manifest_sha256"]
-    elif damage == "sha-pin":
-        extra["expected_baseline_sha256"] = "2" * 64
     config = _run_config(tmp_path, repo, **extra)
     if damage == "cutoff":
         config["requested_as_of"] = "2000-01-14"
     graph = json.loads(driver.GRAPH_DEFAULT.read_bytes())
     with pytest.raises(driver.Refusal):
         driver.Run(config, graph, offline=True)
-
-
-# -- the default path is unchanged --------------------------------------------------------
-_OLD = {
-    '"{expected_baseline}"': '"{repo_root}/acceptance/expected-baseline.json"',
-    '"{expected_baseline_arg}"': '"acceptance/expected-baseline.json"',
-}
-
-
-def _legacy_graph_text(text: str) -> str:
-    """The graph as it was before the loader: literals in the stages, no new ``paths``."""
-
-    text = re.sub(r'    "expected_baseline(_arg)?": "[^"]*",\n', "", text)
-    for placeholder, literal in _OLD.items():
-        text = text.replace(placeholder, literal)
-    return text
-
-
-def _strings(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value]
-    if isinstance(value, list):
-        return [s for item in value for s in _strings(item)]
-    if isinstance(value, dict):
-        return [s for item in value.values() for s in _strings(item)]
-    return []
-
-
-def test_default_expansion_is_byte_identical_to_the_legacy_graph(
-    tmp_path: Path,
-) -> None:
-    text = driver.GRAPH_DEFAULT.read_bytes().decode("utf-8")
-    new_graph, old_graph = json.loads(text), json.loads(_legacy_graph_text(text))
-    assert "expected_baseline" not in old_graph["paths"]
-    assert "acceptance/expected-baseline.json" in json.dumps(old_graph)
-    names = (
-        {
-            name
-            for s in _strings(new_graph["stages"])
-            for name in re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", s)
-        }
-        - set(new_graph["paths"])
-        - set(new_graph["derive"])
-        - {"release_inputs_root", "release_inputs_manifest_sha256"}
-        # a defaulted run value (git-commit-v1), validated against two schemes: not a free name
-        - {"identity_scheme"}
-    )
-    config = {name: f"<{name}>" for name in names}
-    config.update(_run_config(tmp_path, tmp_path / "repo"))
-    new_run = driver.Run(config, new_graph, offline=True)
-    old_run = driver.Run(config, old_graph, offline=True)
-
-    # the baseline spec stage names the release-inputs root itself; configuring one is what switches the
-    # run to it, so those strings are outside this comparison
-    def comparable(graph: Any) -> list[str]:
-        return [s for s in _strings(graph["stages"]) if "release_inputs" not in s]
-
-    new_out = [new_run.expand(s) for s in comparable(new_graph)]
-    old_out = [old_run.expand(s) for s in comparable(old_graph)]
-    assert new_out == old_out
-    assert any(s.endswith("acceptance/expected-baseline.json") for s in new_out)
-    assert (
-        new_run.expand("{expected_baseline_arg}") == "acceptance/expected-baseline.json"
-    )
-    assert "release_inputs_root" not in new_run.values
 
 
 # -- review findings -----------------------------------------------------------------------
@@ -515,7 +434,7 @@ def test_baseline_rechecked_after_binding(
     run = driver.Run(config, graph, offline=True)
     run.recheck_release_inputs()
     (out / BASELINE).write_bytes(b'{"cutoff": "2000-01-07", "synthetic": "moved"}')
-    with pytest.raises(driver.Refusal, match="changed after it was verified"):
+    with pytest.raises(driver.Refusal, match="release inputs: "):
         run.recheck_release_inputs()
 
 

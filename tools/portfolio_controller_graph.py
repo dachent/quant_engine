@@ -245,8 +245,8 @@ _PATH_STAGES = {
     "tools/release_provenance_spec.py": [],
     "tools/post_commit_validation.py": [],
     "tools/release_post_commit.py": [],
+    # deleted with the expected baseline; still mapped so delivery ranges that changed them resolve
     "tools/release_acceptance_inputs.py": [],
-    # assembles expected-baseline.json from the two derivations alone; an operator step, no delivery artifact
     "tools/release_baseline_assemble.py": [],
     # Layered history, dependence and attribution feed the attribution stage and every
     # stage after it.
