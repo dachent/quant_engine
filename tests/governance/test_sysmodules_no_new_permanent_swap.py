@@ -29,7 +29,6 @@ SANCTIONED = {"tests/conftest.py"}
 # or raise counts.
 ALLOWED_PERMANENT_SWAPS: dict[str, dict[str, int]] = {
     "tests/acceptance/test_validate_generation.py": {
-        "_load_provider_ledger_tests|spec.name": 1,
         "_load_report_producer_fixture|spec.name": 1,
     },
     "tests/core/mvp2_financial_fixture.py": {
