@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from typing import Sequence
 
@@ -429,3 +430,15 @@ def test_an_unresolved_funding_step_on_a_live_sleeve_is_refused_with_the_pull() 
     with pytest.raises(SleeveNavError, match="Flex cash transactions and trades") as e:
         derive(True)
     assert "account acct-x, window 2026-01-01..2026-01-02" in str(e.value)
+
+
+def test_money_weighted_return_with_flows_inside_the_window() -> None:
+    # 1% a day: 1000 in at the open of day 1, 500 at the open of day 2, 200 out at
+    # the close of day 1 -> 1000*1.01**2 + 500*1.01 - 200*1.01 = 1323.1
+    base = [row for row in _one_sleeve().rows if row.sleeve_id == "s1"][:2]
+    rows = [
+        replace(base[0], flow_in=D("1000"), flow_out=D("-200")),
+        replace(base[1], flow_in=D("500"), flow_out=D("0"), nav_end=D("1323.1")),
+    ]
+    mwr = sn._money_weighted(rows, D("0"))
+    assert mwr is not None and round(mwr, 10) == D("0.0201")
