@@ -116,9 +116,7 @@ def test_refresh_refuses_before_any_login(
     why: str,
 ) -> None:
     _published(tmp_path, release_id, entries)
-    monkeypatch.setattr(
-        required.release_archive, "latest", lambda root: root / "a1"
-    )
+    monkeypatch.setattr(required.release_archive, "latest", lambda root: root / "a1")
     called: list[str] = []
     monkeypatch.setattr(
         capture_refresh, "refresh_table", lambda *a, **k: called.append("login")
@@ -131,9 +129,9 @@ def test_refresh_refuses_before_any_login(
 
 
 def test_the_driver_records_the_list_and_nothing_verifies_without_it() -> None:
-    stages = json.loads(
-        (REPO / "ops/mvp2-release/release-stages.json").read_bytes()
-    )["stages"]
+    stages = json.loads((REPO / "ops/mvp2-release/release-stages.json").read_bytes())[
+        "stages"
+    ]
     by_id = {s["id"]: s for s in stages}
     assert "{tools}/capture_required_list.py" in by_id["release-record"]["argv"]
     assert by_id["release-record"]["requires"] == ["archive"]
@@ -147,14 +145,10 @@ def test_replay_flags_the_pages_missed_in_c7ac6f09() -> None:
     contract = json.loads(required.CONTRACT.read_bytes())
     for source in contract["sources"]:  # the contract as it was before this finding
         source["items"] = [
-            i
-            for i in source.get("items", ())
-            if i["id"] != "schwab_margin_history"
+            i for i in source.get("items", ()) if i["id"] != "schwab_margin_history"
         ]
     archive = Path(os.environ["QE_RELEASE_ARCHIVES"]) / "2026-12-18-c7ac6f09d80a"
-    entries = required.report(
-        required.read_set(required.Archive(archive)), contract
-    )
+    entries = required.report(required.read_set(required.Archive(archive)), contract)
     orphans = [e["pattern"] for e in entries if not e["source"]]
     assert "strategy_*_trading_system_settings.csv" in orphans
     assert any(p.startswith("schwab-history") for p in orphans)
@@ -163,7 +157,10 @@ def test_replay_flags_the_pages_missed_in_c7ac6f09() -> None:
 
 
 def test_a_newer_download_that_ends_earlier_is_warned(tmp_path: Path) -> None:
-    for run, day, last in (("kept", "2026-12-23", "12/17"), ("r1", "2026-12-28", "04/08")):
+    for run, day, last in (
+        ("kept", "2026-12-23", "12/17"),
+        ("r1", "2026-12-28", "04/08"),
+    ):
         folder = tmp_path / "s" / run
         folder.mkdir(parents=True)
         (folder / "t.csv").write_text(f"Date\n2026-{last.replace('/', '-')}\n")

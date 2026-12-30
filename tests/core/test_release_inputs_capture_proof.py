@@ -107,10 +107,16 @@ def test_capture_date_boundary_and_timezone() -> None:
 def test_a_closed_series_is_proved_from_its_end_not_from_a_later_cutoff() -> None:
     sha = "a" * 64
     later = "2027-03-31"
-    check_capture_proof(SIGNALS, sha, _proof(SIGNALS, sha, "2026-12-07T00:00:00Z"), later)
+    check_capture_proof(
+        SIGNALS, sha, _proof(SIGNALS, sha, "2026-12-07T00:00:00Z"), later
+    )
     with pytest.raises(ReleaseInputsError, match="before 2026-12-07"):
-        check_capture_proof(SIGNALS, sha, _proof(SIGNALS, sha, "2026-12-06T23:00:00Z"), later)
-    contract = json.loads((ROOT / "contracts/capture-sources-v1.json").read_text("utf-8"))
+        check_capture_proof(
+            SIGNALS, sha, _proof(SIGNALS, sha, "2026-12-06T23:00:00Z"), later
+        )
+    contract = json.loads(
+        (ROOT / "contracts/capture-sources-v1.json").read_text("utf-8")
+    )
     ends = {
         item["end"]["ends_on"]
         for source in contract["sources"]
@@ -118,6 +124,7 @@ def test_a_closed_series_is_proved_from_its_end_not_from_a_later_cutoff() -> Non
         for item in source["items"]
     }
     assert ends == {str(CAPTURE_PROOF_SERIES_ENDED[SIGNALS])}
+
 
 @pytest.mark.parametrize(
     "mutate",

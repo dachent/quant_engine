@@ -64,14 +64,20 @@ def main(argv: Sequence[str]) -> int:
     if argv[0] == "build":
         root, out = Path(argv[1]), Path(argv[2])
         doc = {d.name: inventory(d) for d in sorted(root.iterdir()) if d.is_dir()}
-        out.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+        out.write_text(
+            json.dumps(doc, indent=1, sort_keys=True) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
         return 0
     doc, root = json.loads(Path(argv[1]).read_text(encoding="utf-8")), Path(argv[2])
     total = 0
     for source_id in argv[3:] or sorted(doc):
         gaps = shortfalls(doc[source_id], root / source_id)
         total += len(gaps)
-        print(f"{'FAIL' if gaps else 'PASS'} {source_id}: {len(gaps)} of {len(doc[source_id])} short")
+        print(
+            f"{'FAIL' if gaps else 'PASS'} {source_id}: {len(gaps)} of {len(doc[source_id])} short"
+        )
         for name, reason in gaps:
             print(f"    {name}  {reason}")
     return 1 if total else 0

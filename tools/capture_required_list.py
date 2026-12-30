@@ -49,7 +49,13 @@ PROVIDERS = (
 REQUIRED = "capture-required-list.json"
 INVENTORY = "capture-inventory.json"
 # records a tool writes about downloads, never downloads themselves
-RECORDS = ("SHA256SUMS.txt", "generation.json", "capture-manifest.json", "*.parquet", "*.manifest.json")
+RECORDS = (
+    "SHA256SUMS.txt",
+    "generation.json",
+    "capture-manifest.json",
+    "*.parquet",
+    "*.manifest.json",
+)
 _SHA = re.compile(r"\b[0-9a-f]{64}\b")
 _STRING = re.compile(r'"((?:[^"\\\n]|\\.){3,400})"')
 _NAME = re.compile(r"[\w.() -]+\.(?:json|csv|txt|xlsx|html|har|xml|body|pdf|zip)\b")
@@ -153,8 +159,8 @@ def report(read: dict[str, str], contract: dict) -> list[dict]:
         for i in s.get("items", ())
     ]
     produces = {s["source_id"]: s.get("produces", ()) for s in contract["sources"]}
-    groups: dict[tuple[str, str, str | None, bool], list[str]] = collections.defaultdict(
-        list
+    groups: dict[tuple[str, str, str | None, bool], list[str]] = (
+        collections.defaultdict(list)
     )
     for path in read:
         name = PurePosixPath(path).name
@@ -164,7 +170,9 @@ def report(read: dict[str, str], contract: dict) -> list[dict]:
             (i for i, g in items if fnmatch.fnmatchcase(f"/{path}", f"*/{g}")), None
         )
         # a download is a file in a capture folder, which is named for its source
-        folder = next((p for p in PurePosixPath(path).parts[:-1] if p in produces), None)
+        folder = next(
+            (p for p in PurePosixPath(path).parts[:-1] if p in produces), None
+        )
         if source is None and folder:
             if any(fnmatch.fnmatchcase(name, g) for g in produces[folder]):
                 source = f"{folder}:run"
@@ -265,7 +273,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     cmd = commands.add_parser("record", help="the release driver's post-commit stage")
     cmd.add_argument("--config", type=Path, required=True)
     cmd.add_argument("--archive-root", type=Path, required=True)
-    cmd = commands.add_parser("replay", help="derive from an existing archive, write nothing there")
+    cmd = commands.add_parser(
+        "replay", help="derive from an existing archive, write nothing there"
+    )
     cmd.add_argument("--archive-root", type=Path, required=True)
     cmd.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)

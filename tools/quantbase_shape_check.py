@@ -24,7 +24,9 @@ def problems(payloads: Sequence[Any]) -> list[str]:
     for body in payloads:
         if not isinstance(body, dict):
             continue
-        props = body.get("pageProps") or (body.get("props") or {}).get("pageProps") or {}
+        props = (
+            body.get("pageProps") or (body.get("props") or {}).get("pageProps") or {}
+        )
         for field in REQUIRED:
             if field in props:
                 seen[field] = seen.get(field, False) or bool(props[field])
@@ -42,9 +44,18 @@ def page_payloads(cdp_url: str) -> list[Any]:
         page = pw.chromium.connect_over_cdp(cdp_url).contexts[0].new_page()
         responses: list[Any] = []
         page.on("response", lambda r: responses.append(r))
-        page.goto("https://app.getquantbase.com/fund/details/" + quote(PROBE_FUND), timeout=60000)
+        page.goto(
+            "https://app.getquantbase.com/fund/details/" + quote(PROBE_FUND),
+            timeout=60000,
+        )
         page.wait_for_timeout(15000)
-        payloads = [json.loads(page.evaluate("() => document.getElementById('__NEXT_DATA__').textContent"))]
+        payloads = [
+            json.loads(
+                page.evaluate(
+                    "() => document.getElementById('__NEXT_DATA__').textContent"
+                )
+            )
+        ]
         for response in responses:
             if "/_next/data/" in response.url:
                 try:
@@ -61,7 +72,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     found = problems(page_payloads(parser.parse_args(argv).cdp_url))
     if found:
         print("STOP QUANTBASE_SHAPE_CHANGED: " + "; ".join(found))
-        print("Do not capture. Update the converter and this list from what the site sends now.")
+        print(
+            "Do not capture. Update the converter and this list from what the site sends now."
+        )
         return 1
     print("PASS: the site sends every field the converter reads")
     return 0

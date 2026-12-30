@@ -228,7 +228,15 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         if (
             set(r) != {"id", "kind", "file", "tool", "end"}
             or set(end)
-            - {"rule", "field", "max_lag_days", "ends_on", "reason", "dated_by", "hands_over_to"}
+            - {
+                "rule",
+                "field",
+                "max_lag_days",
+                "ends_on",
+                "reason",
+                "dated_by",
+                "hands_over_to",
+            }
             or not ID_RE.fullmatch(r["id"])
             or r["id"] in out
             or r["kind"] not in ITEM_KINDS
@@ -1387,9 +1395,7 @@ def _capture_runs(
 def _first_date(path: Path, field: str | None) -> date | None:
     """The oldest ISO date in the named CSV column."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        days = [
-            str(row.get(field or "") or "")[:10] for row in csv.DictReader(stream)
-        ]
+        days = [str(row.get(field or "") or "")[:10] for row in csv.DictReader(stream)]
     try:
         return min((date.fromisoformat(d) for d in days if d), default=None)
     except ValueError:
@@ -1483,7 +1489,11 @@ def item_warnings(
     source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
 ) -> list[tuple[Item, str, str]]:
     """Items good enough to build on but short of the cutoff. Reported, never a stop."""
-    kw: dict[str, Any] = {"pins": pins, "evidence_root": evidence_root, "cutoff": cutoff}
+    kw: dict[str, Any] = {
+        "pins": pins,
+        "evidence_root": evidence_root,
+        "cutoff": cutoff,
+    }
     blocking = {item.item_id for item, _, _ in item_gaps(source, **kw)}
     strict = replace(
         source, items=tuple(replace(i, hands_over_to=None) for i in source.items)
@@ -1505,13 +1515,19 @@ def newer_ends_earlier(
         for root, captured_on, files in runs:
             for name in files:
                 path = root / name
-                if item.rule != "LAST_DATE" or not fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}") or not path.is_file():
+                if (
+                    item.rule != "LAST_DATE"
+                    or not fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}")
+                    or not path.is_file()
+                ):
                     continue
                 end = _last_date(path, item.field, captured_on)
                 if end is not None:
                     ends[captured_on] = max(end, ends.get(captured_on, end))
         if ends and ends[max(ends)] < max(ends.values()):
-            out.append((item, "NEWER_DOWNLOAD_ENDS_EARLIER", ends[max(ends)].isoformat()))
+            out.append(
+                (item, "NEWER_DOWNLOAD_ENDS_EARLIER", ends[max(ends)].isoformat())
+            )
     return out
 
 

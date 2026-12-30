@@ -43,7 +43,7 @@ try:  # run as a script or imported as ``tools.capture_refresh``
         Source,
         hash_files,
         item_gaps,
-    item_warnings,
+        item_warnings,
         load_sources,
         refresh_table,
     )
@@ -59,7 +59,7 @@ except ImportError:  # pragma: no cover
         Source,
         hash_files,
         item_gaps,
-    item_warnings,
+        item_warnings,
         load_sources,
         refresh_table,
     )

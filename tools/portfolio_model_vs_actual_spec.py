@@ -32,13 +32,13 @@ def _next_start(previous_end: date, previous_start: date) -> date:
     return day
 
 
-def build(previous: dict[str, Any], cutoff: str, tag: str) -> tuple[dict[str, Any], list[str]]:
+def build(
+    previous: dict[str, Any], cutoff: str, tag: str
+) -> tuple[dict[str, Any], list[str]]:
     """The new recipe (without pins) and the input keys it reads."""
 
     recipe = copy.deepcopy(previous["recipe"])
-    extends = [
-        op for s in recipe["strategies"] for op in s["ops"] if "end" in op
-    ]
+    extends = [op for s in recipe["strategies"] for op in s["ops"] if "end" in op]
     previous_cutoff = max(op["end"] for op in extends)
     if cutoff <= previous_cutoff:
         raise ValueError(f"cutoff {cutoff} is not after {previous_cutoff}")
@@ -51,7 +51,9 @@ def build(previous: dict[str, Any], cutoff: str, tag: str) -> tuple[dict[str, An
             continue
         if strategy["strategy_id"] in CHAINED:
             old_base, old_path = epoch["base_window"], epoch["epoch_path"]
-            start = _next_start(date.fromisoformat(epoch["end"]), date.fromisoformat(epoch["start"]))
+            start = _next_start(
+                date.fromisoformat(epoch["end"]), date.fromisoformat(epoch["start"])
+            )
             epoch.update(
                 base_window=epoch["full_window"],
                 full_window=epoch["full_window"].rsplit("_", 1)[0] + f"_{tag}",
@@ -62,10 +64,15 @@ def build(previous: dict[str, Any], cutoff: str, tag: str) -> tuple[dict[str, An
             )
             for key in ("columns", "columns_prefix"):
                 if key in epoch["components"]:
-                    epoch["components"][key] = epoch["components"][key].replace(old_path, epoch["epoch_path"])
+                    epoch["components"][key] = epoch["components"][key].replace(
+                        old_path, epoch["epoch_path"]
+                    )
             for op in ops:
                 if op["op"] == "window_bridge":
-                    op["drop_windows"] = [epoch["base_window"] if w == old_base else w for w in op["drop_windows"]]
+                    op["drop_windows"] = [
+                        epoch["base_window"] if w == old_base else w
+                        for w in op["drop_windows"]
+                    ]
         epoch["end"] = cutoff
         strategy["ops"] = ops
         used.add(epoch["input"])
@@ -76,7 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous-spec", type=Path, required=True)
     parser.add_argument("--cutoff", required=True)
-    parser.add_argument("--tag", required=True, help="suffix of the new chained windows")
+    parser.add_argument(
+        "--tag", required=True, help="suffix of the new chained windows"
+    )
     parser.add_argument("--audit-written", required=True)
     parser.add_argument("--input", action="append", default=[], metavar="KEY=PATH")
     parser.add_argument("--out", type=Path, required=True)
@@ -86,7 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     given = dict(item.split("=", 1) for item in args.input)
     missing = [k for k in used if k not in given or not Path(given[k]).is_file()]
     if missing:
-        raise SystemExit("model-vs-actual-spec: FAIL: missing --input " + ", ".join(missing))
+        raise SystemExit(
+            "model-vs-actual-spec: FAIL: missing --input " + ", ".join(missing)
+        )
     spec = {
         **previous,
         "audit_written": args.audit_written,

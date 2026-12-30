@@ -2587,6 +2587,7 @@ def _quantbase_rounding_slack(quantity: Decimal, price: Decimal) -> Decimal:
         slack += abs(price) * half
     return slack
 
+
 def _quantbase_roll_back(
     rollback: Mapping[str, Any],
     *,

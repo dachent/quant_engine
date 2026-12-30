@@ -4984,6 +4984,7 @@ def test_the_admitted_fx_generation_is_named_consistently() -> None:
     assert pin["generation_id"] in source["endpoint_or_artifact_selector"]
     assert pin["as_of"] == source["interval"]["observed_end"]
 
+
 @pytest.mark.parametrize(
     ("strategy_id", "effective"),
     [("grizzlybears-vtma", "2026-12-05"), ("tt-portfolio", "2026-12-07")],

@@ -54,8 +54,12 @@ def test_the_daily_epoch_refuses_inputs_that_stop_short() -> None:
     rows = ports.bridge(_ledger(), {}, "x")
     with pytest.raises(ports.PortError, match="do not reach"):
         ports.daily_gap(
-            "aif", rows, {DAYS[1]: 0.0, DAYS[2]: 0.0},
-            {DAYS[1]: 0.0, DAYS[2]: 0.0}, DAYS[1], "2026-03-05",
+            "aif",
+            rows,
+            {DAYS[1]: 0.0, DAYS[2]: 0.0},
+            {DAYS[1]: 0.0, DAYS[2]: 0.0},
+            DAYS[1],
+            "2026-03-05",
         )
 
 

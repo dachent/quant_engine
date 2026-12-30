@@ -70,9 +70,9 @@ def fx_table(patterns: Sequence[str]) -> dict[str, dict[str, float]]:
         for _, el in ET.iterparse(name, events=("start",)):
             if el.tag == "ConversionRate" and el.get("toCurrency") == "USD":
                 day = el.attrib["reportDate"]
-                rates[el.attrib["fromCurrency"]][
-                    f"{day[:4]}-{day[4:6]}-{day[6:8]}"
-                ] = float(el.attrib["rate"])
+                rates[el.attrib["fromCurrency"]][f"{day[:4]}-{day[4:6]}-{day[6:8]}"] = (
+                    float(el.attrib["rate"])
+                )
     return dict(rates)
 
 
@@ -220,9 +220,7 @@ def link(
     return account - 1, model - 1, total
 
 
-def _strategy_returns(
-    ledger: Mapping[str, Any], strategy_id: str
-) -> dict[str, float]:
+def _strategy_returns(ledger: Mapping[str, Any], strategy_id: str) -> dict[str, float]:
     return {
         r["date"]: float(r["return"])
         for r in ledger["strategy_returns"]
@@ -599,14 +597,13 @@ def volatis(
     )
     level, rows = model, []
     for name, ln in steps:
-        rows.append(
-            (name, 100 * (math.exp(level + ln) - math.exp(level)))
-        )
+        rows.append((name, 100 * (math.exp(level + ln) - math.exp(level))))
         level += ln
     account_pct, model_pct = 100 * math.expm1(net), 100 * math.expm1(model)
     rows.append(
         ("residual_unexplained", account_pct - model_pct - sum(v for _, v in rows))
     )
+
     def level_at(kind: int, day: str) -> float:
         out = 0.0
         for start, stop, weights, pins, levels in marks:
@@ -729,7 +726,9 @@ def qsi_week(
             return float(row["Open"])
         if key == "raw_close":
             return float(row["Close"])
-        adjust = 1.0 if key == "close" else float(row["Adj Close"]) / float(row["Close"])
+        adjust = (
+            1.0 if key == "close" else float(row["Adj Close"]) / float(row["Close"])
+        )
         return float(row["Adj Close"] if key == "close" else row["Open"] * adjust)
 
     before = _last(prices["BIL"], previous)
@@ -818,9 +817,7 @@ def qsi_week(
             1 + sum(target[s] * new[s] for s in QSI_TICKERS)
         ) - 1
         q_old, q_new = quantities(a, previous), quantities(a, week)
-        held = {
-            s: q_old[s] * price(s, before, "raw_close") / nav0 for s in QSI_TICKERS
-        }
+        held = {s: q_old[s] * price(s, before, "raw_close") / nav0 for s in QSI_TICKERS}
         pre = deviation(held, prior, old)
         moved = sum(held[s] * old[s] for s in QSI_TICKERS)
         value = {
@@ -832,9 +829,7 @@ def qsi_week(
             day = t["event_date"]
             if day <= previous:
                 continue
-            ref = price(
-                t["symbol"], day, "raw_close" if friday(day) else "raw_open"
-            )
+            ref = price(t["symbol"], day, "raw_close" if friday(day) else "raw_open")
             sign = 1 if t["kind"] == "Buy" else -1
             slippage -= (
                 sign

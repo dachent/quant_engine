@@ -21,13 +21,18 @@ BINDS_THE_CONTRACT = (  # these record the contract's own hashes
     "tests/core/test_portfolio_financial_mvp_contract.py",
 )
 
+
 def _read(generation: Path) -> tuple[dict[tuple[str, str], str], dict[str, str], dict]:
     with (generation / "rates.csv").open(encoding="utf-8", newline="") as stream:
         rates = {(r["date"], r["currency"]): r["rate"] for r in csv.DictReader(stream)}
     ids = {"generation": generation.name}
     for name in ("generation.json", "catalog.json", "rates.csv"):
         ids[name] = hashlib.sha256((generation / name).read_bytes()).hexdigest()
-    return rates, ids, json.loads((generation / "catalog.json").read_text(encoding="utf-8"))
+    return (
+        rates,
+        ids,
+        json.loads((generation / "catalog.json").read_text(encoding="utf-8")),
+    )
 
 
 def repin(old: Path, new: Path, cutoff: str, text: str) -> str:
@@ -35,12 +40,16 @@ def repin(old: Path, new: Path, cutoff: str, text: str) -> str:
     new_rates, new_ids, catalog = _read(new)
     changed = sorted(k for k, v in old_rates.items() if new_rates.get(k) != v)
     if changed:
-        raise SystemExit(f"STOP FX_HISTORY_CHANGED: {len(changed)} rate(s), first {changed[0]}")
+        raise SystemExit(
+            f"STOP FX_HISTORY_CHANGED: {len(changed)} rate(s), first {changed[0]}"
+        )
     coverage = catalog["coverage"]
     if coverage["observed_end"] < cutoff or coverage["known_gaps"]:
         raise SystemExit(f"STOP FX_SHORT_OR_GAPPED: ends {coverage['observed_end']}")
     if old_ids["generation"] not in text:
-        raise SystemExit("STOP FX_PIN_NOT_FOUND: the first argument is not the pinned generation")
+        raise SystemExit(
+            "STOP FX_PIN_NOT_FOUND: the first argument is not the pinned generation"
+        )
     for key, value in old_ids.items():
         text = text.replace(value, new_ids[key])
     ends = (old_catalog["coverage"]["observed_end"], coverage["observed_end"])
@@ -66,7 +75,9 @@ def main(argv: Sequence[str]) -> int:
         return hashlib.sha256(raw).hexdigest(), mvp.contract_digest(json.loads(raw))
 
     before = hashes()
-    path.write_bytes(repin(old, new, cutoff, path.read_bytes().decode("utf-8")).encode("utf-8"))
+    path.write_bytes(
+        repin(old, new, cutoff, path.read_bytes().decode("utf-8")).encode("utf-8")
+    )
     after = hashes()
     for name in BINDS_THE_CONTRACT:
         text = (REPO / name).read_bytes()
@@ -76,6 +87,7 @@ def main(argv: Sequence[str]) -> int:
     mvp.main(["generate", "--output-root", str(REPO / "generated" / "financial-mvp")])
     print(f"pinned FX generation {new.name[:12]} through {cutoff}")
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))

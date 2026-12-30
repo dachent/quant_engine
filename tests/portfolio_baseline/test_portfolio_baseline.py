@@ -5240,6 +5240,7 @@ def test_n56_catalog_version_two_only_when_custody_cash_is_present() -> None:
 # repository's real contract bytes; only the custody admission gate, which needs a
 # published admission receipt, is replaced by a gate that returns the real contract.
 
+
 def _e3_real_contract() -> dict[str, Any]:
     return json.loads(
         (

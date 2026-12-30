@@ -68,9 +68,7 @@ def test_refusal_17_the_stage_gives_the_validator_the_previous_release() -> None
     """Payload size is judged by the validator, relative to the last release (#893)."""
 
     graph = Path(__file__).resolve().parents[2] / "ops/mvp2-release/release-stages.json"
-    [stage] = [
-        s for s in json.loads(graph.read_bytes())["stages"] if s["id"] == "g2"
-    ]
+    [stage] = [s for s in json.loads(graph.read_bytes())["stages"] if s["id"] == "g2"]
     argv = stage["validator_argv"]
     assert argv[argv.index("--release-pointer") + 1] == (
         "{coordination_root}/CURRENT_RELEASE.json"
