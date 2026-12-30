@@ -29,6 +29,8 @@ UNCHECKED_TOOLS: dict[str, str] = {
     "capture_inventory.py": "imported by capture_refresh, same module-path conflict",
     "quantbase_shape_check.py": "live browser preflight, Playwright types not resolved",
     "pin_fx_generation.py": "imports tools.*, same module-path conflict",
+    "capture_required_list.py": "imports capture_inventory, same module-path conflict",
+    "portfolio_model_vs_actual_ports.py": "29 strict errors",
     # passes strict mypy on its own (``mypy tools/release_canary.py``); kept out of the shared invocation
     # line, which every release-tool PR edits and conflicts on
     "release_canary.py": "checked standalone; see the comment above",

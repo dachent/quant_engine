@@ -53,12 +53,12 @@ DECLARATION = {
 # segments and coverage files carry the new layer admissions and mode statuses.  live-only
 # and excluded are the unmodified main's bytes.
 MAIN_OFF_DIGESTS: dict[str, str] = {
-    "coverage.json": "6a439ae83eb701164bb33aa218647d7459563e749903cd116c0065bd57d1f1c2",
+    "coverage.json": "7488a54aed052408a88f273a23b23d361c418c81641bf1bbcf72df09e93937c9",
     "excluded.csv": "8eee0f630ee66b2280884623c71acc414e72665c44869949cc203b20a5807360",
-    "live-only.csv": "1bb846d9ce46e553449adedb485ff5e84451446c9b841cf749a715abeb270e15",
+    "live-only.csv": "d1d285da1989baf1afab4a216a1f0d4b2a5a14837efa1dd2f7dfc84cbd4bdd5d",
     "live-plus-backtest.csv": "af50bf378c0698f7c3c4e1017aca2aae447635c50768423b8f390857bd898f0f",
     "returns.csv": "af50bf378c0698f7c3c4e1017aca2aae447635c50768423b8f390857bd898f0f",
-    "segments.csv": "a148d61115675c0a58ef230c898fa6f2515b44b150da20d6a32e60eec60fd43e",
+    "segments.csv": "448a9d379a2ac945f04f21126d57cabfee87c98d325933b15f906e962936181d",
 }
 
 

@@ -1,6 +1,7 @@
 """Retained input authority may change only source selection, never calculations."""
 
 from copy import deepcopy
+from datetime import date, timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -155,7 +156,8 @@ def test_crosswalk_rejects_cutoff_after_selected_baseline() -> None:
             ROOT / "contracts/account-strategy-current-epoch-crosswalk-v1.json"
         ).read_bytes()
     )
-    crosswalk["calculation_cutoff_date"] = "2026-12-19"
+    after = date.fromisoformat(crosswalk["calculation_cutoff_date"]) + timedelta(1)
+    crosswalk["calculation_cutoff_date"] = after.isoformat()
     with pytest.raises(reporter.ReportValidationError, match="cutoff"):
         reporter._validate_current_epoch_crosswalk(crosswalk)
 
