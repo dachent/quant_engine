@@ -196,6 +196,9 @@ def _nav_numbers(
 
 
 _LOT_VALUE_TOLERANCE = Decimal(1)
+# LOT quantities are printed to 9 decimals and their SUMMARY to 4: after a reverse split the
+# fractional lots add up to e.g. 28.444400002 against 28.4444.
+_LOT_QUANTITY_TOLERANCE = Decimal("0.00000001")
 
 
 def _lot_coverage_gaps(sections: list[ET.Element]) -> int:
@@ -238,7 +241,7 @@ def _lot_coverage_gaps(sections: list[ET.Element]) -> int:
         covering = summary.get(key)
         if (
             covering is None
-            or quantity != covering[0]
+            or abs(quantity - covering[0]) > _LOT_QUANTITY_TOLERANCE
             or abs(value - covering[1]) > _LOT_VALUE_TOLERANCE
         ):
             gaps += 1

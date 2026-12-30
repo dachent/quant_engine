@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import pytest
 import provider_ledger as ledger
@@ -41,6 +42,7 @@ from quant_engine.ibkr import (
     reconcile_tws_snapshot,
     stage_generation_candidate,
 )
+from quant_engine.ibkr.flex import _lot_coverage_gaps
 
 
 def _xml(
@@ -3783,3 +3785,27 @@ def test_a_declared_non_trading_day_with_a_statement_is_refused(tmp_path: Path) 
         ibkr_generation._flex_history_coverage(
             statements, {"RAW-A": "account-aaaa"}, non_trading_days=frozenset({day})
         )
+
+
+def test_lot_quantities_may_differ_from_the_summary_only_by_print_rounding() -> None:
+    """Fractional lots after a reverse split sum to 28.444400002 against 28.4444."""
+
+    def section(second: str) -> list[ET.Element]:
+        rows = (
+            ("SUMMARY", "28.4444", "58.03"),
+            ("LOT", "18.222193750", "37.18"),
+            ("LOT", second, "20.85"),
+        )
+        return [
+            ET.fromstring(
+                "<OpenPositions>"
+                + "".join(
+                    f'<OpenPosition levelOfDetail="{level}" conid="1" position="{position}" positionValue="{value}"/>'
+                    for level, position, value in rows
+                )
+                + "</OpenPositions>"
+            )
+        ]
+
+    assert _lot_coverage_gaps(section("10.222206252")) == 0
+    assert _lot_coverage_gaps(section("10.222106250")) == 1
