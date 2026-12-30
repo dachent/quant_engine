@@ -152,7 +152,10 @@ def report(read: dict[str, str], contract: dict) -> list[dict]:
         for s in contract["sources"]
         for i in s.get("items", ())
     ]
-    groups: dict[tuple[str, str, str | None], list[str]] = collections.defaultdict(list)
+    produces = {s["source_id"]: s.get("produces", ()) for s in contract["sources"]}
+    groups: dict[tuple[str, str, str | None, bool], list[str]] = collections.defaultdict(
+        list
+    )
     for path in read:
         name = PurePosixPath(path).name
         if any(fnmatch.fnmatchcase(name, g) for g in RECORDS):
@@ -160,18 +163,24 @@ def report(read: dict[str, str], contract: dict) -> list[dict]:
         source = next(
             (i for i, g in items if fnmatch.fnmatchcase(f"/{path}", f"*/{g}")), None
         )
-        groups[provider(path), pattern(name), source].append(path)
+        # a download is a file in a capture folder, which is named for its source
+        folder = next((p for p in PurePosixPath(path).parts[:-1] if p in produces), None)
+        if source is None and folder:
+            if any(fnmatch.fnmatchcase(name, g) for g in produces[folder]):
+                source = f"{folder}:run"
+        groups[provider(path), pattern(name), source, folder is not None].append(path)
     return [
         {
             "provider": who,
             "pattern": what,
             "source": source,
+            "captured": captured,
             "count": len(paths),
             "example": sorted(paths)[0],
             "named_by": read[sorted(paths)[0]],
         }
-        for (who, what, source), paths in sorted(
-            groups.items(), key=lambda g: (g[0][0], g[0][1], g[0][2] or "")
+        for (who, what, source, captured), paths in sorted(
+            groups.items(), key=lambda g: (g[0][0], g[0][1], g[0][2] or "", g[0][3])
         )
     ]
 
@@ -232,7 +241,15 @@ def check(data_root: Path) -> Path:
             "the required list is older than the last published release "
             f"{published['release_id'][:12]}"
         )
-    orphans = [e for e in required["entries"] if not e["source"]]
+    unsourced = [e for e in required["entries"] if not e["source"]]
+    orphans = [e for e in unsourced if e.get("captured", True)]
+    # outside a capture folder, build outputs and carried history cannot be told apart
+    if len(unsourced) > len(orphans):
+        print(
+            f"WARNING {len(unsourced) - len(orphans)} file patterns the last release read "
+            f"from outside a capture folder have no capture source: {archive / REQUIRED}",
+            file=sys.stderr,
+        )
     if orphans:
         lines = [f"  {e['provider']}  {e['pattern']}  ({e['count']})" for e in orphans]
         raise GateError(

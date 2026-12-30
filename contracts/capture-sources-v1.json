@@ -37,7 +37,7 @@
  },
  "sources": [
   {
-   "source_id": "schwab_balances_nav",
+   "source_id": "schwab_balances_nav", "produces": ["*.json"],
    "provider": "SCHWAB",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -82,7 +82,7 @@
    ]
   },
   {
-   "source_id": "schwab_daily_cash",
+   "source_id": "schwab_daily_cash", "produces": ["schwab-*.json"],
    "provider": "SCHWAB",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -120,7 +120,7 @@
    ]
   },
   {
-   "source_id": "john_hancock_nav",
+   "source_id": "john_hancock_nav", "produces": ["stmt-*.pdf", "stmt-*.PDF"],
    "provider": "JOHN_HANCOCK",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -219,7 +219,7 @@
    ]
   },
   {
-   "source_id": "matrixport_margin",
+   "source_id": "matrixport_margin", "produces": ["*"],
    "provider": "MATRIXPORT",
    "transport": "CREDENTIAL_MANAGER",
    "source_kind": "owner-login-or-credential-manager",
@@ -406,7 +406,7 @@
    ]
   },
   {
-   "source_id": "tt_qsi_series",
+   "source_id": "tt_qsi_series", "produces": ["tt-*__*.json", "tt-*__*.txt", "portfolio-comp.json"],
    "provider": "TURINGTRADER",
    "transport": "PUBLIC_HTTP",
    "credential_ref": null,
@@ -448,7 +448,7 @@
    ]
   },
   {
-   "source_id": "vtma_volatis_robuxio_models",
+   "source_id": "vtma_volatis_robuxio_models", "produces": ["*.csv"],
    "provider": "QUANTBASE",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -531,7 +531,7 @@
    ]
   },
   {
-   "source_id": "yahoo_market_data",
+   "source_id": "yahoo_market_data", "produces": ["yahoo-*.json"],
    "provider": "MARKET_DATA",
    "transport": "PUBLIC_HTTP",
    "credential_ref": null,

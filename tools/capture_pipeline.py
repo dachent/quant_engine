@@ -59,7 +59,7 @@ ITEM_KINDS = (
 )  # fmt: skip
 END_RULES = ("LAST_DATE", "ON_CUTOFF", "CAPTURED", "ENDED")
 SOURCE_KEYS = set(REQUIRED_KEYS) | {
-    "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params",
+    "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params", "produces",
 }  # fmt: skip
 ID_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
 SECRET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")

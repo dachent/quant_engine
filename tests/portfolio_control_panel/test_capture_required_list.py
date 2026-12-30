@@ -62,6 +62,24 @@ def test_the_list_follows_references_to_pages_without_an_item(tmp_path: Path) ->
     } <= missing
 
 
+def test_only_downloads_stop_a_refresh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contract = {"sources": [{"source_id": "s", "produces": ["*.csv"], "items": []}]}
+    read = {"ev/s/r1/a.csv": "", "ev/s/r1/b.har": "", "world/ws/app.js": ""}
+    entries = required.report(read, contract)
+    assert {e["pattern"]: (e["captured"], e["source"]) for e in entries} == {
+        "a.csv": (True, "s:run"),
+        "b.har": (True, None),
+        "app.js": (False, None),
+    }
+    built = [e for e in entries if not e["captured"]]
+    _published(tmp_path, "r1", built)
+    monkeypatch.setattr(required.release_archive, "latest", lambda root: root / "a1")
+    required.check(tmp_path)
+    assert "WARNING 1 file patterns" in capsys.readouterr().err
+
+
 def _published(root: Path, release_id: str, entries: list | None) -> None:
     pointer = root / "dataPortfolio" / "releases-refresh-2026"
     pointer.mkdir(parents=True)
@@ -140,7 +158,8 @@ def test_replay_flags_the_pages_missed_in_c7ac6f09() -> None:
     orphans = [e["pattern"] for e in entries if not e["source"]]
     assert "strategy_*_trading_system_settings.csv" in orphans
     assert any(p.startswith("schwab-history") for p in orphans)
-    assert any(p.startswith("fund_") for p in orphans)
+    fund = [e for e in entries if e["pattern"].startswith("fund_") and e["captured"]]
+    assert fund and all(e["source"] for e in fund)  # one Quantbase run writes them
 
 
 def test_a_newer_download_that_ends_earlier_is_warned(tmp_path: Path) -> None:
