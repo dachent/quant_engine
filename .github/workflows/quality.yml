@@ -299,6 +299,8 @@ jobs:
           tools/zero_financing_replay.py
           tools/ibkr_overlap_equivalences.py
           tools/event_completeness.py
+          tools/p123_settings_check.py
+          tools/portfolio_model_vs_actual_spec.py
           tools/check_new_commit_owner_shapes.py
       - name: Resolve controller graph change range
         id: controller_graph_range

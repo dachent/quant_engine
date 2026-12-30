@@ -35,9 +35,10 @@
   "CAPTURED": "the file carries no date of its own: dated_by names the item of the same run whose date reaches the cutoff; without dated_by (French only) the capture day does, for the stated reason",
   "ENDED": "the item legitimately ends early: its end reaches ends_on, for the stated reason"
  },
+ "provider_labels": ["schwab", "p123", "ibkr", "matrixport", "quantbase", "composer", "john_hancock", "grizzly", "yahoo", "french", "robuxio", "qsi", "tt_"],
  "sources": [
   {
-   "source_id": "schwab_balances_nav",
+   "source_id": "schwab_balances_nav", "produces": ["*.json"],
    "provider": "SCHWAB",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -82,7 +83,7 @@
    ]
   },
   {
-   "source_id": "schwab_daily_cash",
+   "source_id": "schwab_daily_cash", "produces": ["schwab-*.json"],
    "provider": "SCHWAB",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -106,11 +107,21 @@
    "admits": [],
    "owner_declared_ok": false,
    "items": [
+    {
+     "id": "schwab_margin_history",
+     "kind": "cash",
+     "file": "schwab-history-*.txt",
+     "tool": "tools/schwab_zf_capture.py",
+     "end": {
+      "rule": "LAST_DATE",
+      "field": "ET, "
+     }
+    },
     {"id": "schwab_cash_balances", "kind": "cash", "file": "schwab-balances-*.txt", "tool": "tools/capture_stages/recorders.py", "end": {"rule": "LAST_DATE", "field": "ET, "}}
    ]
   },
   {
-   "source_id": "john_hancock_nav",
+   "source_id": "john_hancock_nav", "produces": ["stmt-*.pdf", "stmt-*.PDF"],
    "provider": "JOHN_HANCOCK",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -209,7 +220,7 @@
    ]
   },
   {
-   "source_id": "matrixport_margin",
+   "source_id": "matrixport_margin", "produces": ["*"],
    "provider": "MATRIXPORT",
    "transport": "CREDENTIAL_MANAGER",
    "source_kind": "owner-login-or-credential-manager",
@@ -357,10 +368,10 @@
     {"id": "p123_1853545_returns", "kind": "returns", "file": "strategy_1853545_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "p123_1853545_trades", "kind": "trades", "file": "strategy_1853545_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1853545_returns"}},
     {"id": "p123_1853545_holdings", "kind": "holdings", "file": "strategy_1853545_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1853545_returns"}},
-    {"id": "p123_1853549_returns", "kind": "returns", "file": "strategy_1853549_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
-    {"id": "p123_1853549_trades", "kind": "trades", "file": "strategy_1853549_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1853549_returns"}},
-    {"id": "p123_1853549_holdings", "kind": "holdings", "file": "strategy_1853549_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1853549_returns"}},
-    {"id": "p123_1853549_dated_holdings", "kind": "holdings", "file": "book_1853549_port_summary.html", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Quick Stats as of"}},
+    {"id": "p123_1853549_returns", "kind": "returns", "file": "strategy_1853549_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date", "hands_over_to": "p123_1853536_returns", "reason": "backtest twin: the panel reads it only before the live book 1853536 begins"}},
+    {"id": "p123_1853549_trades", "kind": "trades", "file": "strategy_1853549_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1853549_returns", "hands_over_to": "p123_1853536_returns", "reason": "backtest twin: the panel reads it only before the live book 1853536 begins"}},
+    {"id": "p123_1853549_holdings", "kind": "holdings", "file": "strategy_1853549_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1853549_returns", "hands_over_to": "p123_1853536_returns", "reason": "backtest twin: the panel reads it only before the live book 1853536 begins"}},
+    {"id": "p123_1853549_dated_holdings", "kind": "holdings", "file": "book_1853549_port_summary.html", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Quick Stats as of", "hands_over_to": "p123_1853536_returns", "reason": "backtest twin: the panel reads it only before the live book 1853536 begins"}},
     {"id": "p123_1886955_returns", "kind": "returns", "file": "strategy_1886955_perf.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "p123_1886955_trades", "kind": "trades", "file": "strategy_1886955_transactions.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1886955_returns"}},
     {"id": "p123_1886955_holdings", "kind": "holdings", "file": "strategy_1886955_holdings.csv", "tool": "tools/p123_cdp_fetcher.py", "end": {"rule": "CAPTURED", "dated_by": "p123_1886955_returns"}},
@@ -396,7 +407,7 @@
    ]
   },
   {
-   "source_id": "tt_qsi_series",
+   "source_id": "tt_qsi_series", "produces": ["tt-*__*.json", "tt-*__*.txt", "portfolio-comp.json"],
    "provider": "TURINGTRADER",
    "transport": "PUBLIC_HTTP",
    "credential_ref": null,
@@ -438,7 +449,7 @@
    ]
   },
   {
-   "source_id": "vtma_volatis_robuxio_models",
+   "source_id": "vtma_volatis_robuxio_models", "produces": ["*.csv"],
    "provider": "QUANTBASE",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -521,7 +532,7 @@
    ]
   },
   {
-   "source_id": "yahoo_market_data",
+   "source_id": "yahoo_market_data", "produces": ["yahoo-*.json"],
    "provider": "MARKET_DATA",
    "transport": "PUBLIC_HTTP",
    "credential_ref": null,

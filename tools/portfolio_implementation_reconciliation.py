@@ -27,6 +27,7 @@ from xml.etree import ElementTree
 import pyarrow.parquet as parquet  # type: ignore[import-untyped]
 
 from quant_engine.core import (
+    is_nyse_trading_day,
     InterpreterRefusal,
     last_nyse_trading_day,
     require_current_interpreter,
@@ -1244,14 +1245,13 @@ def tt_capture_bound_utc(cutoff: date) -> datetime:
 
     TuringTrader publishes a trading day's data the next morning, so the capture for a Friday
     cutoff is taken on the weekend; live holdings do not change until the next regular session
-    opens.  The bound is the next weekday after ``cutoff`` at 13:30Z (the earliest US open).
-    Holidays are ignored: a holiday next weekday only makes the true open later, so the bound is
-    never late, and can only refuse a capture that would have been valid.  The same rule is in
+    opens.  The bound is the next NYSE trading day after ``cutoff`` at 13:30Z (the earliest US
+    open).  The same rule is in
     tools/tt_source_manifest_builder.py (a test keeps the two equal).
     """
 
     day = cutoff + timedelta(days=1)
-    while day.weekday() >= 5:
+    while not is_nyse_trading_day(day):
         day += timedelta(days=1)
     return datetime.combine(day, time(13, 30), tzinfo=timezone.utc)
 

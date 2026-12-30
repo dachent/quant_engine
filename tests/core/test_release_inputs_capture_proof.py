@@ -17,6 +17,7 @@ import pytest
 from quant_engine.core.release_inputs import (
     CAPTURE_PROOF_LAG_DAYS,
     CAPTURE_PROOF_SCHEMA,
+    CAPTURE_PROOF_SERIES_ENDED,
     ReleaseInputsError,
     build_manifest,
     capture_proof_entry,
@@ -101,6 +102,28 @@ def test_capture_date_boundary_and_timezone() -> None:
         check_capture_proof(
             SIGNALS, sha, _proof(SIGNALS, sha, "2000-02-09T00:00:00"), NEW
         )
+
+
+def test_a_closed_series_is_proved_from_its_end_not_from_a_later_cutoff() -> None:
+    sha = "a" * 64
+    later = "2027-03-31"
+    check_capture_proof(
+        SIGNALS, sha, _proof(SIGNALS, sha, "2026-12-07T00:00:00Z"), later
+    )
+    with pytest.raises(ReleaseInputsError, match="before 2026-12-07"):
+        check_capture_proof(
+            SIGNALS, sha, _proof(SIGNALS, sha, "2026-12-06T23:00:00Z"), later
+        )
+    contract = json.loads(
+        (ROOT / "contracts/capture-sources-v1.json").read_text("utf-8")
+    )
+    ends = {
+        item["end"]["ends_on"]
+        for source in contract["sources"]
+        if source["source_id"] == "grizzlybulls_signals"
+        for item in source["items"]
+    }
+    assert ends == {str(CAPTURE_PROOF_SERIES_ENDED[SIGNALS])}
 
 
 @pytest.mark.parametrize(

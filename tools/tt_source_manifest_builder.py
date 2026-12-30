@@ -32,7 +32,11 @@ import shutil
 import sys
 from typing import Any, Final, Mapping, Sequence
 
-from quant_engine.core import InterpreterRefusal, require_current_interpreter
+from quant_engine.core import (
+    InterpreterRefusal,
+    is_nyse_trading_day,
+    require_current_interpreter,
+)
 from quant_engine.turingtrader import SourceManifestError, build_source_manifest
 
 
@@ -202,7 +206,7 @@ def capture_bound_utc(cutoff: date) -> datetime:
     """
 
     day = cutoff + timedelta(days=1)
-    while day.weekday() >= 5:
+    while not is_nyse_trading_day(day):
         day += timedelta(days=1)
     return datetime.combine(day, time(13, 30), tzinfo=timezone.utc)
 

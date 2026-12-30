@@ -21,7 +21,7 @@ Tools clone (Path A): a second central clone at the branch with the new tools, n
 ## 2. Cutoff and freshness
 Cutoff D = end of the last complete NYSE session when the refresh starts (`release_cycle_manifest.py` computes the check from `refresh_started_at_utc`). Then the table of every source and the logins needed:
 ```bash
-python tools/capture_refresh.py --cutoff <D> --pins <pins.json> --evidence-root <dir>   # one row per missing item
+python tools/capture_refresh.py --data-root <data root> --cutoff <D> --pins <pins.json> --evidence-root <dir>   # one row per missing item
 # exit 3: owner logins needed (Schwab web, Portfolio123, Quantbase, GrizzlyBulls); exit 4: ready to capture
 ```
 Capture, record and gate exactly as in `docs/period-refresh-runbook.md` section 1; build nothing before its table says `ITEMS COMPLETE`.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import date, timedelta
 from decimal import Decimal
 import hashlib
 import importlib.util
@@ -23,6 +24,16 @@ from quant_engine.core import (
     stage_generation_bundle,
 )
 from quant_engine.core.contracts import canonical_json_bytes
+
+
+# moved each cycle with the committed crosswalk, never typed here
+CUTOFF = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "contracts/account-strategy-current-epoch-crosswalk-v1.json"
+    ).read_bytes()
+)["calculation_cutoff_date"]
+DAY_AFTER_CUTOFF = (date.fromisoformat(CUTOFF) + timedelta(1)).isoformat()
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -168,8 +179,8 @@ def _verified_schema9_epoch_bundle(
     tmp_path: Path,
     *,
     manifest_schema_version: int = 9,
-    manifest_cutoff: str = "2026-12-18",
-    calculation_cutoff: str = "2026-12-18",
+    manifest_cutoff: str = CUTOFF,
+    calculation_cutoff: str = CUTOFF,
     verification_mutation: str | None = None,
     manifest_mutation: str | None = None,
     authority_graph_mutation: str | None = None,
@@ -302,7 +313,7 @@ def _verified_schema9_epoch_bundle(
             manifest_row.update(
                 {
                     "start": "2026-12-16",
-                    "end": "2026-12-18",
+                    "end": CUTOFF,
                     "opening_capital": "100",
                     "deposits": "0",
                     "internal_in": "0",
@@ -324,7 +335,7 @@ def _verified_schema9_epoch_bundle(
                         "links": [
                             {
                                 "start_date": "2026-12-16",
-                                "end_date": "2026-12-18",
+                                "end_date": CUTOFF,
                                 "base_nav": "100",
                                 "beginning_flow": "0",
                                 "ending_nav": "101",
@@ -404,7 +415,7 @@ def _verified_schema9_epoch_bundle(
     ) -> dict[str, object]:
         return {
             "artifact_id": artifact_id,
-            "as_of_date": "2026-12-18",
+            "as_of_date": CUTOFF,
             "schema": {"name": schema_name, "version": schema_version},
             "sha256": marker * 64,
             "size_bytes": int(marker, 16) + 1,
@@ -451,7 +462,7 @@ def _verified_schema9_epoch_bundle(
                 "classification_policy": {
                     "policy_id": "FLOW_CLASSIFICATION_V1",
                     "policy_version": "1",
-                    "policy_as_of_date": "2026-12-18",
+                    "policy_as_of_date": CUTOFF,
                     "policy_sha256": "8" * 64,
                 },
             },
@@ -580,7 +591,7 @@ def _verified_schema9_epoch_bundle(
                 "record_id": f"r3-nav-{day}",
                 "value_basis": "ACCOUNT_VALUE",
             }
-            for day, value in (("2026-12-16", "50"), ("2026-12-18", "42"))
+            for day, value in (("2026-12-16", "50"), (CUTOFF, "42"))
         ]
     )
     r3_flows = (
@@ -593,10 +604,10 @@ def _verified_schema9_epoch_bundle(
                 "blocker_code": None,
                 "classification_status": "CLASSIFIED",
                 "disposition": "EXTERNAL",
-                "event_date": "2026-12-18",
+                "event_date": CUTOFF,
                 "event_id": "classified-flow:r3-withdrawal",
                 "flow_type": "WITHDRAWAL",
-                "nav_recognition_date": "2026-12-18",
+                "nav_recognition_date": CUTOFF,
                 "source_record_id": "r3-withdrawal",
             }
         ]
@@ -629,7 +640,7 @@ def _verified_schema9_epoch_bundle(
                     },
                     {
                         "account_id": row["account_id"],
-                        "as_of_date": "2026-12-18",
+                        "as_of_date": CUTOFF,
                         "record_id": "volatis-nav-closing",
                         "value": "101",
                     },
@@ -705,11 +716,11 @@ def _verified_schema9_epoch_bundle(
             for row in calculation_rows
             if row["epoch"]["strategy_id"] == "volatis-strategy"
         )
-        funded_row["nav_observations"][-1]["as_of_date"] = "2026-12-19"
+        funded_row["nav_observations"][-1]["as_of_date"] = DAY_AFTER_CUTOFF
     calculation_payload = {
         "schema_version": 4,
         "artifact_id": "authority/calculation-inputs.json",
-        "as_of_date": "2026-12-18",
+        "as_of_date": CUTOFF,
         "accounting_currency": "USD",
         "calculation_ledger": {
             "calculation_cutoff_date": calculation_cutoff,
@@ -855,7 +866,7 @@ def _verified_schema9_epoch_bundle(
     )
     raw_evidence_artifact = {
         "artifact_id": "raw/synthetic-provider-evidence.json",
-        "as_of_date": "2026-12-18",
+        "as_of_date": CUTOFF,
         "schema": {"name": "synthetic-provider-evidence", "version": "1"},
         "sha256": "1" * 64,
         "size_bytes": 1,
@@ -896,9 +907,9 @@ def _verified_schema9_epoch_bundle(
             "source_account_identity_sha256"
         ],
         "requested_start": funded_assignment["effective_start"],
-        "requested_end": "2026-12-18",
+        "requested_end": CUTOFF,
         "covered_start": funded_assignment["effective_start"],
-        "covered_end": "2026-12-18",
+        "covered_end": CUTOFF,
         "required_categories": ["CASH"],
         "completed_categories": ["CASH"],
         "unavailable_categories": [],
@@ -919,7 +930,7 @@ def _verified_schema9_epoch_bundle(
             "nav": {
                 "row_count": 0 if static_closed_epoch else 3,
                 "first_date": None if static_closed_epoch else "2026-12-16",
-                "last_date": None if static_closed_epoch else "2026-12-18",
+                "last_date": None if static_closed_epoch else CUTOFF,
             },
             "flows": {"row_count": 0, "first_date": None, "last_date": None},
             "capital_anchors": {"row_count": 0, "first_date": None, "last_date": None},
@@ -964,7 +975,7 @@ def _verified_schema9_epoch_bundle(
             "provider_ledger_generation_id": "1" * 64,
             "provider_ledger_artifact": {
                 "artifact_id": "normalized/provider-ledger.json",
-                "as_of_date": "2026-12-18",
+                "as_of_date": CUTOFF,
                 "schema": {"name": "provider-ledger-catalog", "version": "1"},
                 "sha256": "2" * 64,
                 "size_bytes": 2,
@@ -994,12 +1005,12 @@ def _verified_schema9_epoch_bundle(
                 "generation_id": "1" * 64,
                 "catalog_sha256": "0" * 64,
                 "manifest_sha256": "0" * 64,
-                "generation_as_of_date": "2026-12-18",
+                "generation_as_of_date": CUTOFF,
             },
             "staged_inputs": static_staged_inputs,
             "observed_facts": observed_facts_payload,
             "missing_intervals": [],
-            "coverage_as_of_date": "2026-12-18",
+            "coverage_as_of_date": CUTOFF,
             "completeness": "RETAINED_STATIC_SNAPSHOT_ONLY",
         }
         receipt_contract = {
@@ -1021,7 +1032,7 @@ def _verified_schema9_epoch_bundle(
     receipt_authority_payload = {
         "schema_version": 1,
         "artifact_id": "authority/account-interval-retrieval-receipt-authority.json",
-        "as_of_date": "2026-12-18",
+        "as_of_date": CUTOFF,
         "receipts": [
             {
                 "artifact_id": receipt_id,
@@ -1042,19 +1053,19 @@ def _verified_schema9_epoch_bundle(
     selected_source_identities = {
         "schema_version": 1,
         "artifact_id": "selected-input-identities",
-        "as_of_date": "2026-12-18",
+        "as_of_date": CUTOFF,
         "provider_ledger": {
             "generation_id": "1" * 64,
             "artifact": {
                 "artifact_id": "normalized/provider-ledger.json",
-                "as_of_date": "2026-12-18",
+                "as_of_date": CUTOFF,
                 "schema": {"name": "provider-ledger-catalog", "version": "1"},
                 "sha256": "2" * 64,
                 "size_bytes": 2,
             },
             "generation_manifest": {
                 "artifact_id": "identity/provider-ledger-generation.json",
-                "as_of_date": "2026-12-18",
+                "as_of_date": CUTOFF,
                 "schema": {"name": "generation-manifest", "version": "1"},
                 "sha256": "3" * 64,
                 "size_bytes": 3,
@@ -1064,14 +1075,14 @@ def _verified_schema9_epoch_bundle(
             "generation_id": "4" * 64,
             "artifact": {
                 "artifact_id": "normalized/portfolio-baseline.json",
-                "as_of_date": "2026-12-18",
+                "as_of_date": CUTOFF,
                 "schema": {"name": "portfolio-baseline-catalog", "version": "1"},
                 "sha256": "5" * 64,
                 "size_bytes": 5,
             },
             "generation_manifest": {
                 "artifact_id": "identity/portfolio-baseline-generation.json",
-                "as_of_date": "2026-12-18",
+                "as_of_date": CUTOFF,
                 "schema": {"name": "generation-manifest", "version": "1"},
                 "sha256": "6" * 64,
                 "size_bytes": 6,
@@ -1151,7 +1162,7 @@ def _verified_schema9_epoch_bundle(
         {
             "schema_version": 1,
             "artifact_id": "authority/code-identities.json",
-            "as_of_date": "2026-12-18",
+            "as_of_date": CUTOFF,
             "code_sources": selected_source_identities["code_sources"],
         }
     )
@@ -1159,7 +1170,7 @@ def _verified_schema9_epoch_bundle(
         {
             "policy_id": "MAPPED_EPOCH_ADMISSION_V2",
             "policy_version": "2",
-            "as_of_date": "2026-12-18",
+            "as_of_date": CUTOFF,
             "admissions": admission_rows,
         }
     )
@@ -1340,11 +1351,11 @@ def _verified_schema9_epoch_bundle(
     verification = {
         "schema_version": 3,
         "artifact_id": "verification/independent-verification.json",
-        "as_of_date": "2026-12-18",
+        "as_of_date": CUTOFF,
         "status": "VERIFIED",
         "verifier": {
             "artifact_id": "tools/verify_account_manifest_generation.py",
-            "as_of_date": "2026-12-18",
+            "as_of_date": CUTOFF,
             "schema": {
                 "name": "independent-account-manifest-verifier",
                 "version": "1",
@@ -2316,8 +2327,8 @@ def test_epoch_calculation_input_rejects_post_cutoff_nested_as_of_date(
 @pytest.mark.parametrize(
     ("manifest_cutoff", "calculation_cutoff"),
     (
-        ("2026-12-17", "2026-12-18"),
-        ("2026-12-18", "2026-12-17"),
+        ("2026-12-17", CUTOFF),
+        (CUTOFF, "2026-12-17"),
         ("2026-12-17", "2026-12-17"),
     ),
 )

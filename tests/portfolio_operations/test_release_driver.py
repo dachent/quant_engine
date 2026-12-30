@@ -1236,7 +1236,8 @@ def test_the_final_pack_follows_the_commit_and_the_probe_pack_never_does() -> No
     by_id = {stage["id"]: stage for stage in graph["stages"]}
     assert ids.index("pack-evidence") > ids.index("commit")
     assert (
-        by_id["pack-evidence"]["requires"] == ["post-commit-verify", "archive"]
+        by_id["pack-evidence"]["requires"]
+        == ["post-commit-verify", "archive", "release-record"]
         and by_id["post-commit-verify"]["requires"] == ["commit"]
         and ids.index("post-commit-verify") > ids.index("commit")
         and by_id["pack-evidence"]["only_mode"] == "release"

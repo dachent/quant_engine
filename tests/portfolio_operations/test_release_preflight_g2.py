@@ -64,16 +64,16 @@ def test_a_healthy_candidate_passes_every_row(gworld: dict[str, Any]) -> None:
     assert set(_rows(gworld).values()) == {"PASS"}
 
 
-def test_refusal_17_a_block_over_its_budget_fails_only_the_payload_row(
-    gworld: dict[str, Any],
-) -> None:
-    name, limit = next(iter(gworld["budget"]["blocks"].items()))
-    data = json.loads((gworld["cand"] / "data" / "dashboard_data.json").read_bytes())
-    data[name] = "x" * (limit + 1)
-    (gworld["cand"] / "data" / "dashboard_data.json").write_text(
-        json.dumps(data), encoding="utf-8"
+def test_refusal_17_the_stage_gives_the_validator_the_previous_release() -> None:
+    """Payload size is judged by the validator, relative to the last release (#893)."""
+
+    graph = Path(__file__).resolve().parents[2] / "ops/mvp2-release/release-stages.json"
+    [stage] = [s for s in json.loads(graph.read_bytes())["stages"] if s["id"] == "g2"]
+    argv = stage["validator_argv"]
+    assert argv[argv.index("--release-pointer") + 1] == (
+        "{coordination_root}/CURRENT_RELEASE.json"
     )
-    _only_fails(_rows(gworld), "g2:payload-size")
+    assert [row for row, _ in g2.ROWS] == ["g2:candidate", "g2:validator-findings"]
 
 
 def test_refusal_12_a_validator_blocker_fails_only_the_findings_row(

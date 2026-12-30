@@ -9,14 +9,14 @@ code is right and this page is a bug. The build steps are in `docs/period-refres
 **No login is released until the command prints `RELEASE <LOGIN>`.** Nothing else counts as done: not
 "the file is there", not "the tool finished".
 
-1. Table: `python tools/capture_refresh.py --cutoff <D> --pins <pins.json> --evidence-root <E>`.
+1. Table: `python tools/capture_refresh.py --data-root <data root> --cutoff <D> --pins <pins.json> --evidence-root <E>`.
    It lists every item to get, grouped by login. `CANNOT PROCEED: <item> is missing` means a file only
    the owner can export. Ask for it, and for every login, in **one** message, before anything else.
 2. Work through one login at a time. Capture into a new directory `<E>\<source_id>\<run>\`.
 3. Right after each extract, while the page is still signed in:
 
    ```powershell
-   python tools/capture_refresh.py --record <E>\<source_id>\<run> --source <source_id> --cutoff <D>
+   python tools/capture_refresh.py --data-root <data root> --record <E>\<source_id>\<run> --source <source_id> --cutoff <D>
    ```
 
    - `KEEP <LOGIN> OPEN` (exit 1) names each item that is missing, too old or whose numbers do not
@@ -110,6 +110,9 @@ stopped simulations are held to the day they ended.
   the page's own headers (`fetch_expression`). Fix the request; do not ask for another login.
 
 ## Quantbase
+
+- **First, before any capture:** `python tools/quantbase_shape_check.py --cdp-url <url>`. Exit 1 means the site no
+  longer sends what the converter reads: stop and fix the converter. Never pass `--allow-provider-drift` to get past it.
 
 - **Get:** Volatis price history, Volatis holdings, Volatis rebalance history, account activity.
 - **How:** `tools/quantbase_cdp_har_recorder.py capture` while the owner's pages are opened, then

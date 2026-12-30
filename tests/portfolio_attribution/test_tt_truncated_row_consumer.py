@@ -323,9 +323,9 @@ LIVE = {"fallback": {"kind": "LIVE_PORTFOLIO_HOLDINGS"}}
         ("2026-09-05T07:00:00Z", True),
         ("2026-09-06T23:00:00Z", True),
         ("2026-09-07T12:00:00Z", True),
-        ("2026-09-07T13:29:59Z", True),
-        ("2026-09-07T13:30:00Z", False),
-        ("2026-09-07T14:00:00Z", False),
+        ("2026-09-08T13:29:59Z", True),
+        ("2026-09-08T13:30:00Z", False),
+        ("2026-09-08T14:00:00Z", False),
     ],
 )
 def test_a_friday_cutoff_accepts_the_weekend_capture(
@@ -337,11 +337,11 @@ def test_a_friday_cutoff_accepts_the_weekend_capture(
     if passes:
         repaired = reconciliation.with_truncated_row_fallbacks(manifest, FRIDAY)
         assert repaired["applied_truncated_row_fallbacks"][0]["capture_bound_utc"] == (
-            "2026-09-07T13:30:00+00:00"
+            "2026-09-08T13:30:00+00:00"
         )
     else:
         with pytest.raises(
-            reconciliation.ImplementationReconciliationError, match="before 2026-09-07"
+            reconciliation.ImplementationReconciliationError, match="before 2026-09-08"
         ):
             reconciliation.with_truncated_row_fallbacks(manifest, FRIDAY)
 
@@ -352,10 +352,16 @@ def test_a_weekday_cutoff_allows_the_next_morning_before_the_open_only() -> None
         "2026-09-02T13:30:00+00:00"
     )
     assert reconciliation.tt_capture_bound_utc(FRIDAY).isoformat() == (
-        "2026-09-07T13:30:00+00:00"
+        "2026-09-08T13:30:00+00:00"
     )
     assert reconciliation.tt_capture_bound_utc(date(2026, 9, 5)).isoformat() == (
-        "2026-09-07T13:30:00+00:00"
+        "2026-09-08T13:30:00+00:00"
+    )
+
+
+def test_the_bound_skips_an_exchange_holiday() -> None:
+    assert reconciliation.tt_capture_bound_utc(date(2026, 12, 24)).isoformat() == (
+        "2026-12-28T13:30:00+00:00"
     )
 
 

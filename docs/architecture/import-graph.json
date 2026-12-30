@@ -164,8 +164,33 @@
       1
     ],
     [
+      "capture_pipeline",
+      "statement_nav_generation",
+      1
+    ],
+    [
+      "capture_refresh",
+      "capture_inventory",
+      1
+    ],
+    [
       "capture_refresh",
       "capture_pipeline",
+      1
+    ],
+    [
+      "capture_refresh",
+      "capture_required_list",
+      1
+    ],
+    [
+      "capture_required_list",
+      "capture_inventory",
+      1
+    ],
+    [
+      "capture_required_list",
+      "release_archive",
       1
     ],
     [
@@ -201,6 +226,11 @@
     [
       "leverage_disclosure",
       "leverage_closure",
+      1
+    ],
+    [
+      "pin_fx_generation",
+      "portfolio_financial_mvp_contract",
       1
     ],
     [
@@ -1090,11 +1120,6 @@
     ],
     [
       "release_preflight_g2",
-      "panel_payload_size",
-      1
-    ],
-    [
-      "release_preflight_g2",
       "release_driver",
       1
     ],
@@ -1186,6 +1211,11 @@
     [
       "sleeve_nav",
       "sleeve_ledger",
+      1
+    ],
+    [
+      "statement_nav_generation",
+      "schwab_capture_driver",
       1
     ],
     [

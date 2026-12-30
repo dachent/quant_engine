@@ -1075,7 +1075,7 @@ def test_contract_is_valid_and_has_stable_identity() -> None:
     # became a governed generation, and the strategy-backtests generation was
     # restaged from the bundle carrying its 4,208 pre-launch returns.
     assert contract_tool.contract_digest(contract) == (
-        "a8cf7de82453578afe2515742ed41f4ae7b67e770120d06d9ea75dee1c1931f9"
+        "2870a354a2fe7ce4fef325b30a45c2c84189ff451475d71e982f410fc8230cf4"
     )
 
 
@@ -4438,7 +4438,13 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
     legacy_contract = _contract()
     historical_bytes = (
         json.dumps(
-            {"source_segments": legacy_contract["source_segments"]},
+            {
+                "source_segments": [
+                    row
+                    for row in legacy_contract["source_segments"]
+                    if row["source_id"] != "portfolio-fx-rates"  # moves each cycle
+                ]
+            },
             ensure_ascii=True,
             separators=(",", ":"),
             sort_keys=True,
@@ -4464,7 +4470,7 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
     # source identities, including the four verified source-class bindings;
     # financial facts and admission membership stay unchanged.
     assert hashlib.sha256(historical_bytes).hexdigest() == (
-        "8f7bd902310e7710fbf11492b6cc9c3934d4adc7456ccc90a881c509fb007345"
+        "b081350fa3881232535fd43c8ac1e115e6e87d025feee9c17290839458e1226f"
     )
 
     legacy_views = contract_tool.render_views(legacy_contract)
@@ -4493,7 +4499,13 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
     assert hashlib.sha256(
         (
             json.dumps(
-                {"source_segments": augmented_contract["source_segments"]},
+                {
+                    "source_segments": [
+                        row
+                        for row in augmented_contract["source_segments"]
+                        if row["source_id"] != "portfolio-fx-rates"
+                    ]
+                },
                 ensure_ascii=True,
                 separators=(",", ":"),
                 sort_keys=True,
@@ -4501,7 +4513,7 @@ def test_synthetic_epoch_source_preserves_legacy_bytes_and_historical_rows() -> 
             + b"\n"
         )
     ).hexdigest() == (
-        "8f7bd902310e7710fbf11492b6cc9c3934d4adc7456ccc90a881c509fb007345"
+        "b081350fa3881232535fd43c8ac1e115e6e87d025feee9c17290839458e1226f"
     )
     augmented_matrix = json.loads(
         contract_tool.render_views(augmented_contract).source_matrix_json
@@ -4964,16 +4976,13 @@ def test_materialized_identities_follow_the_model_live_split() -> None:
     assert "p123-ai-factor:model-live" not in identities
 
 
-def test_owner_approved_december_fx_generation_is_the_admitted_one() -> None:
+def test_the_admitted_fx_generation_is_named_consistently() -> None:
+    # moved each cycle by tools/pin_fx_generation.py, which refuses a generation that rewrites history
     source = _source(_contract(), "portfolio-fx-rates")
-    assert source["current_generation"] == {
-        "generation_id": (
-            "d9c70a1ddac93022c673c274b2e1c702f2fdfef4c5db77c929a8a89536a04789"
-        ),
-        "sha256": "481e2490022be8eaf20c5771b3dedd3f561343d18b87c09b4fb3867e9f14a144",
-        "as_of": "2026-12-18",
-    }
-    assert source["interval"]["observed_end"] == "2026-12-18"
+    pin = source["current_generation"]
+    assert pin["generation_id"] in source["source_version"]
+    assert pin["generation_id"] in source["endpoint_or_artifact_selector"]
+    assert pin["as_of"] == source["interval"]["observed_end"]
 
 
 @pytest.mark.parametrize(

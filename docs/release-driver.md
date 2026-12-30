@@ -660,8 +660,8 @@ Not built yet, and named in `release_preflight.COVERAGE` so a green gate is not 
 ## Product gate (G2) and the non-blocking rehearsal
 
 `g2` is a builtin stage between `attended` and `qa-browser`. It measures the built panel candidate with the
-consumers' own code: `panel_payload_size` against its committed budget (R3 refusal 17) and the stage's own
-`validator_argv` (`validate_generation.py`, R3 refusals 12 and 16). Rows: `g2:candidate`, `g2:payload-size`,
+stage's own `validator_argv` (`validate_generation.py`, R3 refusals 12, 16 and 17). That command names
+`CURRENT_RELEASE.json`, so payload size is judged against the previous release (#893). Rows: `g2:candidate`,
 `g2:validator-findings`; PASS and FAIL only. The receipt `{cycle}/preflight/g2.json` is bound to the run
 configuration, the code identity and the candidate id, and `qa-browser` declares `needs_gate: ["g2"]`. Run it by hand
 with `python tools/release_preflight_g2.py g2 --config run.json`. Whether `validate_generation.py` accepts a

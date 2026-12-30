@@ -74,7 +74,7 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
 1. **Run the table.**
 
    ```powershell
-   python tools/capture_refresh.py --cutoff <cutoff> --pins <pins.json> --evidence-root <dir>
+   python tools/capture_refresh.py --data-root <data root> --cutoff <cutoff> --pins <pins.json> --evidence-root <dir>
    ```
 
    `contracts/capture-sources-v1.json` declares every source and, for each one, every **item** the
@@ -88,7 +88,7 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    provider. Give each tool an output directory `<evidence root>\<source_id>\<run>\`, then at once:
 
    ```powershell
-   python tools/capture_refresh.py --record <evidence root>\<source_id>\<run> --source <source_id> --cutoff <cutoff>
+   python tools/capture_refresh.py --data-root <data root> --record <evidence root>\<source_id>\<run> --source <source_id> --cutoff <cutoff>
    ```
 
    It checks every item behind that login: present, unchanged, new enough, numbers closing.
@@ -128,6 +128,23 @@ What a capture must carry is in `docs/providers/`, `docs/data-policy.md` and
   current `financial-mvp-source` contract before anything consumes it: the
   runner refuses on ledger/contract identity mismatch.
 
+**Stops and warnings.** Only a contract item that is missing, altered, or short of what the build reads
+stops the run. A history that a live series takes over from (`end.hands_over_to`, today the Portfolio123
+backtest twin) must reach that series' first date; still pull it in full, and if it lags the cutoff the
+check prints `WARNING` and carries on. `--record` also compares the files with last release
+(`contracts/capture-inventory-v1.json`) and prints `WARNING` for a missing file, a shorter history or a
+smaller request set: fix what you can while the login is live. After publishing, rebuild that inventory:
+
+```powershell
+python tools/capture_inventory.py build <release evidence root> contracts/capture-inventory-v1.json
+```
+
+**New FX rates need no approval.** After building this cycle's FX generation, move the pin and commit,
+before the run freezes `code_commit`. It refuses if any earlier rate changed or the file is short:
+
+```powershell
+python tools/pin_fx_generation.py <pinned generation dir> <new generation dir> <cutoff>
+```
 ## 2. Rebuild the admission chain (ledger -> baseline -> history)
 
 Start only after step 5 of section 1 passes. If any input moved, re-derive the dependent

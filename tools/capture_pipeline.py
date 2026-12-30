@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 import fnmatch
@@ -59,7 +59,7 @@ ITEM_KINDS = (
 )  # fmt: skip
 END_RULES = ("LAST_DATE", "ON_CUTOFF", "CAPTURED", "ENDED")
 SOURCE_KEYS = set(REQUIRED_KEYS) | {
-    "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params",
+    "source_id", "cdp_port", "window_hosts", "probe_url", "source_kind", "owner_evidence", "check_params", "produces",
 }  # fmt: skip
 ID_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
 SECRET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -136,6 +136,8 @@ class Item:
     ends_on: str | None = None
     reason: str | None = None
     dated_by: str | None = None  # the item of the same run that carries the date
+    # a history another item takes over from: it need only reach that item's first date
+    hands_over_to: str | None = None
 
 
 @dataclass(frozen=True)
@@ -226,7 +228,15 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         if (
             set(r) != {"id", "kind", "file", "tool", "end"}
             or set(end)
-            - {"rule", "field", "max_lag_days", "ends_on", "reason", "dated_by"}
+            - {
+                "rule",
+                "field",
+                "max_lag_days",
+                "ends_on",
+                "reason",
+                "dated_by",
+                "hands_over_to",
+            }
             or not ID_RE.fullmatch(r["id"])
             or r["id"] in out
             or r["kind"] not in ITEM_KINDS
@@ -245,7 +255,7 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         # a file time proves nothing (unzipping resets it): an item without a date of its own names the one that has it
         undated = end["rule"] in ("CAPTURED", "ENDED") and "field" not in end
         if (
-            (lag or "ends_on" in end or tool is None)
+            (lag or "ends_on" in end or "hands_over_to" in end or tool is None)
             or (undated and "dated_by" not in end)
         ) and not (isinstance(reason, str) and reason.strip()):
             raise CaptureRefused("CONTRACT_ITEM_REASON", f"{sid}:{r['id']}")
@@ -256,7 +266,7 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
         ):
             raise CaptureRefused("CONTRACT_STAGE_TOOL_MISSING", f"{sid}:{r['id']}")
         out[r["id"]] = Item(
-            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason, end.get("dated_by"),
+            r["id"], r["kind"], r["file"], tool, end["rule"], end.get("field"), lag, end.get("ends_on"), reason, end.get("dated_by"), end.get("hands_over_to"),
         )  # fmt: skip
     for item in out.values():
         if item.dated_by is not None and (
@@ -265,6 +275,12 @@ def _load_items(raw: object, sid: str, repo_root: Path | None) -> tuple[Item, ..
             or out[item.dated_by].rule == "CAPTURED"
         ):
             raise CaptureRefused("CONTRACT_DATED_BY", f"{sid}:{item.item_id}")
+        live = out.get(item.hands_over_to or "")
+        # the successor is held to the cutoff itself, never to another handover
+        if item.hands_over_to is not None and (
+            live is None or live.rule != "LAST_DATE" or live.hands_over_to is not None
+        ):
+            raise CaptureRefused("CONTRACT_HANDOVER", f"{sid}:{item.item_id}")
     return tuple(out.values())
 
 
@@ -1299,6 +1315,23 @@ def _numbers_problem(source_id: str, item: Item, path: Path, root: Path) -> str 
     return problem
 
 
+def _composer_cutoff(path: Path, cut: date, end: date) -> date:
+    """A Composer page read on the session after the cutoff still gives the cutoff's total."""
+    if TYPE_CHECKING:  # mypy reads this module under its bare name only
+        composer_prior_close: Any = None
+    else:
+        try:
+            from tools.statement_nav_generation import composer_prior_close
+        except ImportError:  # a script in tools/ is running
+            from statement_nav_generation import composer_prior_close
+    return (
+        cut
+        if composer_prior_close(path.read_text(encoding="utf-8", errors="replace"), cut)
+        is not None
+        else end
+    )
+
+
 def _last_date(path: Path, column: str | None, not_after: date) -> date | None:
     """The newest date a captured file holds: in the named CSV column, JSON key or XML attribute, in the text lines that
     contain ``column``, or anywhere when no field is named. A date after the capture day is an axis end or a schedule,
@@ -1359,6 +1392,16 @@ def _capture_runs(
     return runs
 
 
+def _first_date(path: Path, field: str | None) -> date | None:
+    """The oldest ISO date in the named CSV column."""
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        days = [str(row.get(field or "") or "")[:10] for row in csv.DictReader(stream)]
+    try:
+        return min((date.fromisoformat(d) for d in days if d), default=None)
+    except ValueError:
+        return None
+
+
 def item_gaps(
     source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
 ) -> list[tuple[Item, str, str]]:
@@ -1384,9 +1427,26 @@ def item_gaps(
         ]
         return max((e for e in ends if e is not None), default=None)
 
+    def takeover(item: Item) -> date | None:
+        """The first date of the successor, from its newest capture."""
+        for root, _, files in reversed(runs):
+            firsts = [
+                first
+                for name in files
+                if fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}")
+                and (root / name).is_file()
+                and (first := _first_date(root / name, item.field)) is not None
+            ]
+            if firsts:
+                return min(firsts)
+        return None
+
     gaps = []
     for item in source.items:
         need = cut - timedelta(days=item.max_lag_days)
+        if item.hands_over_to is not None:
+            # no successor captured: nothing has taken over, so the cutoff stands
+            need = min(cut, takeover(by_id[item.hands_over_to]) or cut)
         if item.ends_on is not None:
             need = min(cut, date.fromisoformat(item.ends_on))
         reason, best = "ITEM_MISSING", None
@@ -1403,6 +1463,12 @@ def item_gaps(
                     end = dated(by_id[item.dated_by], root, captured_on, files)
                 elif item.rule == "LAST_DATE" or item.field is not None:
                     end = _last_date(path, item.field, captured_on)
+                if (
+                    item.item_id == "composer_portfolio"
+                    and end is not None
+                    and end > cut
+                ):
+                    end = _composer_cutoff(path, cut, end)
                 if end is None:
                     reason = "ITEM_NO_DATE" if best is None else reason
                 elif item.rule == "ON_CUTOFF" and end > cut:
@@ -1417,6 +1483,52 @@ def item_gaps(
         if best is None or best < need:
             gaps.append((item, reason, best.isoformat() if best else ""))
     return gaps
+
+
+def item_warnings(
+    source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None, cutoff: str
+) -> list[tuple[Item, str, str]]:
+    """Items good enough to build on but short of the cutoff. Reported, never a stop."""
+    kw: dict[str, Any] = {
+        "pins": pins,
+        "evidence_root": evidence_root,
+        "cutoff": cutoff,
+    }
+    blocking = {item.item_id for item, _, _ in item_gaps(source, **kw)}
+    strict = replace(
+        source, items=tuple(replace(i, hands_over_to=None) for i in source.items)
+    )
+    short = [g for g in item_gaps(strict, **kw) if g[0].item_id not in blocking]
+    return short + newer_ends_earlier(source, pins=pins, evidence_root=evidence_root)
+
+
+def newer_ends_earlier(
+    source: Source, *, pins: Mapping[str, Any], evidence_root: Path | None
+) -> list[tuple[Item, str, str]]:
+    """Items whose latest download ends before an older download of the same item: an older folder would mask it."""
+    if evidence_root is None:
+        return []
+    runs = _capture_runs(source.source_id, pins=pins, evidence_root=evidence_root)
+    out = []
+    for item in source.items:
+        ends: dict[date, date] = {}  # capture day -> newest end that day
+        for root, captured_on, files in runs:
+            for name in files:
+                path = root / name
+                if (
+                    item.rule != "LAST_DATE"
+                    or not fnmatch.fnmatchcase(f"/{name}", f"*/{item.file}")
+                    or not path.is_file()
+                ):
+                    continue
+                end = _last_date(path, item.field, captured_on)
+                if end is not None:
+                    ends[captured_on] = max(end, ends.get(captured_on, end))
+        if ends and ends[max(ends)] < max(ends.values()):
+            out.append(
+                (item, "NEWER_DOWNLOAD_ENDS_EARLIER", ends[max(ends)].isoformat())
+            )
+    return out
 
 
 def _login(source: Source) -> str:

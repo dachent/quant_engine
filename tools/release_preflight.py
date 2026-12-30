@@ -272,6 +272,11 @@ def row_capture_items(run: driver.Run, env: Env) -> None:
             source, pins=pins, evidence_root=evidence, cutoff=cutoff
         )
     ]
+    for sid, source in sources.items():
+        for item, _, end in capture_pipeline.item_warnings(
+            source, pins=pins, evidence_root=evidence, cutoff=cutoff
+        ):
+            print(f"WARNING {sid}/{item.item_id} ends {end}, before {cutoff}")
     if gaps:
         raise driver.Refusal(f"{len(gaps)} capture item(s) not ready: {_first(gaps)}")
 
@@ -487,7 +492,7 @@ COVERAGE: dict[int, str] = {
     12: "G2:g2:validator-findings",
     15: "G0:authority:pointer-graph",
     16: "G0:inputs:release-inputs",
-    17: "G2:g2:payload-size",
+    17: "G2:g2:validator-findings",
     18: "G0:host:free-space",
     19: "G0:config:outside-workspace",  # and G3: g3:spec-pair, rechecked at lane entry
     20: "guard:git-identity-retry (a transient identity read only; a scanner is not detected)",

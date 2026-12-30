@@ -32,6 +32,8 @@ import urllib.request
 from urllib.parse import urlsplit
 
 try:  # run as a script or imported as ``tools.capture_refresh``
+    import capture_required_list
+    from capture_inventory import shortfalls
     from capture_pipeline import (
         MANIFEST_NAME,
         WINDOW_ABSENT,
@@ -41,10 +43,13 @@ try:  # run as a script or imported as ``tools.capture_refresh``
         Source,
         hash_files,
         item_gaps,
+        item_warnings,
         load_sources,
         refresh_table,
     )
 except ImportError:  # pragma: no cover
+    from tools import capture_required_list
+    from tools.capture_inventory import shortfalls
     from tools.capture_pipeline import (
         MANIFEST_NAME,
         WINDOW_ABSENT,
@@ -54,10 +59,13 @@ except ImportError:  # pragma: no cover
         Source,
         hash_files,
         item_gaps,
+        item_warnings,
         load_sources,
         refresh_table,
     )
 
+# what the last published release captured: a login is kept until a new capture has all of it
+INVENTORY = Path(__file__).resolve().parents[1] / "contracts/capture-inventory-v1.json"
 LOGIN_PATH_MARKERS = (
     "login",
     "signin",
@@ -287,6 +295,19 @@ def release_login(
             s, pins={}, evidence_root=evidence_root, cutoff=cutoff
         )
     ]
+    for s in behind or [source]:
+        for item, _, end in item_warnings(
+            s, pins={}, evidence_root=evidence_root, cutoff=cutoff
+        ):
+            print(f"  WARNING {s.source_id}  {item.item_id}  ends {end}")
+    # fewer files than last release is reported, not held: the contract items above are what a build needs
+    if INVENTORY.is_file():
+        expected = json.loads(INVENTORY.read_text(encoding="utf-8"))
+        for s in behind or [source]:
+            for name, reason in shortfalls(
+                expected.get(s.source_id, {}), evidence_root / s.source_id
+            ):
+                print(f"  WARNING {s.source_id}  {name}  {reason}")
     for gap in gaps:
         print("  " + "  ".join(gap).rstrip())
     if gaps:
@@ -297,6 +318,7 @@ def release_login(
 
 
 def main(argv: list[str] | None = None) -> int:
+    global INVENTORY
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cutoff")
     ap.add_argument("--pins", type=Path)
@@ -311,7 +333,14 @@ def main(argv: list[str] | None = None) -> int:
         / "contracts"
         / "capture-sources-v1.json",
     )
+    ap.add_argument("--data-root", type=Path, help="holds the last release's record")
     a = ap.parse_args(argv)
+    # first, before any login is printed: everything the last release read has a capture source
+    try:
+        INVENTORY = capture_required_list.check(a.data_root)
+    except capture_required_list.GateError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
     sources = load_sources(a.contracts, repo_root=Path(__file__).resolve().parents[1])
     if a.record:
         if a.source not in sources:

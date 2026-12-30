@@ -142,7 +142,7 @@ TT_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "2025-11-18",
         tuple(
             "ABBV ABT BIL BLK BNY BRK-B CL CMCSA COST DUK GD IBIT JNJ JNK LIN LMT MA MCD MDLZ MDT NEE PEP PFE PG "
-            "SCHW SHY SO SPY TIP TNA TQQQ UBT UDOW UMDD UPRO XLB XLE XLF XLI XLK XLP XLU XLV XLY".split()
+            "SCHW SHY SO SPY TIP TNA TQQQ UBT UDOW UGL UMDD UPRO XLB XLE XLF XLI XLK XLP XLU XLV XLY".split()
         ),
         "weekday",
     ),

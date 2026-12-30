@@ -100,6 +100,11 @@ CAPTURE_PROOF_LAG_DAYS: Final[Mapping[str, int]] = {
     f"{_IMPLEMENTATION_INPUTS}/grizzly-signals.csv": 3,
     f"{_IMPLEMENTATION_INPUTS}/grizzly-blended-history.csv": 3,
 }
+# A series that closed has no trades after its last day, so its lag runs from that day, not from every
+# later cutoff (the vendor may no longer serve it).  The date is the capture contract's `ends_on`.
+CAPTURE_PROOF_SERIES_ENDED: Final[Mapping[str, date]] = dict.fromkeys(
+    CAPTURE_PROOF_LAG_DAYS, date(2026, 12, 4)
+)
 CAPTURE_PROOF_SCHEMA: Final = "release-input-capture-proof/1"
 CAPTURE_PROOF_METHODS: Final = frozenset({"FRESH_CAPTURE", "NO_CHANGE_CONFIRMATION"})
 
@@ -168,7 +173,8 @@ def check_capture_proof(
         raise ReleaseInputsError(
             f"{entry}: the capture proof has no timezone-aware captured_at_utc"
         ) from exc
-    earliest = cutoff_day + timedelta(days=lag)
+    ended = CAPTURE_PROOF_SERIES_ENDED.get(entry, cutoff_day)
+    earliest = min(cutoff_day, ended) + timedelta(days=lag)
     if stamp.astimezone(timezone.utc).date() < earliest:
         raise ReleaseInputsError(
             f"{entry}: captured {stamp.astimezone(timezone.utc).isoformat()}, before {earliest} "

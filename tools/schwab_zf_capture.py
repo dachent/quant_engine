@@ -520,8 +520,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - live o
                 ("balances", "https://client.schwab.com/app/accounts/balances/#/"),
                 ("history", "https://client.schwab.com/app/accounts/history/#/"),
             ):
-                page.goto(url, wait_until="domcontentloaded")
-                time.sleep(8)
+                page.goto(url, wait_until="load")
+                # Schwab redirects after the first load: a capture started before that sees a reload
+                time.sleep(25)
                 capture_accounts(
                     Live(),
                     xhr,

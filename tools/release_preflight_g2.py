@@ -2,9 +2,8 @@
 
 G0 checks what can be read before any stage runs. Some refusals cannot be known then: payload size and the
 validator's findings depend on the product (R3 refusals 12 and 17). G2 runs at the first moment the candidate
-exists (end of ``attended``, before QA) and measures it with the consumers' own code: ``panel_payload_size``'s
-``block_sizes``/``physical``/``check`` against the committed budget, and ``validate_generation.py`` itself.
-Nothing here restates a limit or a rule. PASS and FAIL only; a row that cannot be measured is FAIL.
+exists (end of ``attended``, before QA) and measures it with ``validate_generation.py`` itself, which also
+judges payload size against the previous release (#893). Nothing here restates a limit or a rule. PASS and FAIL only; a row that cannot be measured is FAIL.
 
 Receipt: ``{cycle}/preflight/g2.json`` (kind ``release-preflight-g2-v1``), bound to the run configuration, the code
 identity and the candidate id. ``release_driver`` runs it as the builtin stage ``g2`` and a later stage declares
@@ -20,13 +19,11 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 import subprocess
 import sys
 from typing import Any
 
-import panel_payload_size as payload
 import release_driver as driver
 import release_preflight as g0
 
@@ -66,22 +63,6 @@ def row_candidate(run: driver.Run, env: Env) -> None:
         raise driver.Refusal("the candidate has no data/dashboard_data.json")
 
 
-def row_payload_size(run: driver.Run, env: Env) -> None:
-    """R3 refusal 17: a block over its budget was found only by the validator an hour into the run.
-
-    The consumer's own measurement (``panel_payload_size``) against its committed budget, on this candidate."""
-
-    path = candidate_dir(run)
-    data = json.loads((path / "data" / "dashboard_data.json").read_bytes())
-    findings = payload.check(
-        payload.block_sizes(data),
-        payload.physical(path),
-        json.loads(payload.BUDGET_PATH.read_bytes()),
-    )
-    if findings:
-        raise driver.Refusal(f"{len(findings)} over budget: {'; '.join(findings[:3])}")
-
-
 def validator_argv(run: driver.Run) -> list[str]:
     """The stage's own validator command (one definition, in the stage graph), run on the candidate."""
 
@@ -109,7 +90,6 @@ def row_validator_findings(run: driver.Run, env: Env) -> None:
 
 ROWS: list[tuple[str, Row]] = [
     ("g2:candidate", row_candidate),
-    ("g2:payload-size", row_payload_size),
     ("g2:validator-findings", row_validator_findings),
 ]
 

@@ -2573,6 +2573,21 @@ def _quantbase_check_rollback_set(
         )
 
 
+def _quantbase_rounding_slack(quantity: Decimal, price: Decimal) -> Decimal:
+    """How far quantity x price can sit from the value because the vendor prints both to
+    two decimals: each is off by up to 0.005 of its last place, and no more (a share count
+    that is wrong stays far outside it)."""
+
+    half = Decimal("0.005")
+    cents = Decimal("0.01")
+    slack = Decimal(0)
+    if price == price.quantize(cents):
+        slack += abs(quantity) * half
+    if quantity == quantity.quantize(cents):
+        slack += abs(price) * half
+    return slack
+
+
 def _quantbase_roll_back(
     rollback: Mapping[str, Any],
     *,
@@ -2930,14 +2945,8 @@ def _quantbase_positions(
             "quantbase holdings do not close against the strategy NAV"
         )
     for symbol, quantity, value, price in risky:
-        # a price printed to the cent is rounded by up to half a cent a share: allow that
-        # rounding, never more (a share count that is wrong stays far outside it)
-        rounding = (
-            abs(quantity) * Decimal("0.005")
-            if price == price.quantize(Decimal("0.01"))
-            else Decimal(0)
-        )
-        if abs(quantity * price - value) > _QUANTBASE_SNAPSHOT_CENT * 2 + rounding:
+        slack = _quantbase_rounding_slack(quantity, price)
+        if abs(quantity * price - value) > _QUANTBASE_SNAPSHOT_CENT * 2 + slack:
             raise ProviderLedgerError(
                 f"quantbase holding {symbol} quantity times price differs from its value"
             )
