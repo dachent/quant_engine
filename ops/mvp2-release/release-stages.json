@@ -1322,6 +1322,8 @@
         "{tools}/validate_generation.py",
         "{run}/stages/panel/candidates/{candidate_id}",
         "--candidate",
+        "--release-pointer",
+        "{coordination_root}/CURRENT_RELEASE.json",
         "--expected",
         "{expected_baseline_arg}",
         "--cutoff",
