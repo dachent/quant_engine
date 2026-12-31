@@ -23,6 +23,7 @@ from quant_engine.core import (
     pipeline_status,
     plan_pipeline,
     recover_pipeline,
+    restore_previous,
     select_gate_profile,
 )
 
@@ -32,7 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "execute", "status", "recover"):
+    for name in ("plan", "execute", "status", "recover", "restore-previous"):
         command = commands.add_parser(name)
         command.add_argument("--spec", type=Path, required=True)
         if name == "execute":
@@ -74,6 +75,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result = plan_pipeline(spec)
             elif args.command == "status":
                 result = pipeline_status(spec)
+            elif args.command == "restore-previous":
+                result = restore_previous(spec)
             elif args.command == "recover":
                 result = recover_pipeline(
                     spec, clear_stale_lock=args.confirm_stale_lock

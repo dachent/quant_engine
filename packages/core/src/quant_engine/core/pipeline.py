@@ -54,6 +54,7 @@ from quant_engine.core.release import (
     prepare_release,
     read_release,
     recover_release,
+    restore_previous_release,
 )
 
 
@@ -5143,6 +5144,16 @@ def pipeline_status(spec: PipelineSpec) -> dict[str, object]:
     if product_summary is not None:
         result["financial_mvp"] = product_summary
     return result
+
+
+def restore_previous(spec: PipelineSpec) -> dict[str, object]:
+    """Make the release before the current one live again (the spec only names the roots)."""
+
+    journal = restore_previous_release(
+        coordination_root=spec.coordination_root,
+        roots={key: spec.roots[key] for key in spec.release_generations},
+    )
+    return {"restored_from": journal.release_id, "release_state": journal.state.value}
 
 
 def recover_pipeline(

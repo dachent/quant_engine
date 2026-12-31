@@ -1514,6 +1514,16 @@ def test_a_junction_into_scratch_is_refused_even_though_its_path_looks_durable(
         history._refuse_scratch_locator(link / "archive.zip")
 
 
+def test_a_rehearsal_may_read_its_own_run_folder_but_no_other_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = tmp_path / "scratch" / "run"
+    monkeypatch.setenv("QE_WRITE_ONLY_UNDER", str(run))
+    history._refuse_scratch_locator(run / "downloads" / "a.zip")
+    with pytest.raises(history.StrategyHistoryError, match="not scratch"):
+        history._refuse_scratch_locator(tmp_path / "scratch" / "other" / "a.zip")
+
+
 # --- three-layer rows in a retained bundle (train 2, R2) -----------------------
 
 

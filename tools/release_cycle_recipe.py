@@ -30,6 +30,7 @@ import sys
 from typing import Any
 import zipfile
 
+import release_archive
 import release_rehearsal
 
 REPO = Path(__file__).resolve().parents[1]
@@ -89,6 +90,64 @@ def previous_defaults(
     return found
 
 
+# typed once, then the same until the owner changes them: each cycle records what it used
+CARRIED = (
+    "robuxio_account",
+    "robuxio_usd_in",
+    "grizzly_capture",
+    "tt_workbook_sha256",
+    "baseline_declarations",
+    "security_aliases",
+    "provenance_certification",
+    "reference_targets",
+)
+SETTINGS = "cycle-settings.json"
+
+
+def carried_settings(previous_world: str) -> dict[str, str]:
+    path = Path(previous_world) / SETTINGS
+    if not path.is_file():
+        return {}
+    return {k: v for k, v in json.loads(path.read_bytes()).items() if k in CARRIED}
+
+
+def record_settings(values: Mapping[str, str]) -> None:
+    path = Path(values["world"]) / SETTINGS
+    path.parent.mkdir(parents=True, exist_ok=True)
+    found = {k: values[k] for k in CARRIED if values.get(k)}
+    path.write_text(json.dumps(found, indent=1, sort_keys=True), encoding="utf-8")
+
+
+def following_settings(values: Mapping[str, str], before: str) -> dict[str, str]:
+    """Settings that are the previous cycle's value moved on one step."""
+
+    day = dt.date.fromisoformat(before) + dt.timedelta(days=1)
+    while day.weekday() > 4:
+        day += dt.timedelta(days=1)
+    found = {
+        "mva_start": day.isoformat(),
+        "owner_instruction": f"refresh through {values['cutoff']}",
+    }
+    bridges = re.search(
+        r"audit-bridges-([A-Y])\.json$", values.get("previous_mva_bridges", "")
+    )
+    if bridges:
+        found["mva_tag"] = chr(ord(bridges[1]) + 1)
+    spec = Path(expand(values.get("previous_mva_spec", ""), values))
+    if spec.is_file():
+        for strategy in json.loads(spec.read_bytes())["recipe"]["strategies"]:
+            for op in strategy["ops"]:
+                key = {"eu_port": "eu_epoch", "aif_port": "aif_epoch"}.get(
+                    op.get("input", "")
+                )
+                epoch = str(op.get("epoch_path", ""))
+                if epoch.startswith("cutoff_epoch_"):
+                    key = "qsi_epoch"
+                if key and (number := re.search(r"\d+$", epoch)):
+                    found[key] = f"{epoch[: number.start()]}{int(number[0]) + 1}"
+    return found
+
+
 def _newest_statement(runs: Path) -> str:
     """The capture run for the latest day, as ``source-runs/...`` inside data-ibkr."""
 
@@ -136,6 +195,16 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         else f"{values.get('data_root', '.')}/evidence/releases"
     )
     previous = values.get("previous_run")
+    archives = Path(values.get("data_root", ".")) / "evidence/release-archives"
+    if not previous and (archives / release_archive.LATEST).is_file():
+        previous = values["previous_run"] = release_archive.predecessor_run(
+            archives,
+            values.get("predecessor_archive"),
+            # a rehearsal writes only under its own folder, so it cannot restore
+            restore_into=None
+            if values.get("rehearsal_root")
+            else Path(values["data_root"]),
+        )
     if previous:
         run = json.loads(Path(expand(previous, values)).read_bytes())
         manifest = Path(run["cycle_manifest"])
@@ -147,6 +216,10 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         values.setdefault("previous_mmdd", before.replace("-", "")[4:])
         for key, value in previous_defaults(run, values).items():
             values.setdefault(key, value)
+        for key, value in carried_settings(values["previous_world"]).items():
+            values.setdefault(key, value)
+        for key, value in following_settings(values, before).items():
+            values.setdefault(key, value)
         # follow from the previous cycle and the cutoff; the config overrides any of them
         values.setdefault("qsi_previous_end", before)
         values.setdefault(
@@ -154,6 +227,10 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
             f"{values['previous_world']}/dataMatrixport/mx-spec-{values['previous_mmdd']}.json",
         )
     values.setdefault("tt_min_capture_date", values["next_day"])
+    if not values.get("calendar_authority"):  # none handed in: the drive authors it
+        values["calendar_author"] = (
+            f"{values['out']}/in/calendar-authority-{values['mmdd']}.json"
+        )
     if (
         "world" in values
     ):  # the planning pass: its ledger and baseline feed the later steps
@@ -186,6 +263,11 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
             runs = f"{cap}/dataIBKR/source-runs/refresh-{values['mmdd']}"
             values["ibkr_current_statement"] = _newest_statement(Path(runs))
     values.setdefault("evaluated_on", values["today"])
+    values.setdefault("refresh_started_at", f"{values['evaluated_on']}T00:00:00Z")
+    if values.get("evidence_root"):
+        reports = sorted(glob.glob(f"{values['evidence_root']}/robuxio_track_record/*"))
+        if reports and (stamp := re.match(r"\d{8}", Path(reports[-1]).name)):
+            values.setdefault("robuxio_report_day", stamp[0])
     values.setdefault("release_inputs_name", f"ri{values['mmdd']}")
     values.setdefault("cycle", "cycle")
     if "repo_root" in values:
@@ -447,6 +529,22 @@ def steps(recipe: Path, phase: str | None, only: Sequence[str]) -> list[dict[str
     ]
 
 
+def require_frozen_code(repo: Path) -> None:
+    """A release is built from merged, unchanged code: ``attest`` refuses anything else at the end."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args], capture_output=True, text=True
+        )
+
+    if git("rev-parse", "--git-dir").returncode:
+        raise RecipeError(f"{repo} is not a git checkout")
+    if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise RecipeError(f"{repo} has uncommitted changes: commit and merge first")
+    if git("merge-base", "--is-ancestor", "HEAD", "origin/main").returncode:
+        raise RecipeError(f"{repo} HEAD is not on origin/main: merge first (git fetch)")
+
+
 def run(
     config_path: Path,
     cutoff: str,
@@ -467,6 +565,10 @@ def run(
             if values.get(key) and not release_rehearsal.inside(values[key], root):
                 raise RecipeError(f"rehearsal: {key}={values[key]} is outside {root}")
         release_rehearsal.enforce(root)
+    else:
+        require_frozen_code(Path(expand(values["repo_root"], values)))
+    if values.get("world"):
+        record_settings(values)
     for step in steps(recipe, phase, only):
         print(f"recipe {step['id']}: {run_step(step, values)}", flush=True)
     return (

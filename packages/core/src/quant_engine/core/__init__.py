@@ -157,6 +157,7 @@ from quant_engine.core.pipeline import (
     place_generation,
     plan_pipeline,
     recover_pipeline,
+    restore_previous,
     runtime_environment_sha256,
 )
 from quant_engine.core.release import (
@@ -178,6 +179,7 @@ from quant_engine.core.release import (
     read_release,
     read_current_release,
     recover_release,
+    restore_previous_release,
     rollback_release,
 )
 from quant_engine.core.credentials import (
@@ -388,6 +390,8 @@ __all__ = [
     "place_generation",
     "plan_pipeline",
     "recover_pipeline",
+    "restore_previous",
+    "restore_previous_release",
     "runtime_environment_sha256",
     "read_current",
     "read_current_release",

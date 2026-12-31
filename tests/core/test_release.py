@@ -36,6 +36,7 @@ from quant_engine.core import (
     read_current,
     read_release,
     recover_release,
+    restore_previous_release,
     stage_generation,
 )
 from quant_engine.core.contracts import canonical_json_bytes
@@ -2117,3 +2118,39 @@ def test_commit_release_refuses_an_override_over_an_unreadable_default(
             release_validation_findings={"root": override},
         )
     assert read_current(root).generation_id != proposed.generation_id
+
+
+def test_restore_previous_puts_the_release_before_the_current_one_back(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "root"
+    previous, proposed = _stage_pair(root, "restore")
+    launcher = root / "index.html"
+    launcher.write_bytes(b"old launcher\n")
+    coordination = tmp_path / "coordination"
+    manifest = prepare_release(
+        coordination_root=coordination,
+        roots={"root": root},
+        proposed_generations={"root": proposed.generation_id},
+        code_commit=COMMIT,
+        created_at=datetime(2026, 8, 2, 10, tzinfo=UTC),
+        gates=_gate(),
+        companions=(CompanionInput("panel-launcher", "root", "index.html", b"new\n"),),
+    )
+    commit_release(
+        coordination_root=coordination,
+        release_id=manifest.release_id,
+        roots={"root": root},
+        skip_release_validation=True,  # this test is about the way back
+        companion_contents={"panel-launcher": b"new\n"},
+    )
+    assert read_current(root).generation_id == proposed.generation_id
+
+    journal = restore_previous_release(
+        coordination_root=coordination, roots={"root": root}
+    )
+
+    assert journal.state is ReleaseState.ROLLED_BACK
+    assert read_current(root).generation_id == previous.generation_id
+    assert launcher.read_bytes() == b"old launcher\n"
+    assert not (coordination / "release.lock").exists()

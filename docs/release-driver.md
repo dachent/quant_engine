@@ -107,8 +107,9 @@ names a root the graph does not bind.
 
 A stage that declares `commit_gate` (the `execute --commit` stage) refuses unless
 
-- `mode` is `release` and `--confirm-release-id` equals the release id the dry run reported:
-  the exact release the owner confirmed, not a hash the driver chose;
+- `mode` is `release` and `--confirm-release-id` equals the release id the dry run reported. Owner decision
+  2026-12-31: publication needs no human approval; the `cycle` drive passes this run's own id once every gate
+  passed, including `g2:continuity` (below). A person running `commit` by hand still passes the id;
 - every named replica stage (commit, post-release verify, rehearsal, restore) finished `ok`
   at the run's code identity;
 - the replica spec and the real spec have the same topology (`spec_topology`: node ids,
@@ -516,7 +517,7 @@ pin (`release_inputs.py verify --root <ri> --manifest-sha256 <pin> --cutoff <dat
 (`C:\Dev\scratch\qe-p32`), and the seed authority file and its trust pin the owner gave; (c) the 3.11 venv for every command, invoked as `<py> tools/<name>.py ...` (`<py>` is that venv's python; the tool names in the recipe are shortened, none is on `PATH`)
 (the tools and the driver refuse another interpreter); (d) a frozen clone at the candidate commit; (e) steps 1 to 5
 (seed, `config`, `move-aside`, `carry-over`, remap), then step 6 (`cycle-seeds`, `cycle-resolve`, `calendar-seed`), then
-step 7 (`run`, the ceremony); then the replica verification and the owner's direct hash confirmation. Every step is a committed
+step 7 (`run`, the ceremony); then the replica verification and the commit (no human confirmation: owner decision 2026-12-31). Every step is a committed
 tool; none needs a hand-written script.
 
 Three steps of a re-run are operator steps by design, not graph gaps:
@@ -671,3 +672,18 @@ A failed rehearsal is a finding for the owner, not a refusal.
 `release_fresh_world.py config` fills the keys G0 reads: `free_space_floor_gb` (60), `release_cutoffs` for the run's own label (release B's cutoff stays the owner's: `--set-json release_cutoffs='{"A":"...","B":"..."}'`), `authority_roots` from `--data-root ID=DIR` (a provider root of the stage graph), `scratch_roots` and an `evidence_dest` that is a sibling of the cycle (one inside the cycle is replaced), and `retire_ticket` (`884`). `--set-json KEY=JSON` stores dict and list values; `--set` still stores strings.
 
 A `real-lane` that fails after its dry-run retires the PREPARED release it made (archive, then move aside, never delete) when `retire_ticket` is configured, so the next run's `authority:no-stale-prepared` row is not blocked. Leftovers of an abandoned run: `release_preflight.py retire-stale --coordination-root DIR --ticket N --archive-dir DIR [--keep RELEASE_ID]`.
+
+## Publish checks and the way back
+
+`g2:continuity` (`tools/release_continuity.py`) replaces the human approval. It fails, and the live release
+stays, when an investment account's value differs from the ledger's provider-reported value by more than 1 USD,
+an account's change since the live release is off by more than 1% of its value from what external flows and
+sleeve returns explain, an account or strategy of the live release is missing, a value ends before the cutoff, or
+a freshness assessment blocks current consumers. Above 0.01 USD, above 0.1% unexplained, and a required source
+that is not FRESH are warnings, listed in `{cycle}/preflight/continuity.json`. The other gates are unchanged.
+
+To make the previous release live again (pointers, companions and release authority):
+
+```powershell
+python tools/data_pipeline.py restore-previous --spec <prod spec of the last release>
+```

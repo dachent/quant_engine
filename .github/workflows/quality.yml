@@ -184,6 +184,7 @@ jobs:
           tools/release_strategy_evidence.py
           tools/release_restore_world.py
           tools/release_driver.py
+          tools/release_checkout.py tools/release_continuity.py
           tools/release_note.py
           tools/portfolio_decision.py
           tools/context_pack.py
