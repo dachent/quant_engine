@@ -226,6 +226,7 @@ _PATH_STAGES = {
     "tools/check_fact_admission.py": [],
     "tools/verify_release_restore.py": [],
     "tools/release_driver.py": [],
+    "tools/release_checkout.py": [],
     # #884 G0 upfront-QC gate: reads a run config and release roots, writes only its own receipt
     "tools/release_preflight.py": [],
     # G0 row and table: reads the hand-kept declarations a run names, writes nothing

@@ -322,3 +322,34 @@ def test_latest_generations_picks_the_newest_covering_the_cutoff_before_any_reco
     }
     builders.latest_generations({"to": str(tmp_path / "g.json")}, values)
     assert json.loads((tmp_path / "g.json").read_bytes()) == {"x": "new"}
+
+
+def test_settings_move_one_step_on_from_the_previous_cycle(tmp_path: Path) -> None:
+    ops = [
+        {"input": "eu_port", "epoch_path": "E10"},
+        {"input": "aif_port", "epoch_path": "E12"},
+        {"epoch_path": "cutoff_epoch_E8"},
+    ]
+    spec = tmp_path / "derive-spec-F.json"
+    spec.write_text(json.dumps({"recipe": {"strategies": [{"ops": ops}]}}))
+    values = {
+        "cutoff": "2001-03-16",
+        "previous_mva_bridges": "x/audit-bridges-F.json",
+        "previous_mva_spec": spec.as_posix(),
+    }
+    found = recipe.following_settings(values, "2001-03-09")  # a Friday
+    assert found["mva_start"] == "2001-03-12"
+    assert found["mva_tag"] == "G"
+    assert (found["eu_epoch"], found["aif_epoch"]) == ("E11", "E13")
+    assert found["qsi_epoch"] == "cutoff_epoch_E9"
+
+
+def test_what_a_cycle_used_is_carried_to_the_next(tmp_path: Path) -> None:
+    values = {"world": str(tmp_path), "grizzly_capture": "g", "cutoff": "2001-03-09"}
+    recipe.record_settings(values)
+    assert recipe.carried_settings(str(tmp_path)) == {"grizzly_capture": "g"}
+
+
+def test_a_release_is_not_built_from_unmerged_code(tmp_path: Path) -> None:
+    with pytest.raises(recipe.RecipeError, match="not a git checkout"):
+        recipe.require_frozen_code(tmp_path)

@@ -51,6 +51,7 @@ import threading
 import time
 from typing import Any
 
+import release_checkout  # noqa: F401  (before any quant_engine import)
 from quant_engine.core import (
     ReleaseInputsError,
     ReleaseInputs,

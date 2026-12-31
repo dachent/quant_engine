@@ -301,3 +301,20 @@ def test_a_release_cannot_finish_without_its_archive() -> None:
     assert stages["archive"]["only_ceremony"] == "full"
     assert stages["archive"]["checks"][0]["equals"] == "VERIFIED"
     assert "release-archive.json" in stages["pack-evidence"]["argv"]
+
+
+def test_a_swept_predecessor_is_written_back_from_its_archive(
+    world: dict[str, Any],
+) -> None:
+    _create(world)
+    root, run_config = world["root"].resolve(), world["config"]
+    lost = world["scratch"] / "captures" / "prices.csv"
+    before = lost.read_bytes()
+    lost.unlink()
+    run_config.unlink()
+    found = tool.predecessor_run(root, None, restore_into=world["workspace"])
+    assert Path(found) == run_config.resolve()
+    assert lost.read_bytes() == before
+    run_config.unlink()
+    with pytest.raises(tool.ArchiveError, match="missing"):
+        tool.predecessor_run(root, None, restore_into=None)
