@@ -24,7 +24,7 @@ Cutoff D = end of the last complete NYSE session when the refresh starts (`relea
 python tools/capture_refresh.py --data-root <data root> --cutoff <D> --pins <pins.json> --evidence-root <dir>   # one row per missing item
 # exit 3: owner logins needed (Schwab web, Portfolio123, Quantbase, GrizzlyBulls); exit 4: ready to capture
 ```
-Capture, record and gate exactly as in `docs/period-refresh-runbook.md` section 1; build nothing before its table says `ITEMS COMPLETE`.
+Capture, record and gate exactly as in `docs/period-refresh-runbook.md` section 2; build nothing before its table says `ITEMS COMPLETE`.
 
 ## 3. Captures
 Owner signs in once (about 10 min); unattended pulls run meanwhile (IBKR Flex via the vault token, Matrixport API, TuringTrader, Yahoo raw Close+Dividends for base and style tickers). Each generation needs its finality evidence; until the capture stages write finality records (PR 996 follow-on), the evidence file and date are listed by hand in the manifest (Path A).
