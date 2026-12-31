@@ -92,11 +92,9 @@ def previous_defaults(
 def _newest_statement(runs: Path) -> str:
     """The capture run for the latest day, as ``source-runs/...`` inside data-ibkr."""
 
-    from quant_engine.ibkr.capture.bind import _run_request
+    from quant_engine.ibkr.capture import run_day
 
-    found = sorted(
-        (_run_request(p)[0].window_to, p.name) for p in runs.iterdir() if p.is_dir()
-    )
+    found = sorted((run_day(p), p.name) for p in runs.iterdir() if p.is_dir())
     if not found:
         raise RecipeError(f"no capture runs in {runs}")
     return f"source-runs/{runs.name}/{found[-1][1]}/statement.xml"

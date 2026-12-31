@@ -63,13 +63,13 @@ def _moved(value: Any, old: str, new: str) -> Any:
 def new_ibkr_runs(base: Mapping[str, Any], runs: Path) -> list[Path]:
     """Capture runs for days after the previous spec's last one (a re-fetch of an old day stays out)."""
 
-    from quant_engine.ibkr.capture.bind import _run_request
+    from quant_engine.ibkr.capture import run_day
 
     last = max(str(s["as_of_date"]) for s in base["sources"])
     return [
         run
         for run in sorted(p for p in runs.iterdir() if p.is_dir())
-        if _run_request(run)[0].window_to.isoformat() > last
+        if run_day(run).isoformat() > last
     ]
 
 
