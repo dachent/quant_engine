@@ -339,16 +339,19 @@ BUILTINS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
 def run_step(step: Mapping[str, Any], values: Mapping[str, str]) -> str:
     if "when" in step and not all(values.get(k) for k in step["when"]):
         return "not configured"
+    outputs = [expand(o, values) for o in step.get("outputs", ())]
+    # kept only after a success: a tool that failed may leave outputs behind
+    done_mark = Path(values.get("out", "")) / ".recipe-done" / step["id"]
+    if outputs and done_mark.is_file() and all(glob.glob(o) for o in outputs):
+        return "kept"
     if "builtin" in step:
         from release_cycle_builders import BUILDERS
 
         {**BUILTINS, **BUILDERS}[step["builtin"]](step, values)
+        if outputs:  # a create-only builder must not run again on resume
+            done_mark.parent.mkdir(parents=True, exist_ok=True)
+            done_mark.write_text("ok", encoding="utf-8")
         return "written"
-    outputs = [expand(o, values) for o in step.get("outputs", ())]
-    # kept only after a success: a tool that failed may leave outputs behind
-    done_mark = Path(values["out"]) / ".recipe-done" / step["id"]
-    if done_mark.is_file() and all(glob.glob(o) for o in outputs):
-        return "kept"
     args = [expand(a, values) for a in step["args"]]
     given = {Path(a).as_posix() for a in args}
     for output in outputs:  # some tools do not make their output folder

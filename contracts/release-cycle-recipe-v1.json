@@ -220,6 +220,7 @@
    "outputs": ["{out}/attribution-spec-template.json"]},
 
   {"id": "release-inputs", "phase": "config", "builtin": "release_inputs", "previous": "{previous_release_inputs}", "out": "{out}/{release_inputs_name}-pre",
+   "outputs": ["{out}/{release_inputs_name}-pre/release-inputs.manifest.json"],
    "note": "{cutoff} refresh.",
    "carry_reason": "static declaration or receipt, no newer source in the {cutoff} capture; carried byte for byte from {previous_cutoff}",
    "residual_note": "{cutoff}: amount recomputed from this capture by the same method ({cash_residual}); NOT owner approved.",

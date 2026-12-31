@@ -72,6 +72,23 @@ def test_a_command_step_is_kept_only_after_it_succeeded(
     assert recipe.run_step(step, values) == "kept"
 
 
+def test_a_create_only_builder_is_not_run_again_on_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def build(step: object, values: object) -> None:
+        calls.append(1)
+        (tmp_path / "made").write_text("x", encoding="utf-8")
+
+    monkeypatch.setitem(recipe.BUILTINS, "once", build)
+    step = {"id": "s", "builtin": "once", "outputs": [(tmp_path / "made").as_posix()]}
+    values = {"out": tmp_path.as_posix()}
+    assert recipe.run_step(step, values) == "written"
+    assert recipe.run_step(step, values) == "kept"
+    assert calls == [1]
+
+
 def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
     import release_cycle_builders
 
