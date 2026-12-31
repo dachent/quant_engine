@@ -26,28 +26,17 @@ import sys
 import xml.etree.ElementTree as ElementTree
 import zipfile
 
-try:  # run as a script or imported as ``tools.release_capture``
-    import capture_refresh
-    import capture_required_list
-    import release_cycle_recipe
-    from capture_inventory import shortfalls
-    from capture_pipeline import (
-        MANIFEST_NAME,
-        Source,
-        item_gaps,
-        load_sources,
-        sha256_file,
-    )
-except ImportError:  # pragma: no cover
-    from tools import capture_refresh, capture_required_list, release_cycle_recipe
-    from tools.capture_inventory import shortfalls
-    from tools.capture_pipeline import (
-        MANIFEST_NAME,
-        Source,
-        item_gaps,
-        load_sources,
-        sha256_file,
-    )
+import capture_refresh
+import capture_required_list
+from capture_inventory import shortfalls
+from capture_pipeline import (
+    MANIFEST_NAME,
+    Source,
+    item_gaps,
+    load_sources,
+    sha256_file,
+)
+import release_cycle_recipe
 
 REPO = Path(__file__).resolve().parents[1]
 CONTRACT = REPO / "contracts" / "capture-sources-v1.json"

@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
+import sys
 
 import pytest
 
-from tools import capture_refresh, release_capture
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import capture_refresh  # noqa: E402
+import release_capture  # noqa: E402
 
 
 @pytest.fixture

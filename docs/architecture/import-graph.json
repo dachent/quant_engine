@@ -1045,11 +1045,6 @@
     ],
     [
       "release_driver",
-      "release_capture",
-      1
-    ],
-    [
-      "release_driver",
       "release_cycle_manifest",
       1
     ],
