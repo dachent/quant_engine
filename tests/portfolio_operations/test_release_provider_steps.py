@@ -1,0 +1,50 @@
+"""The provider steps decide two things themselves: which gaps run on, and which reviews pass."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import release_provider_steps as steps  # noqa: E402
+from release_cycle_recipe import RecipeError  # noqa: E402
+
+
+def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
+    gap = "missing weekday statement for a: 2026-06-30 to 2026-12-18"
+    base = {
+        "sources": [{"as_of_date": "2026-12-18"}],
+        "declared_general_exclusions": [
+            {"gap": gap, "provenance": "IBKR AccountInformation dateClosed=20260611"},
+            {"gap": gap, "provenance": "a holiday"},
+        ],
+    }
+    steps.carry_closed_accounts(base, "2026-12-24")
+    found = [row["gap"][-10:] for row in base["declared_general_exclusions"]]
+    assert found == ["2026-12-24", "2026-12-18"]
+
+
+def test_a_review_the_owner_did_not_declare_stops() -> None:
+    books = {
+        "1": {"decision": "PASS", "checks": []},
+        "2": {"decision": "REVIEW", "checks": [{"check": "I6", "status": "WARN"}]},
+    }
+    declared = {"2": {"checks": ["I6"], "reason": "ok"}}
+    assert steps.identity_arguments(books, declared) == [
+        "--accept-identity-review",
+        "2=ok",
+    ]
+    books["2"]["checks"].append({"check": "I8", "status": "WARN"})
+    with pytest.raises(RecipeError, match="needs the owner"):
+        steps.identity_arguments(books, declared)
+
+
+def test_paths_move_only_under_the_old_world() -> None:
+    spec = {"a": "C:\\old\\x", "b": ["C:\\older\\x"]}
+    assert steps._moved(spec, "C:\\old", "D:\\new") == {
+        "a": "D:\\new\\x",
+        "b": ["C:\\older\\x"],
+    }

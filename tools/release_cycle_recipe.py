@@ -167,6 +167,7 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         for key, value in {
             "previous_ibkr_spec": f"{values.get('previous_world')}/in/ibkr-spec-{values.get('previous_tag')}.json",
             "quantbase_conversion": f"{{one:{cap}/quantbase/*}}",
+            "previous_p123_root": f"{values.get('data_root')}/dataPortfolio123",
             "p123_capture": f"{cap}/p123/capture",
             "p123_identity": f"{cap}/p123/identity",
             "fiat_chart": f"{{newest:{ev}/governed_price_eurusd/*/raw-a-EURUSD=X.json}}",

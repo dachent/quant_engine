@@ -48,6 +48,18 @@ def _carry(source: Path, target: Path) -> None:
     shutil.copytree(source, target, dirs_exist_ok=True)
 
 
+def _moved(value: Any, old: str, new: str) -> Any:
+    """``value`` with every path under ``old`` moved under ``new``."""
+
+    if isinstance(value, dict):
+        return {k: _moved(v, old, new) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_moved(v, old, new) for v in value]
+    if isinstance(value, str) and (value == old or value.startswith(old + "\\")):
+        return new + value[len(old) :]
+    return value
+
+
 def new_ibkr_runs(base: Mapping[str, Any], runs: Path) -> list[Path]:
     """Capture runs for days after the previous spec's last one (a re-fetch of an old day stays out)."""
 
@@ -61,6 +73,16 @@ def new_ibkr_runs(base: Mapping[str, Any], runs: Path) -> list[Path]:
     ]
 
 
+def carry_closed_accounts(base: Mapping[str, Any], cutoff: str) -> None:
+    """A gap ruled for a closed account (provenance cites IBKR's ``dateClosed``) and running to the
+    previous spec's last day runs to the cutoff.  Every other gap stays and the builder refuses."""
+
+    last = max(str(s["as_of_date"]) for s in base["sources"])
+    for row in base.get("declared_general_exclusions", ()):
+        if "dateClosed" in row["provenance"] and row["gap"].endswith(f" to {last}"):
+            row["gap"] = row["gap"].removesuffix(last) + cutoff
+
+
 def provider_ibkr(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     world = Path(values["world"])
     previous = Path(values["previous_world"])
@@ -69,12 +91,14 @@ def provider_ibkr(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     _carry(previous / "dataIBKR" / "source-runs", root / "source-runs")
     _carry(Path(values["captures"]) / "dataIBKR" / refresh, root / refresh)
     base = _json(expand(step["previous_spec"], values))
-    old = base["roots"]["data-ibkr"]
-    base["roots"] = {
-        key: str(root) + value[len(old) :] if value.startswith(old) else value
-        for key, value in base["roots"].items()
-    }
+    previous_world = Path(base["roots"]["data-ibkr"]).parent
+    base = _moved(base, str(previous_world), str(world))
+    pinned = "dataPortfolio/baseline"  # the pinned generation and its CURRENT pointer
+    _carry(previous_world / pinned, world / pinned)
     base["roots"]["xbin"] = str(world / "xBin")
+    held = Path(values["captures"]) / "xBin"  # the account report the spec pins
+    _carry(held if held.is_dir() else previous / "xBin", world / "xBin")
+    carry_closed_accounts(base, values["cutoff"])
     seed = world / "in" / f"ibkr-base-{values['tag']}.json"
     write_once(seed, (json.dumps(base, indent=1, sort_keys=True) + "\n").encode())
     spec = world / "in" / f"ibkr-spec-{values['tag']}.json"
@@ -168,14 +192,18 @@ def identity_arguments(
 def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     world = Path(values["world"])
     root = world / "dataP123"
-    _carry(Path(values["previous_world"]) / "dataP123", root)
+    # the published (current) generation, read from the live root; never written there
+    published = Path(expand(step["previous"], values))
+    pointer = (published / "CURRENT.json").read_bytes()
+    current = json.loads(pointer)["generation_id"]
+    _carry(published / "generations" / current, root / "generations" / current)
+    write_once(root / "CURRENT.json", pointer)
     capture = Path(expand(step["capture"], values))
     identity = Path(expand(step["identity"], values))
     decisions = sorted(identity.glob("book-identity-decisions-*.json"))
     if len(decisions) != 1:
         raise RecipeError(f"{len(decisions)} identity decision files in {identity}")
     declared = _json(expand(step["declaration"], values))
-    current = _json(root / "CURRENT.json")["generation_id"]
     argv = ["plan"]
     argv += [str(world / "p123-inputs/legacy-root"), values["har_root"], str(root)]
     argv += ["--as-of-date", values["cutoff"]]
