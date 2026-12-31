@@ -101,7 +101,19 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    there and only S3 and S4 are left: S3 runs the source's freshness rule and closure checks, S4
    copies the hashed files to the evidence root and pins them (`tools/capture_pipeline.py`). Readers
    open an admitted file only through `captured_input(source_id, name, ...)`.
-5. **Gate.** Update every hand-kept declaration, then run
+5. **Gate.** Write the mechanical inputs with one command; do not hand-edit or script them:
+
+   ```powershell
+   python tools/release_prepare_cycle.py --previous-run <last committed run json> --world <new world> --cutoff <D> --name p1 --evidence-root <captures> --yahoo-stage <quantbase Yahoo pull>\stage --quantbase-csv <quantbase source run>\artifacts\csv --base-dir <new world>\in\<base-current bundle> --targets <targets csv> --fx-generation <generation> --p123-generation <generation> --har-root <P123 har-root> --zero-financing <Schwab history pages> --refresh-started-at <first login, UTC> --owner-instruction "<owner's words>"
+   ```
+
+   It writes the cycle manifest, the Quantbase rollback and position closes, the account financing
+   declaration, the predecessor preparation and ledger specs, the P123 version evidence and the
+   Schwab zero-financing capture, and refuses rather than decide anything (a Quantbase trade after
+   the cutoff, a nonzero margin balance, a window that does not end on the previous cutoff). Still
+   made as before: the base-current bundle, strategy targets and evidence, provenance and statement
+   specs, attribution template, release inputs. Then update every remaining hand-kept declaration and
+   run
 
    ```powershell
    python tools/build_declarations.py --config <run.json>

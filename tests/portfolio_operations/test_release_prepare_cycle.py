@@ -1,0 +1,113 @@
+"""The mechanical inputs of a cycle come from the previous ones and the cutoff, or are refused."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import release_prepare_cycle as tool  # noqa: E402
+
+
+def _put(path: Path, value: object) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = value if isinstance(value, str) else json.dumps(value)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _cycle(tmp: Path) -> tool.Cycle:
+    old = tmp / "old"
+    manifest = _put(old / "cycle-manifest.json", {"cutoff": "2026-12-18"})
+    closes = _put(old / "in" / "c.csv", "date,close\n2026-12-17,1.0000\n")
+    pins = _put(old / "in" / "pins.json", [{"symbol": "SH", "path": str(closes)}])
+    roles = _put(
+        old / "in" / "roles.json",
+        {
+            "as_of_date": "2026-12-18",
+            "sleeve_roles": [
+                {
+                    "nav_authority": "STATEMENT",
+                    "evidence_ref": "e",
+                    "admit_windows": [{"end": "2026-12-18"}],
+                },
+                {"nav_authority": "NONE", "admit_windows": []},
+            ],
+        },
+    )
+    run = _put(
+        old / "run.json",
+        {
+            "cycle_manifest": str(manifest),
+            "quantbase_position_closes": str(pins),
+            "quantbase_rollback": str(_put(old / "r.json", {"fund_title": "F"})),
+            "account_roles": str(roles),
+        },
+    )
+    _put(
+        tmp / "ev" / "composer_balance" / "r1" / "capture-manifest.json",
+        {"captured_on": "2026-12-28"},
+    )
+    return tool.Cycle(
+        argparse.Namespace(
+            previous_run=run,
+            world=tmp / "new",
+            out=None,
+            cutoff="2026-12-24",
+            evidence_root=tmp / "ev",
+            quantbase_csv=tmp / "qb",
+            yahoo_stage=tmp / "yahoo",
+        )
+    )
+
+
+def _read(cycle: tool.Cycle, name: str) -> object:
+    return json.loads((cycle.out / "in" / name).read_text(encoding="utf-8"))
+
+
+def test_windows_and_closes_move_to_the_cutoff(tmp_path: Path) -> None:
+    cycle = _cycle(tmp_path)
+    days = ("2026-12-16", "2026-12-17", "2026-12-24", "2026-12-28")
+    _put(
+        tmp_path / "yahoo" / "x" / "artifacts" / "yahoo-qb-sh-history.json",
+        {"rows": [{"Date": d, "Close": 2} for d in days]},
+    )
+    cycle.account_financing()
+    cycle.position_closes()
+    roles = _read(cycle, "account-financing-declaration-2026-12-24.json")
+    assert roles["as_of_date"] == "2026-12-24"
+    assert roles["sleeve_roles"][0]["admit_windows"] == [{"end": "2026-12-24"}]
+    assert "captured 2026-12-28" in roles["sleeve_roles"][0]["evidence_ref"]
+    text = (cycle.out / "in" / "quantbase-position-closes-SH-20261224.csv").read_text()
+    assert text.split()[1:] == ["2026-12-17,2.0000", "2026-12-24,2.0000"]
+
+
+@pytest.mark.parametrize(
+    ("activity", "refused"), [("2026-12-24", False), ("2026-12-28", True)]
+)
+def test_a_trade_after_the_cutoff_is_not_declared_away(
+    tmp_path: Path, activity: str, refused: bool
+) -> None:
+    cycle = _cycle(tmp_path)
+    _put(tmp_path / "qb" / "account_activity.csv", f"date,what\n{activity},buy\n")
+    _put(tmp_path / "qb" / "volatis_strategy_rebalance_history.csv", "date\n")
+    if refused:
+        with pytest.raises(tool.PrepareError, match="after 2026-12-24"):
+            cycle.quantbase_rollback()
+    else:
+        cycle.quantbase_rollback()
+        value = _read(cycle, "quantbase-rollback-2026-12-24.json")
+        assert value["snapshot_day"] == "2026-12-28"
+
+
+def test_an_output_with_other_content_is_not_overwritten(tmp_path: Path) -> None:
+    cycle = _cycle(tmp_path)
+    cycle.write("in/a.json", b"1")
+    cycle.write("in/a.json", b"1")
+    with pytest.raises(tool.PrepareError, match="other content"):
+        cycle.write("in/a.json", b"2")

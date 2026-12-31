@@ -1144,6 +1144,11 @@
       1
     ],
     [
+      "release_prepare_cycle",
+      "zero_financing_statements",
+      1
+    ],
+    [
       "release_prepare_inputs",
       "release_cycle_manifest",
       1

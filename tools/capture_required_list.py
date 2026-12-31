@@ -5,6 +5,10 @@ the referring document, a directory's own files, or a sha256 (which also reads S
 manifests).  Only files the archive holds count.  Each read file is matched against the items of
 ``contracts/capture-sources-v1.json``; a pattern no item matches has no capture source.
 
+``files`` in the required list names a producer for every distinct content the release read: carried unchanged
+from the previous release, a capture download, a release driver stage output, or a repository command listed in
+``contracts/release-producers-v1.json``.  Anything else is ``unknown`` and warned about by name; it stops nothing.
+
 ``record`` is the release driver's stage after ``archive``: it writes the required list and the capture
 inventory beside the committed release's archive.  ``tools/capture_refresh.py`` calls ``check`` before anything else.
 """
@@ -27,7 +31,10 @@ try:  # run as a script or imported as ``tools.capture_required_list``
 except ImportError:  # pragma: no cover
     from tools import capture_inventory, release_archive
 
-CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "capture-sources-v1.json"
+REPO = Path(__file__).resolve().parents[1]
+CONTRACT = REPO / "contracts" / "capture-sources-v1.json"
+PRODUCERS = REPO / "contracts" / "release-producers-v1.json"
+STAGES = REPO / "ops" / "mvp2-release" / "release-stages.json"
 TEXT = (".json", ".txt", ".csv", ".md")
 MAX_DOCUMENT = 8 * 1024 * 1024
 MAX_DIRECTORY = 200  # a larger directory is a data root, not one input
@@ -76,13 +83,31 @@ class Archive:
         return member.read(name).decode("utf-8", errors="replace")
 
 
+def _capture_folders() -> set[str]:
+    return {s["source_id"] for s in json.loads(CONTRACT.read_bytes())["sources"]}
+
+
 def references(archive: Archive, document: str, text: str) -> set[str]:
     """The archived files ``document`` names."""
 
     found: set[str] = set()
-    for sha in set(_SHA.findall(text)):
-        found.update(archive.by_sha.get(sha, ()))
     parent = str(PurePosixPath(document).parent)
+    captures = _capture_folders()
+    for sha in set(_SHA.findall(text)):
+        # identical copies (retry folders) are one input: the nearest, then the download
+        copies = archive.by_sha.get(sha)
+        if copies:
+            found.add(
+                min(
+                    copies,
+                    key=lambda p: (
+                        str(PurePosixPath(p).parent) != parent,
+                        not captures & set(p.split("/")[:-1]),
+                        len(p),
+                        p,
+                    ),
+                )
+            )
     strings = {m.replace("\\\\", "/").replace("\\", "/") for m in _STRING.findall(text)}
     strings |= set(_NAME.findall(text))
     for value in strings:
@@ -179,6 +204,116 @@ def report(read: dict[str, str], contract: dict) -> list[dict]:
     ]
 
 
+def _download(path: str, contract: dict) -> str | None:
+    """``source:item`` when the path is a download the capture contract repeats."""
+
+    parts = PurePosixPath(path).parts
+    for source in contract["sources"]:
+        who = source["source_id"]
+        for item in source.get("items", ()):
+            if fnmatch.fnmatchcase(f"/{path}", f"*/{item['file']}"):
+                return f"{who}:{item['id']}"
+        if who in parts[:-1] and any(
+            fnmatch.fnmatchcase(parts[-1], g) for g in source.get("produces", ())
+        ):
+            return f"{who}:run"
+    return None
+
+
+def _stage_outputs(stages: dict) -> list[tuple[str, str]]:
+    """``(path glob, stage id)`` for the stage outputs that lie in a cycle folder."""
+
+    found = []
+    paths = stages.get("paths", {})
+    for stage in stages["stages"]:
+        for output in stage.get("outputs", ()):
+            for _ in range(3):
+                for name, value in paths.items():
+                    output = output.replace("{" + name + "}", value)
+            if output.startswith("{cycle}/") and "{" not in output[8:]:
+                found.append((f"world/*/{output[8:]}", stage["id"]))
+    return found
+
+
+def _under(paths: Sequence[str], glob: str) -> bool:
+    """The glob from the start of a path, or below the label of an archived scratch folder."""
+
+    return any(
+        fnmatch.fnmatchcase(p, glob) or fnmatch.fnmatchcase(p, f"*/{glob}")
+        for p in paths
+    )
+
+
+def producer(
+    paths: Sequence[str], contract: dict, stages: dict, registry: dict
+) -> dict[str, str]:
+    """What makes the content held at ``paths`` (copies of one file)."""
+
+    for path in sorted(paths):
+        source = _download(path, contract)
+        if source:
+            return {"kind": "capture", "source": source}
+    for glob, stage in _stage_outputs(stages):
+        if _under(paths, glob):
+            return {"kind": "driver-stage", "stage": stage}
+    for rule in registry["producers"]:
+        if _under(paths, rule["path"]):
+            return {"kind": "command", "tool": rule["tool"]}
+    return {"kind": "unknown"}
+
+
+def _earlier(archive_root: Path, manifest: dict) -> list[dict]:
+    """Manifests of the releases before this one, newest first."""
+
+    found = []
+    for path in archive_root.glob("*/manifest.json"):
+        other = json.loads(path.read_bytes())
+        if other.get("cutoff", "") < manifest["cutoff"]:
+            found.append(other)
+    return sorted(found, key=lambda m: (m["cutoff"], m.get("created_at", "")))[::-1]
+
+
+def producers(
+    archive: Archive, read: dict[str, str], earlier: list[dict]
+) -> list[dict]:
+    """One row per distinct content the release read, none left out."""
+
+    rules = [json.loads(p.read_bytes()) for p in (CONTRACT, STAGES, PRODUCERS)]
+    history = []
+    for manifest in earlier:
+        held: dict[str, list[str]] = collections.defaultdict(list)
+        for entry in manifest["inputs"]:
+            held[entry["sha256"]].append(entry["path"])
+        history.append((manifest["release_id"], held))
+    rows: dict[str, dict] = {}
+    for path in sorted(read, key=lambda p: (len(p), p)):
+        sha = archive.entries[path]
+        if sha in rows:
+            continue
+        if history and sha in history[0][1]:
+            # unchanged: say who made it, looking as far back as it takes
+            made = {"kind": "unknown"}
+            for _release, held in history:
+                if sha not in held or made["kind"] != "unknown":
+                    break
+                made = producer(held[sha], *rules)
+            if made["kind"] == "unknown":
+                made = producer(archive.by_sha[sha], *rules)
+            made = {"kind": "carried", "release_id": history[0][0], "producer": made}
+        else:
+            made = producer(archive.by_sha[sha], *rules)
+        rows[sha] = {"path": path, "sha256": sha, "producer": made}
+    return sorted(rows.values(), key=lambda r: r["path"])
+
+
+def _unknown(files: list[dict]) -> list[str]:
+    return [
+        f["path"]
+        for f in files
+        if f["producer"].get("producer", f["producer"])["kind"] == "unknown"
+    ]
+
+
 def derive(archive_root: Path, contract: Path = CONTRACT) -> dict:
     """The required list of the newest archived release."""
 
@@ -189,6 +324,7 @@ def derive(archive_root: Path, contract: Path = CONTRACT) -> dict:
         "cutoff": archive.manifest["cutoff"],
         "read_files": len(read),
         "entries": report(read, json.loads(contract.read_bytes())),
+        "files": producers(archive, read, _earlier(archive_root, archive.manifest)),
     }
 
 
@@ -207,6 +343,8 @@ def record(config: Path, archive_root: Path) -> Path:
             # said now, while the run is at hand, not when the next refresh is refused
             for line in _lines(_orphans(value["entries"])):
                 print(f"WARNING no capture source: {line}", file=sys.stderr)
+            for name_read in _unknown(value.get("files", [])):
+                print(f"WARNING no producer (UNKNOWN): {name_read}", file=sys.stderr)
         data = json.dumps(value, indent=1, sort_keys=True).encode()
         path = archive / name
         # a resumed stage that derives the same bytes completes; other bytes are refused

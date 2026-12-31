@@ -227,3 +227,49 @@ def test_settings_differences_are_warnings(tmp_path: Path) -> None:
     assert settings_check.compare(tmp_path / "old", tmp_path / "new") == [
         "1: Universe: 'A' -> 'B'"
     ]
+
+
+def test_every_read_file_gets_a_producer_and_only_unknown_ones_are_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    archive = required.Archive(_archive(tmp_path))
+    read = required.read_set(archive)
+    files = required.producers(archive, read, [])
+    assert {f["path"] for f in files} == set(read)
+    assert "out/run.json" in required._unknown(files)
+    earlier = {
+        "release_id": "p" * 64,
+        "inputs": [{"path": "world/in/pred-spec-1.json", "sha256": files[0]["sha256"]}],
+    }
+    [carried] = [
+        f["producer"]
+        for f in required.producers(archive, read, [earlier])
+        if f["producer"]["kind"] == "carried"
+    ]
+    assert carried["release_id"] == "p" * 64
+    assert carried["producer"]["tool"] == "tools/release_prepare_cycle.py"
+
+
+def test_producers_are_download_stage_or_command() -> None:
+    rules = [
+        json.loads(p.read_bytes())
+        for p in (required.CONTRACT, required.STAGES, required.PRODUCERS)
+    ]
+    kind = lambda path: required.producer([path], *rules)["kind"]  # noqa: E731
+    assert kind("world/p1/resolved-cycle.json") == "driver-stage"
+    assert kind("world/in/pred-spec-1224.json") == "command"
+    assert kind("world/oracle/n2/expected-baseline.json") == "unknown"
+    for rule in rules[2]["producers"]:
+        assert (REPO / rule["tool"]).is_file()
+
+
+def test_identical_copies_count_once(tmp_path: Path) -> None:
+    body = "x"
+    sha = hashlib.sha256(body.encode()).hexdigest()
+    paths = ["out/retry1/a.csv", "out/retry2/a.csv", "out/a.csv"]
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"inputs": [{"path": p, "sha256": sha} for p in paths]}),
+        encoding="utf-8",
+    )
+    found = required.references(required.Archive(tmp_path), "out/spec.json", sha)
+    assert found == {"out/a.csv"}
