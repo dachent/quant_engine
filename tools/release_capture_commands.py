@@ -32,6 +32,13 @@ def run_process(argv: Sequence[str], cwd: Path) -> int:
     return subprocess.run(list(argv), cwd=cwd, check=False).returncode  # noqa: S603
 
 
+def _newest(base: Path, pattern: str) -> Path:
+    found = sorted(base.rglob(pattern), key=lambda p: p.stat().st_mtime)
+    if not found:
+        raise ValueError(f"no {pattern} under {base}")
+    return found[-1]
+
+
 class Params:
     """One source's values for one run folder.  Each is looked up only when a command names it."""
 
@@ -49,6 +56,7 @@ class Params:
         self.spec, self.config, self.cutoff = spec, config, cutoff
         self.source_id, self.port, self.out = source_id, port, out
         self.work = evidence / "_work" / source_id / out.name
+        self.evidence = evidence
         self.inventory = inventory
         self.stamp = f"{datetime.now(timezone.utc):%H%M%S%f}"
 
@@ -79,6 +87,24 @@ class Params:
             return hashlib.sha256(Path(str(arg)).read_bytes()).hexdigest()
         if name == "prev":
             return str(self.previous(str(arg)))
+        if name == "schwab_run":
+            base = self.evidence / "schwab_balances_nav"
+            return str(_newest(base, "raw/holdings.v2.json").parents[1])
+        if name == "crosswalk":
+            if self.config.get("schwab_crosswalk"):
+                return str(self.config["schwab_crosswalk"])
+            base = self.evidence / "_work" / "schwab_balances_nav"
+            return str(_newest(base, "crosswalk.json"))
+        if name == "previous_schwab_refresh":
+            if self.config.get("previous_schwab_refresh"):
+                return str(self.config["previous_schwab_refresh"])
+            run = Path(self.config["previous_run"])
+            world = json.loads(run.read_text("utf-8-sig")).get("world") or run.parent
+            base = Path(world) / "kept" / "dataSchwab" / "source-runs"
+            found = sorted(base.glob("refresh-*"))
+            if not found:
+                raise ValueError(f"no previous Schwab refresh under {base}")
+            return str(found[-1])
         if name == "schwab_retained":
             return str(self.previous("transactions/manifest.json").parent)
         if name == "price_start":
@@ -142,6 +168,8 @@ class Params:
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
             return str(path)
         fixed = {
+            "evidence": self.evidence.as_posix(),
+            "captures": Path(self.config.get("captures") or "").as_posix(),
             "out": self.out.as_posix(),
             "work": self.work.as_posix(),
             "repo": REPO.as_posix(),
@@ -232,6 +260,37 @@ def _step(params: Params, step: Sequence[str] | Mapping, runner: Runner) -> int:
     code = runner(second, folder)
     thread.join()
     return code or (codes[0] if codes else 1)
+
+
+def compose(params: Params, step: Sequence[str], runner: Runner) -> str:
+    """Build the provider's spec from its captures; an unfinished or outdated folder is moved aside."""
+
+    try:
+        argv = params.argv(step)
+        out = Path(argv[argv.index("--out") + 1])
+        if out.is_dir():
+            captures = Path(params.config["captures"])
+            aside = captures / "_superseded" / out.relative_to(captures)
+            aside = aside.with_name(f"{aside.name}-{params.stamp}")
+            aside.parent.mkdir(parents=True, exist_ok=True)
+            out.rename(aside)
+        code = runner(argv, REPO)
+    except (OSError, KeyError, ValueError) as exc:
+        return f"compose: {type(exc).__name__}: {exc}"
+    return f"compose: {Path(argv[1]).name} exited {code}" if code else ""
+
+
+def warnings(evidence: Path, captures: Path | None) -> list[str]:
+    """What a capture tool waived or left out, for the person to read; none of it stops the run."""
+
+    found = list((evidence / "_work").rglob("warnings.txt"))
+    if captures:
+        found += list(captures.glob("data*/source-runs/*/warnings.txt"))
+    return list(
+        dict.fromkeys(
+            line for path in found for line in path.read_text("utf-8").splitlines()
+        )
+    )
 
 
 def owner_drop(params: Params) -> Path:

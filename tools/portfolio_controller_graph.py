@@ -459,6 +459,7 @@ _PATH_STAGES = {
     # it writes no delivery artifact itself
     "tools/schwab_statement_cash_summaries.py": [],
     "tools/schwab_page_actions.py": [],
+    "tools/schwab_release_spec.py": [],
     "tools/schwab_rollback.py": [],
     # operator capture tool, writes no delivery artifact
     "tools/schwab_zf_capture.py": [],

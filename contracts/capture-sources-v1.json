@@ -25,7 +25,8 @@
   }
  },
  "builds": {
-  "SCHWAB": {"steps": ["provider-schwab"], "folders": ["dataSchwab"]},
+  "SCHWAB": {
+   "compose": ["tools/schwab_release_spec.py", "--run", "{schwab_run}", "--crosswalk", "{crosswalk}", "--balances", "{evidence}/schwab_daily_cash", "--previous", "{previous_schwab_refresh}", "--cutoff", "{cutoff}", "--out", "{captures}/dataSchwab/source-runs/refresh-{cutoff8}"],"steps": ["provider-schwab"], "folders": ["dataSchwab"]},
   "IBKR": {"steps": ["provider-ibkr"], "folders": ["dataIBKR", "xBin"]},
   "QUANTBASE": {"steps": ["provider-quantbase"], "folders": ["quantbase"]},
   "PORTFOLIO123": {"steps": ["p123-inputs", "provider-p123"], "folders": ["p123"]},

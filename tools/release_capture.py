@@ -350,6 +350,7 @@ def session(
         return 3
 
     busy: set[str] = {login for login, _, _, bad in todo if bad}
+    fetched: set[str] = set()
 
     def waiting() -> list[Source]:
         return [
@@ -366,6 +367,7 @@ def session(
             for source in members:  # one site at a time within a login
                 if any(line.startswith(f"{source.source_id}: ") for line in bad):
                     had = inventory.get(source.source_id, {})
+                    fetched.add(login)
                     notes.append(
                         fetch(source, evidence, cutoff, spec, config, had, runner)
                     )
@@ -375,9 +377,32 @@ def session(
             busy.discard(login)
         return [n for n in notes if n]
 
+    def compose(login: str, members: list[Source]) -> str:
+        """The spec the build reads, from this login's captures; kept unless something was fetched."""
+
+        step = builds.get(members[0].provider, {}).get("compose")
+        if not step or captures is None:
+            return ""
+        done = captures.glob(
+            f"*/source-runs/refresh-{cutoff.replace('-', '')}/*-retained.json"
+        )
+        if login not in fetched and any(done):
+            return ""
+        first = members[0]
+        work = evidence / first.source_id / f"{cutoff}-compose"
+        params = capture_cmds.Params(
+            spec, config, cutoff, first.source_id, first.cdp_port, work, evidence, {}
+        )
+        return capture_cmds.compose(params, step, runner)
+
     def settle(login: str, members: list[Source], notes: list[str]) -> int:
         files, bad = check(login, members)
         bad += notes
+        if not bad:
+            if failed := compose(login, members):
+                bad = [failed]
+            else:
+                files, bad = check(login, members)
         steps = builds.get(members[0].provider, {}).get("steps", ())
         if not bad and steps and captures is not None:
             if failed := build(config, cutoff, login, steps, files, build_with):
@@ -415,6 +440,8 @@ def session(
     finally:
         stop.set()
         beat.join()
+    for line in capture_cmds.warnings(evidence, captures):
+        print(f"WARNING {line}")
     return 1 if kept else 0
 
 
