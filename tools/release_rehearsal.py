@@ -28,6 +28,7 @@ REFUSED_STAGES = frozenset(
 WRITE_KEYS = (
     "cycle",
     "run",
+    "calendar_attempt_run",
     "workspace_root",
     "build_portfolio_root",
     "portfolio_root",

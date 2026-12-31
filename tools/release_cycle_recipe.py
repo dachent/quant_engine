@@ -227,6 +227,10 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
             f"{values['previous_world']}/dataMatrixport/mx-spec-{values['previous_mmdd']}.json",
         )
     values.setdefault("tt_min_capture_date", values["next_day"])
+    if not values.get("calendar_authority"):  # none handed in: the drive authors it
+        values["calendar_author"] = (
+            f"{values['out']}/in/calendar-authority-{values['mmdd']}.json"
+        )
     if (
         "world" in values
     ):  # the planning pass: its ledger and baseline feed the later steps
@@ -262,8 +266,8 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     values.setdefault("refresh_started_at", f"{values['evaluated_on']}T00:00:00Z")
     if values.get("evidence_root"):
         reports = sorted(glob.glob(f"{values['evidence_root']}/robuxio_track_record/*"))
-        if reports and (day := re.match(r"\d{8}", Path(reports[-1]).name)):
-            values.setdefault("robuxio_report_day", day[0])
+        if reports and (stamp := re.match(r"\d{8}", Path(reports[-1]).name)):
+            values.setdefault("robuxio_report_day", stamp[0])
     values.setdefault("release_inputs_name", f"ri{values['mmdd']}")
     values.setdefault("cycle", "cycle")
     if "repo_root" in values:
