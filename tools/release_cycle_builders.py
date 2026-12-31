@@ -71,6 +71,19 @@ def statements(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
             target.write_text(text, encoding="utf-8")
 
 
+def carry_tree(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    """A folder carried unchanged from the previous cycle, session secrets left behind."""
+
+    source = Path(expand(step["from"], values))
+    target = Path(expand(step["to"], values))
+    files = sorted(p for p in source.rglob("*") if p.is_file())
+    if not files:
+        raise RecipeError(f"nothing to carry in {source}")
+    for path in files:
+        if not any(path.match(pattern) for pattern in step["exclude"]):
+            write_once(target / path.relative_to(source), path.read_bytes())
+
+
 def statement_reserves(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     """Stage each statement spec and list the generations the ledger reserves against."""
 
@@ -321,6 +334,7 @@ def finality(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
 
 
 BUILDERS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
+    "carry_tree": carry_tree,
     "statement_reserves": statement_reserves,
     "statements": statements,
     "attribution_spec": attribution_spec,

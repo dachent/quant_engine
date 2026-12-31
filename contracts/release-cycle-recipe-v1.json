@@ -5,6 +5,8 @@
   {"id": "roots", "phase": "inputs", "builtin": "render", "to": "{out}/roots.json",
    "value": {"data": "{data_root}", "world": "{world}", "predecessor": "{previous_world}"}},
 
+  {"id": "p123-inputs", "phase": "inputs", "builtin": "carry_tree", "from": "{previous_world}/p123-inputs", "to": "{out}/p123-inputs", "exclude": ["*cookies*", "*.har"]},
+
   {"id": "designer-model", "phase": "inputs", "tool": "tools/portfolio_designer_model_curve.py",
    "args": ["--capture", "{newest:{evidence_root}/p123_model_live/*}/routes/capture", "--output-root", "{downloads}/p123/designer-gen", "--as-of-date", "{cutoff}", "--through", "{cutoff}"],
    "outputs": ["{downloads}/p123/designer-gen/generations/*/returns.csv"]},

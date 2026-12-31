@@ -258,6 +258,8 @@ def producer(
             return {"kind": "driver-stage", "stage": stage}
     for rule in registry["producers"]:
         if _under(paths, rule["path"]):
+            if "external" in rule:
+                return {"kind": "external", "script": rule["external"]}
             return {"kind": "command", "tool": rule["tool"]}
     return {"kind": "unknown"}
 

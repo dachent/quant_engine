@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "contract": "release-producers-v1",
- "note": "Repository commands that write a release input, by archive path. A path no rule names is reported UNKNOWN; add a rule only for a command that really writes it.",
+ "note": "What writes a release input, by archive path: a repository command (tool) or, where the script is not in the repository, its name (external). A path no rule names is reported UNKNOWN; add a rule only for what really writes it.",
  "producers": [
   {
    "path": "world/in/quantbase-*",
@@ -94,6 +94,114 @@
   {
    "path": "world/mva/*/*-port.json",
    "tool": "tools/portfolio_model_vs_actual_ports.py"
+  },
+  {
+   "path": "world/dataMatrixport/output/*",
+   "tool": "packages/matrixport"
+  },
+  {
+   "path": "world/dataIBKR/source-runs/refresh-*",
+   "tool": "packages/ibkr"
+  },
+  {
+   "path": "world/dataIBKR/source-runs/tws-*",
+   "tool": "packages/ibkr"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/ingest/*",
+   "tool": "tools/schwab_capture_ingest.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/nav-retained/*",
+   "tool": "tools/schwab_nav_derive.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/prepare/*",
+   "tool": "tools/schwab_nav_derive.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/yahoo/*",
+   "tool": "tools/yahoo_fetch_driver.py"
+  },
+  {
+   "path": "world/in/base-current-*",
+   "tool": "tools/base_bundle_builder.py"
+  },
+  {
+   "path": "world/l0/*/selected-strategy-evidence*",
+   "tool": "tools/release_strategy_evidence.py"
+  },
+  {
+   "path": "world/l0/*/targets-*",
+   "tool": "tools/release_strategy_evidence.py"
+  },
+  {
+   "path": "world/l0/*/base_clean.csv",
+   "tool": "tools/release_strategy_evidence.py"
+  },
+  {
+   "path": "world/in/current-epoch-crosswalk-*",
+   "tool": "tools/rebind_current_epoch_crosswalk.py"
+  },
+  {
+   "path": "world/in/provenance-spec-*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/attr-returns-*.spec.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/attribution-spec-template*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/in/public-style/*",
+   "tool": "tools/portfolio_public_style_sources.py"
+  },
+  {
+   "path": "world/in/sector/*",
+   "tool": "tools/portfolio_public_style_sources.py"
+  },
+  {
+   "path": "world/in/assembled/*",
+   "tool": "tools/style_capture_assemble.py"
+  },
+  {
+   "path": "world/in/tt-manifest*/*yahoo-tt-*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/in/statements-*/*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/in/base-current-*-config.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/baseline/statement-reserves.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/roots.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/run-*.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/dataPortfolio/source-runs/*model-vs-actual*/audit-bridges-*",
+   "tool": "tools/audit_bridges_relabel_short.py"
+  },
+  {
+   "path": "ev/*/capture-manifest.json",
+   "tool": "tools/capture_pipeline.py"
+  },
+  {
+   "path": "world/p123-inputs/har-root/*",
+   "external": "p123_har_capture.py and p123_har_to_csv*.py, kept beside the files (2026-09-02 export, not in the repository); carried by the recipe step p123-inputs"
   }
  ]
 }
