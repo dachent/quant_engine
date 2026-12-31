@@ -6,6 +6,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 import contextlib
 import csv
+from datetime import date, timedelta
+import glob
 import hashlib
 import io
 import json
@@ -394,7 +396,33 @@ def factor_bundle(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     )
 
 
+def qsi_prices(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    """One QSI price file from this cycle's per-ticker captures: the price extension both QSI steps read."""
+
+    paths = sorted(glob.glob(expand(step["from"], values)))
+    start = date.fromisoformat(values["cutoff"]) - timedelta(days=step["days"])
+    payloads = [_json(p) for p in paths]
+    if not payloads:
+        raise RecipeError(f"no QSI price captures match {step['from']}")
+    rows = sorted(
+        (r for v in payloads for r in v["rows"] if r["Date"][:10] >= start.isoformat()),
+        key=lambda r: (r["Ticker"], r["Date"]),
+    )
+    merged = {
+        **{
+            k: payloads[0][k]
+            for k in ("schema_version", "provider", "transport", "dataset")
+        },
+        "interval": "1d",
+        "columns": payloads[0]["columns"],
+        "tickers": sorted({r["Ticker"] for r in rows}),
+        "rows": rows,
+    }
+    write_once(Path(expand(step["to"], values)), json.dumps(merged).encode())
+
+
 BUILDERS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
+    "qsi_prices": qsi_prices,
     "factor_bundle": factor_bundle,
     "carry_tree": carry_tree,
     "carry_file": carry_file,
@@ -468,5 +496,6 @@ BUILDERS["latest_generations"] = latest_generations
 
 
 from release_provider_steps import BUILDERS as PROVIDER_BUILDERS  # noqa: E402
+
 
 BUILDERS.update(PROVIDER_BUILDERS)
