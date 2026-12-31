@@ -960,6 +960,11 @@
     ],
     [
       "release_cycle_builders",
+      "portfolio_public_decomposition_sources",
+      1
+    ],
+    [
+      "release_cycle_builders",
       "release_cycle_manifest",
       1
     ],
@@ -981,6 +986,11 @@
     [
       "release_cycle_recipe",
       "release_prepare_cycle",
+      1
+    ],
+    [
+      "release_cycle_recipe",
+      "release_rehearsal",
       1
     ],
     [
@@ -1021,6 +1031,11 @@
     [
       "release_driver",
       "release_preflight_g2",
+      1
+    ],
+    [
+      "release_driver",
+      "release_rehearsal",
       1
     ],
     [
@@ -1191,6 +1206,16 @@
     [
       "release_public_bundles",
       "portfolio_public_style_sources",
+      1
+    ],
+    [
+      "release_rehearsal",
+      "portfolio_pipeline_materialize",
+      1
+    ],
+    [
+      "release_rehearsal",
+      "release_replica",
       1
     ],
     [

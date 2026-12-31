@@ -342,7 +342,34 @@ def finality(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
             )
 
 
+def factor_bundle(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    """The public factor bundle from this cycle's French factor capture."""
+
+    import portfolio_public_decomposition_sources as french
+
+    feeds = Path(expand(step["feeds"], values))
+    listed = _json(feeds)
+    paths: dict[str, dict[str, Path]] = {"source": {}, "manifest": {}}
+    for key in french.SOURCE_KEYS:
+        for name, found in paths.items():
+            row = listed["factor_feeds"][key][name]
+            found[key] = feeds.parent / "raw" / row["path"]
+            if hashlib.sha256(found[key].read_bytes()).hexdigest() != row["sha256"]:
+                raise RecipeError(f"{found[key]} differs from {feeds.name}")
+    run = listed["acquisition_run"]
+    french.write_bundle(
+        Path(expand(step["catalog"], values)),
+        paths["source"],
+        paths["manifest"],
+        Path(expand(step["to"], values)),
+        run["run_started_at_utc"],
+        run["run_ended_at_utc"],
+        run["evaluation_date"],
+    )
+
+
 BUILDERS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
+    "factor_bundle": factor_bundle,
     "carry_tree": carry_tree,
     "statement_reserves": statement_reserves,
     "statements": statements,
