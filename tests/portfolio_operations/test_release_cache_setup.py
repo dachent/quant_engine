@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from typing import Any
 
 import pytest
@@ -103,6 +104,17 @@ def test_only_an_uncommitted_cycle_of_the_same_cutoff_is_dropped(
     assert (cycles["done"] / "cache" / "fit.json").exists()
     assert (cycles["w"] / "cache" / "fit.json").exists()
     assert hand_made.exists()
+
+
+def test_running_an_older_cycle_again_keeps_the_newer_one(tmp_path: Path) -> None:
+    old, old_values = _cycle(tmp_path, "old")
+    setup.prepare({}, old_values, old)
+    new, new_values = _cycle(tmp_path, "new")
+    time.sleep(0.05)
+    setup.prepare({}, new_values, new)
+    kept = _put(new / "cache" / "fit.json", "{}")
+    setup.prepare({}, old_values, old)
+    assert kept.exists()
 
 
 def test_a_path_the_config_still_names_and_a_link_are_left(tmp_path: Path) -> None:

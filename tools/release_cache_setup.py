@@ -19,6 +19,7 @@ from pathlib import Path
 import shutil
 import stat
 import sys
+import time
 from typing import Any
 
 from quant_engine.core import CacheBaseError
@@ -111,6 +112,15 @@ def seed_from_store(values: Mapping[str, str], cycle: Path) -> Path | None:
     return base
 
 
+def _created(cycle: Path) -> int:
+    """When the driver first set this cycle up; now for one it has not."""
+
+    marker = cycle / OWNED
+    if marker.is_file():
+        return int(json.loads(marker.read_bytes())["created"])
+    return time.time_ns()
+
+
 def drop_superseded(
     config: Mapping[str, Any], values: Mapping[str, str], cycle: Path
 ) -> list[Path]:
@@ -124,6 +134,7 @@ def drop_superseded(
         _absolute(Path(v)) for v in _strings(config) if "/" in v.replace("\\", "/")
     ]
     removed: list[Path] = []
+    mine = _created(cycle)
     for other in sorted(cycle.parent.iterdir()):
         marker = other / OWNED
         if _absolute(other) == _absolute(cycle) or not marker.is_file():
@@ -131,7 +142,9 @@ def drop_superseded(
         if _is_link(other) or (other / "production" / "execute-commit.json").exists():
             continue
         owned = json.loads(marker.read_bytes())
-        if owned.get("cutoff") != cutoff or _running(other):
+        # running an older cycle again never takes a newer one's work
+        newer = int(owned["created"]) > mine
+        if owned.get("cutoff") != cutoff or newer or _running(other):
             continue
         for text in owned.get("outputs", []):
             path = Path(text)
@@ -197,12 +210,12 @@ def prepare(
         cycle.mkdir(parents=True, exist_ok=True)
         outputs = [str(p) for p in caches]
         outputs += [values["run"]] if "run" in values else []
-        (cycle / OWNED).write_text(
-            json.dumps(
-                {"cutoff": values.get("requested_as_of"), "outputs": outputs}, indent=1
-            ),
-            encoding="utf-8",
-        )
+        marker = {
+            "created": _created(cycle),
+            "cutoff": values.get("requested_as_of"),
+            "outputs": outputs,
+        }
+        (cycle / OWNED).write_text(json.dumps(marker, indent=1), encoding="utf-8")
 
 
 def over_budget(values: Mapping[str, str], cycle: Path) -> str | None:
