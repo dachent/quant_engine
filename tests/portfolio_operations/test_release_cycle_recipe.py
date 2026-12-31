@@ -261,3 +261,21 @@ def test_no_typed_date_money_or_account_literal(name: str) -> None:
     ]
     # the one written money value: the builder refuses anything but a zero balance
     assert [v for v in typed if v != "0.00"] == []
+
+
+def test_a_rehearsal_points_the_release_roots_at_its_mirror() -> None:
+    steps = {s["id"]: s for s in recipe.steps(recipe.RECIPE, None, [])}
+    ops = [
+        op
+        for op in steps["run-config"]["ops"]
+        if op["at"][0] in ("rehearsal_root", "portfolio_root", "coordination_root")
+    ]
+    live = {"portfolio_root": "L/dataPortfolio", "coordination_root": "L/releases"}
+    values = {"rehearsal_root": "R", "mirror": "R/mirror/dataPortfolio"}
+    assert recipe.edit(dict(live), ops, values) == {
+        "rehearsal_root": "R",
+        "portfolio_root": "R/mirror/dataPortfolio",
+        "coordination_root": "R/mirror/dataPortfolio/releases-refresh-2026",
+    }
+    # a run config made from a rehearsal's does not stay a rehearsal
+    assert recipe.edit({**live, "rehearsal_root": "R"}, ops, {}) == live
