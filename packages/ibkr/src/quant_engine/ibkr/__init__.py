@@ -1,5 +1,6 @@
 """Read-only Interactive Brokers provider contracts."""
 
+from quant_engine.ibkr.capture.bind import run_day
 from quant_engine.ibkr.flex import (
     FlexCashReport,
     FlexCashTransaction,
@@ -36,6 +37,7 @@ from quant_engine.ibkr.tws import (
 __version__ = "0.3.0"
 
 __all__ = [
+    "run_day",
     "FlexDailyStatement",
     "FlexCashReport",
     "FlexCashTransaction",

@@ -92,7 +92,7 @@ def previous_defaults(
 def _newest_statement(runs: Path) -> str:
     """The capture run for the latest day, as ``source-runs/...`` inside data-ibkr."""
 
-    from quant_engine.ibkr.capture import run_day
+    from quant_engine.ibkr import run_day
 
     found = sorted((run_day(p), p.name) for p in runs.iterdir() if p.is_dir())
     if not found:
