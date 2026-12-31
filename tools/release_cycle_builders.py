@@ -404,10 +404,8 @@ def qsi_prices(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     payloads = [_json(p) for p in paths]
     if not payloads:
         raise RecipeError(f"no QSI price captures match {step['from']}")
-    rows = sorted(
-        (r for v in payloads for r in v["rows"] if r["Date"][:10] >= start.isoformat()),
-        key=lambda r: (r["Ticker"], r["Date"]),
-    )
+    latest = {(r["Ticker"], r["Date"]): r for v in payloads for r in v["rows"]}
+    rows = [latest[k] for k in sorted(latest) if k[1][:10] >= start.isoformat()]
     merged = {
         **{
             k: payloads[0][k]
