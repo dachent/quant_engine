@@ -118,7 +118,7 @@ def test_ceremony_runs_every_step_in_order_and_issues_a_valid_receipt(
     runner = FakeRunner()
     assert rr.replica_ceremony(_args(tmp_path), runner) == 0
     tools = [Path(c[1]).name for c in runner.calls]
-    assert tools == [
+    assert tools[:7] == [
         "portfolio_qc.py",
         "data_pipeline.py",
         "validate_generation.py",
@@ -126,8 +126,11 @@ def test_ceremony_runs_every_step_in_order_and_issues_a_valid_receipt(
         "data_pipeline.py",
         "validate_generation.py",
         "post_commit_validation.py",
-        "portfolio_qc.py",
+    ]
+    # the three after-commit checks run side by side, so their start order is not fixed
+    assert sorted(tools[7:]) == [
         "data_recovery_rehearsal.py",
+        "portfolio_qc.py",
         "verify_release_restore.py",
     ]
     assert "--commit" in runner.calls[4]

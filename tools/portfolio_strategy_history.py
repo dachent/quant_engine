@@ -19,6 +19,7 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path, PurePosixPath
 import re
 import statistics
@@ -3600,6 +3601,10 @@ def _refuse_scratch_locator(path: Path) -> None:
         real = path.resolve().parts
     except OSError:
         real = ()
+    # a rehearsal never publishes and lives in a scratch run folder: its own files are its inputs
+    root = os.environ.get("QE_WRITE_ONLY_UNDER", "").split(os.pathsep)[0]
+    if root and path.resolve().is_relative_to(Path(root).resolve()):
+        return
     if any(part.lower() == "scratch" for part in (*path.parts, *real)):
         raise StrategyHistoryError(
             f"a release input must be read from a durable location, not scratch: {path}"

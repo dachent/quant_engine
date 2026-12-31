@@ -14,9 +14,11 @@ Detail lives elsewhere: captures in `docs/provider-capture-runbook.md` and `docs
 
 ## 0. Invariants
 
-- **One frozen SHA per cycle.** Merge code before sign-in. A code fix mid-cycle re-runs the affected steps.
+- **One frozen SHA per cycle.** Outside a rehearsal the recipe refuses uncommitted tracked changes and a HEAD that
+  is not on `origin/main`. A code fix mid-cycle re-runs the affected steps. Generation ids bind `repository_sha`.
   Generation ids bind `repository_sha`, so two SHAs give different ids for equal content.
-- **`execute --commit` cannot be undone by tooling.** It needs `--confirm-release-id <exact id>`.
+- **No human publish approval (owner decision 2026-12-31).** `cycle --through pack-evidence` publishes when every
+  gate and `g2:continuity` pass. The way back is `data_pipeline.py restore-previous --spec <prod spec>` (section 5).
 - **Never hand-write a governed artifact** (findings, gate payload, spec, journal).
 - **Plan a provider generation against the real `CURRENT.json`** (#1081), not a scratch world's copy.
 - **Proof runs set `rehearsal_root`.** Without it the driver writes to the live data root. The guard sees
@@ -64,14 +66,14 @@ Do not carry those typed reasons forward.
 | Provider generations: IBKR, Schwab, Quantbase, P123, Matrixport, FX, fiat | captures + previous specs | each generator's gates | yes (needs `captures` set, Quantbase conversion done) | stop |
 | P123 warning acceptance | `p123_identity_review` file | plan refuses a REVIEW without a reason | MANUAL g4 | should warn |
 | Designer model, factors, styles, TT manifest, QSI, model-vs-actual, attribution | captures, previous release inputs | recipe steps | yes, given section 4 settings | stop |
-| Designer model and QSI inputs | `downloads` folder outside scratch | `qsi-history` refuses scratch inputs | MANUAL g8: a rehearsal refuses the write to `downloads` unless it is inside `rehearsal_root` | stop |
+| Designer model and QSI inputs | `downloads` folder outside scratch (a rehearsal may use its own run folder) | `qsi-history` refuses other scratch inputs | yes | stop |
 | FX pin after new rates | `tools/pin_fx_generation.py <pinned> <new> D`, commit | refuses a changed past rate | MANUAL (before the freeze) g10 | stop |
 | Planning pass, ledger, config | previous run | `--through baseline` in `<world>/plan` | yes | stop |
 | Second `base-current` pass from this cycle's preparation plan | first pass output | `g1` | MANUAL g1 | stop |
 | Place new generations in the workspace before `g1` | `release_world.py place-generations --apply` | `g1` | MANUAL g2 | stop |
 | `g0`, `g1`, `g2` gates, declarations check | run config | `release_preflight`, `build_declarations` | yes (`g0`,`g1` run by the verb) | stop |
 | Cash residual | ledger | tolerance | MANUAL g3 (typed `cash_residual`) | should warn |
-| Calendar authority | a first partial attempt's staged run (`calendar_attempt_run`), then `run --only calendar-authority` and a second attempt | authority hash and interval returns | MANUAL g5: a finished file is handed in | stop |
+| Calendar authority | the recipe reissues the predecessor's; the drive runs one attempt into `{cycle}/calattempt`, then `calendar-authority`, then binds `prep-spec` again | authority hash and interval returns | yes | stop |
 | Attended run, QA, resume, registries, recipe, specs, semantic, preflight, plan, dry run | all above | stage gates, 11 native QA checks | yes (driver stages; never reached from an empty folder) | stop |
 | Validation findings for all 20 targets | dry-run release | `findings-panel`, `findings-targets` | UNKNOWN from an empty folder | stop |
 
@@ -79,26 +81,30 @@ Do not carry those typed reasons forward.
 
 | Key | Rule to build | Cmd? |
 |---|---|---|
-| `evaluated_on`, `refresh_started_at` | derive: first capture's time | MANUAL g9 |
-| `matrixport_captured_on`, `robuxio_report_day`, `tt_workbook_sha256`, `grizzly_capture` | derive from the capture files | MANUAL g9 |
-| `previous_run`, `previous_returns`, `previous_p123_root`, `previous_ibkr_spec`, `matrixport_previous_spec`, `previous_capture_pins`, `reference_targets` | derive from the committed predecessor release | MANUAL g9 |
-| `mva_start`, `mva_tag`, `eu_epoch`, `aif_epoch`, `qsi_epoch` | derive from previous spec (next tag, next epoch) | MANUAL g9 |
-| `release_inputs_name`, `owner_instruction`, `repo_root`, `replica_workspace`, `world`, `cycle`, `downloads`, `evidence_root` | default from run folder and cutoff | MANUAL g9 |
-| `baseline_declarations`, `security_aliases`, `provenance_certification` | carry from last release; a new case warns in the release report | MANUAL g9 |
+| `evaluated_on`, `refresh_started_at` | today; `T00:00:00Z` of that day | yes |
+| `robuxio_report_day`, `tt_workbook_sha256`, `grizzly_capture` | newest report folder; carried from the last cycle's `cycle-settings.json` | yes |
+| `matrixport_captured_on` | the capture's own date | MANUAL |
+| `previous_run`, `previous_returns`, `reference_targets` | `previous_run` from `evidence/release-archives` (`data_root`, `predecessor_archive`); the rest from it | yes |
+| `previous_p123_root`, `previous_ibkr_spec`, `matrixport_previous_spec`, `previous_capture_pins` | derived only for a recipe-built predecessor; typed for 12/18 | MANUAL once |
+| `mva_start`, `mva_tag`, `eu_epoch`, `aif_epoch`, `qsi_epoch` | next weekday, next tag, next epoch after the previous spec | yes |
+| `release_inputs_name`, `owner_instruction`, `cycle` | from the cutoff | yes |
+| `repo_root`, `replica_workspace`, `world`, `downloads`, `evidence_root`, `data_root` | typed per machine | MANUAL |
+| `baseline_declarations`, `security_aliases`, `provenance_certification` | carried in `cycle-settings.json`; the 12/18 predecessor has none, so typed once | yes after one cycle |
 | no-transactions book 1765750 declaration | carry; a new book with no trades warns | MANUAL g9 |
 | `robuxio_account`, `robuxio_usd_in` | derive from a captured statement; else carry and warn. Which capture holds it: UNKNOWN | MANUAL g9 |
 | `quantbase_conversion`, `calendar_authority`, `p123_identity_review`, `cash_residual` | removed by g6, g5, g4, g3 | MANUAL |
 
-## 5. Publish (your one step)
+## 5. Publish (no approval step)
 
 | Step | Automatic check | Cmd? | Stops / warns |
 |---|---|---|---|
 | `attest`, replica copy and `lanes` (commit on a replica) | tree, lock and receipt match | yes (driver stages), not chained from `cycle --through dry-run` here: g12 | stop |
-| Show the release id and warnings; **you answer yes to that id** | `commit` refuses any other `--confirm-release-id` | MANUAL g12 (`cycle` drops the flag) | stop |
-| `commit` (`--replica-receipt` required) | commit gate | yes, as `release_driver.py run --config run-<cycle>.json --through commit --confirm-release-id <id>` | stop |
+| Publish checks `g2:continuity` (`release_continuity.py`; thresholds in `release-driver.md`) | account values, change explained, nothing gone, sources reach cutoff | yes (g2) | fail keeps the live release; small differences warn |
+| `commit` (`--replica-receipt` required) | commit gate | yes, the drive passes its own release id (unit-tested; never run for real) | stop |
+| Restore the previous release: `data_pipeline.py restore-previous --spec <prod spec>` | journal, pointers, authority | one command (tested on a test release, never on live) | |
 | `post-commit-verify`, `archive`, `release-record`, `pack-evidence` | COMMITTED journal | yes (driver stages) | stop |
 | Rebuild capture inventory: `capture_inventory.py build <evidence root> contracts/capture-inventory-v1.json` | next capture compares against it | MANUAL g13 | warn |
-| Keep what the next cycle reads (predecessor world, P123 HARs, Quantbase recording) outside swept scratch | restore test before any delete | MANUAL g7. `qe-refresh-20261220-out` holds the 12/18 world and HARs | stop |
+| Keep what the next cycle reads | predecessor world comes from `evidence/release-archives` (`predecessor_archive`); P123 HARs inside it | predecessor yes; Quantbase recording still copied into scratch: g7 | stop |
 
 ## 6. Proof before the next real refresh
 
@@ -120,13 +126,13 @@ Do not carry those typed reasons forward.
 3. Compute the cash residual; warn outside tolerance.
 4. P123: record the request URL and book id per file; identity from that; warnings print a note generated from
    the check detail and do not stop; FAIL checks unchanged.
-5. Calendar authority built in the command from a first partial attempt.
-6. Schwab derive, ingest, declare and the finality record, and the Quantbase conversion, run by the command.
-7. Move what the next cycle reads out of swept scratch; read the Quantbase recording in place from a private folder.
-8. `downloads` usable inside a rehearsal root.
-9. Derive, carry or default every setting in section 4.
-10. Refuse to start on unmerged or unfrozen code; do the FX pin before the freeze.
+5. Calendar authority built in the command from a first partial attempt. Closed: proven in a full rehearsal run on 2026-12-31 (values equal the published 12/24 release).
+6. OPEN. Schwab derive, ingest, declare and the finality record, and the Quantbase conversion, run by the command: needs the `captures\` layout of g11 (raw capture run, closes, crosswalk, ingest config) and per-capture Quantbase flags.
+7. Partly closed: predecessor from the release archive. OPEN: the Quantbase recording is still copied into scratch.
+8. Closed: `downloads` usable inside a rehearsal root.
+9. Partly closed (section 4 shows what is still typed).
+10. Partly closed: refuses unmerged or unfrozen code. OPEN: the FX pin before the freeze is still a hand step.
 11. Capture inside the command: list, one sign-in, per-login check and generation build, release, `captures\` layout.
-12. One publish question: chain attest and lanes, show the id, pass `--confirm-release-id` on yes.
+12. Closed (owner decision): no publish question; automatic checks and `restore-previous` replace it.
 13. Rebuild the capture inventory after publish.
 14. Proof support: pinned predecessor, value comparison with the allowed-difference list, route for testing archive.

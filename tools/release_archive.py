@@ -828,6 +828,38 @@ def restore(
     return out
 
 
+def predecessor_run(
+    archive_root: Path, name: str | None, *, restore_into: Path | None
+) -> str:
+    """The run config of an archived release, at its recorded place.
+
+    Scratch is swept, the archive is not: with ``restore_into`` (the governed workspace) every
+    archived input file that is missing from its recorded place is written back first.
+    """
+
+    name = name or _json(archive_root / LATEST, "latest archive")["archive"]
+    archive = archive_root / name
+    manifest = _json(archive / MANIFEST, "archive manifest")
+    label, _, rel = manifest["run_config"].partition("/")
+    run_config = _target(Path(manifest["sources"][label]), rel)
+    if restore_into is not None:
+        pairs = []
+        for entry in manifest["inputs"]:
+            root_label, _, inner = entry["path"].partition("/")
+            root = Path(manifest["sources"][root_label])
+            target = _target(root, inner) if inner else root
+            if not os.path.exists(_long(target)):
+                pairs.append((entry, target))
+        lost = _restore_entries(archive, "inputs", pairs, restore_into)
+        if pairs:
+            print(f"restored {len(pairs) - len(lost)} files of {name}", flush=True)
+        if lost:
+            raise ArchiveError(f"{name}: cannot restore {len(lost)}: {lost[:3]}")
+    if not run_config.is_file():
+        raise ArchiveError(f"{name}: {run_config} is missing")
+    return run_config.as_posix()
+
+
 # ------------------------------------------------------------------------------------ main
 
 

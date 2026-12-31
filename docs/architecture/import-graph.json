@@ -985,6 +985,11 @@
     ],
     [
       "release_cycle_recipe",
+      "release_archive",
+      1
+    ],
+    [
+      "release_cycle_recipe",
       "release_cycle_builders",
       1
     ],
@@ -1016,6 +1021,11 @@
     [
       "release_driver",
       "release_cache_setup",
+      1
+    ],
+    [
+      "release_driver",
+      "release_checkout",
       1
     ],
     [
@@ -1186,6 +1196,11 @@
     [
       "release_preflight_g1b",
       "release_driver",
+      1
+    ],
+    [
+      "release_preflight_g2",
+      "release_continuity",
       1
     ],
     [

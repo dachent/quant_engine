@@ -51,6 +51,7 @@ import threading
 import time
 from typing import Any
 
+import release_checkout  # noqa: F401  (before any quant_engine import)
 from quant_engine.core import (
     ReleaseInputsError,
     ReleaseInputs,
@@ -960,7 +961,7 @@ def refuse_provisional_cycle(run: Run) -> None:
 
 
 def check_commit_gate(run: Run, stage: Mapping[str, Any]) -> None:
-    """``execute --commit`` runs only for the exact release the owner confirmed, from a prepared, unmoved state."""
+    """``execute --commit`` runs only for the exact release id handed in, from a prepared, unmoved state."""
 
     gate = stage.get("commit_gate")
     if gate is None:
@@ -971,7 +972,7 @@ def check_commit_gate(run: Run, stage: Mapping[str, Any]) -> None:
     release_id = run.derive("release_id")
     if run.confirmed_release_id != release_id:
         raise Refusal(
-            f"{stage['id']}: commit needs --confirm-release-id {release_id}, the exact release the owner confirmed"
+            f"{stage['id']}: commit needs --confirm-release-id {release_id}, the exact release this run prepared"
         )
     real_spec = Path(run.expand(gate["spec"]))
     if _read_json(real_spec)["code_commit"] != run.values["code_commit"]:
@@ -2287,6 +2288,62 @@ def rerun_prep_spec(config: Path, graph: Path | None) -> int:
     ) or main(["run", *base, "--only", "prep-spec", "--replace"])
 
 
+def author_calendar(config: Path, graph: Path | None) -> int:
+    """This cycle's calendar authority, derived from a first attempt's staged evidence.
+
+    The recipe starts the config on the reissued predecessor authority and names the file to author in
+    ``calendar_author``.  The attempt is the ``attended`` command into its own folder; the
+    ``calendar-authority`` stage reads what it staged, and ``prep-spec`` is bound again to the result.
+    """
+
+    value = json.loads(config.read_text(encoding="utf-8-sig"))
+    target = value.get("calendar_author")
+    run = load_run(config, graph)
+    marker = run.cycle / "calendar-authored.json"
+    if not target or marker.is_file():
+        return 0
+
+    def write(**changes: str) -> int:
+        current = json.loads(config.read_text(encoding="utf-8-sig"))
+        current.update(changes)
+        config.write_text(
+            json.dumps(current, indent=1, sort_keys=True), encoding="utf-8"
+        )
+        return rerun_prep_spec(config, graph)
+
+    if not Path(value["calendar_attempt_run"]).exists():
+        stage = run.stage("attended")
+        argv = stage_argv(run, stage)
+        argv[argv.index("--output-root") + 1] = value["calendar_attempt_run"]
+        env = {
+            **os.environ,
+            **{k: run.expand(v) for k, v in stage.get("env", {}).items()},
+            RECEIPT_MODE_ENV: DEFAULT_RECEIPT_MODE,
+            CHECK_RECEIPT_ENV: str(run.cycle / "check-receipts"),
+        }
+        # its exit code says nothing here: calendar-authority refuses if the evidence is missing
+        subprocess.run(argv, cwd=run.repo, env=env)
+    if not Path(target).is_file():
+        current = json.loads(config.read_text(encoding="utf-8-sig"))
+        current["calendar_authority"] = target
+        config.write_text(
+            json.dumps(current, indent=1, sort_keys=True), encoding="utf-8"
+        )
+        stages = run.stage_ids()
+        before = stages[stages.index("prep-spec") - 1]
+        base = ["--config", str(config)]
+        failed = main(
+            ["rerecord", *base, "--through", before, "--confirm-same-config"]
+        ) or main(["run", *base, "--only", "calendar-authority"])
+        if failed:
+            return failed
+    digest = hashlib.sha256(Path(target).read_bytes()).hexdigest()
+    failed = write(calendar_authority=target, calendar_authority_sha256=digest)
+    if not failed:
+        marker.write_text("{}", encoding="utf-8")
+    return failed
+
+
 def drive(config: Path, through: str, graph: Path | None) -> int:
     """``run --through``, running each preflight gate where its inputs first exist."""
 
@@ -2318,6 +2375,22 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
             failed = failed or release_preflight.main([gate, "--config", str(config)])
             if failed:
                 return failed
+    if "attended" in selected:
+        before = config.read_bytes()
+        if failed := author_calendar(config, graph):
+            return failed
+        if config.read_bytes() != before:  # the gate receipts are bound to the config
+            for gate in ("g0", "g1"):
+                if failed := release_preflight.main([gate, "--config", str(config)]):
+                    return failed
+    if "commit" in selected:
+        # no human approval: once everything before the commit passed (the gates above, g2's continuity
+        # checks, the replica and real lanes), the drive hands the commit gate the release id it derived
+        last = run.stage_ids()[run.stage_ids().index("commit") - 1]
+        if failed := main([*drive_to, last]):
+            return failed
+        release_id = load_run(config, graph).derive("release_id")
+        return main([*drive_to, through, "--confirm-release-id", release_id])
     return main([*drive_to, through])
 
 
@@ -2352,7 +2425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--confirm-release-id",
-        help="the exact release id the owner confirmed (commit stage)",
+        help="the exact release id to commit (the cycle drive passes its own)",
     )
     parser.add_argument(
         "--confirm-same-config",
