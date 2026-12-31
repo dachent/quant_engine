@@ -31,9 +31,12 @@ def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
 def test_warnings_are_listed_per_book_and_ask_nothing() -> None:
     books = {
         "1": {"decision": "PASS", "checks": [{"check": "I1", "status": "PASS"}]},
-        "2": {"decision": "PASS", "checks": [{"check": "I6", "status": "WARN"}]},
+        "2": {
+            "decision": "PASS",
+            "checks": [{"check": "I6", "status": "WARN", "detail": "counts differ"}],
+        },
     }
-    assert steps.identity_warnings(books) == ["Portfolio123 book 2: warnings I6"]
+    assert steps.identity_warnings(books) == ["Portfolio123 book 2: I6: counts differ"]
 
 
 def test_paths_move_only_under_the_old_world() -> None:

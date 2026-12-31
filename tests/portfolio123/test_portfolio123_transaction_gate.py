@@ -858,7 +858,9 @@ def test_identity_decisions_gate_every_captured_book(tmp_path: Path) -> None:
         plan(identity_decisions=[_decisions(capture, **{"202": "FAIL"})])
     # a warning never asks anyone for a reason (a decisions file may still say REVIEW)
     warned = _decisions(capture, **{"202": "REVIEW"})
-    warned["books"]["202"]["checks"] = [{"check": "I7", "status": "WARN"}]
+    warned["books"]["202"]["checks"] = [
+        {"check": "I7", "status": "WARN", "detail": "no page record"}
+    ]
     generation_id = _generate(
         legacy,
         har,
@@ -869,7 +871,7 @@ def test_identity_decisions_gate_every_captured_book(tmp_path: Path) -> None:
     )
     decided = _catalog(data, generation_id)["transaction_gate"]  # type: ignore[index]
     assert decided["identity_decisions"]["202"]["decision"] == "PASS"  # type: ignore[index]
-    assert decided["identity_decisions"]["202"]["warnings"] == ["I7"]  # type: ignore[index]
+    assert decided["identity_decisions"]["202"]["warnings"] == ["I7: no page record"]  # type: ignore[index]
     assert decided["identity_decisions"]["101"]["warnings"] == []  # type: ignore[index]
 
 

@@ -668,7 +668,7 @@ def _identity_decisions(
         result[book] = {
             "decision": "PASS",
             "warnings": sorted(
-                str(check.get("check"))
+                f"{check.get('check')}: {check.get('detail')}"
                 for check in item.get("checks", [])
                 if check.get("status") == "WARN"
             ),

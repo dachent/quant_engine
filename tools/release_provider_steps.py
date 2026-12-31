@@ -184,14 +184,14 @@ WARNINGS = "release-warnings.txt"
 
 
 def identity_warnings(books: Mapping[str, Any]) -> list[str]:
-    """One line per book the content checks warn on; a FAIL is refused by the generation plan."""
+    """One line per warned check, in the check's own words; a FAIL is refused by the generation plan."""
 
-    found = []
-    for book, result in sorted(books.items()):
-        warned = [c["check"] for c in result["checks"] if c["status"] == "WARN"]
-        if warned:
-            found.append(f"Portfolio123 book {book}: warnings {', '.join(warned)}")
-    return found
+    return [
+        f"Portfolio123 book {book}: {c['check']}: {c['detail']}"
+        for book, result in sorted(books.items())
+        for c in result["checks"]
+        if c["status"] == "WARN"
+    ]
 
 
 def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
@@ -214,7 +214,8 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     seed = values.get("p123_identity_review")
     for source in (reviews, Path(seed) if seed else None):
         if source and source.is_file():
-            known = {**known, **_json(source)}
+            # typed per-book reasons are not carried: the notes come from the checks
+            known["no_transactions"] = _json(source).get("no_transactions", {})
             break
     harvest = Path(values["har_root"])
     if not next(harvest.rglob("*.har"), None):
