@@ -32,7 +32,7 @@ import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
 RECIPE = REPO / "contracts" / "release-cycle-recipe-v1.json"
-_TOKEN = re.compile(r"\{([a-z_0-9]+)(?::([^{}]*))?\}")
+_PLACEHOLDER = re.compile(r"\{([a-z_0-9]+)(?::([^{}]*))?\}")
 
 
 class RecipeError(ValueError):
@@ -144,7 +144,7 @@ def expand(text: str, values: Mapping[str, str]) -> str:
             raise RecipeError(f"{len(found)} files match {pattern}")
         return Path(found[0])
 
-    def token(m: re.Match[str]) -> str:
+    def placeholder(m: re.Match[str]) -> str:
         name, arg = m[1], m[2]
         if arg is None:
             if name not in values:
@@ -182,7 +182,7 @@ def expand(text: str, values: Mapping[str, str]) -> str:
         raise RecipeError(f"unknown placeholder {name}:{arg}")
 
     for _ in range(8):  # innermost first: {sha:{one:...}}
-        text, count = _TOKEN.subn(token, text)
+        text, count = _PLACEHOLDER.subn(placeholder, text)
         if not count:
             return text
     raise RecipeError(f"placeholders do not settle: {text}")
