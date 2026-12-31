@@ -28,19 +28,22 @@ def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
     assert found == ["2026-12-24", "2026-12-18"]
 
 
-def test_a_review_the_owner_did_not_declare_stops() -> None:
+def test_a_review_carries_a_new_warning_is_listed_and_a_fail_stops() -> None:
     books = {
         "1": {"decision": "PASS", "checks": []},
         "2": {"decision": "REVIEW", "checks": [{"check": "I6", "status": "WARN"}]},
     }
-    declared = {"2": {"checks": ["I6"], "reason": "ok"}}
-    assert steps.identity_arguments(books, declared) == [
-        "--accept-identity-review",
-        "2=ok",
-    ]
+    known = {"2": {"checks": ["I6"], "reason": "ok"}}
+    arguments, rows, new = steps.identity_arguments(books, known)
+    assert arguments == ["--accept-identity-review", "2=ok"]
+    assert rows == known and new == []
     books["2"]["checks"].append({"check": "I8", "status": "WARN"})
-    with pytest.raises(RecipeError, match="needs the owner"):
-        steps.identity_arguments(books, declared)
+    arguments, rows, new = steps.identity_arguments(books, known)
+    assert arguments[1] == "2=new warning, not reviewed: I6, I8"
+    assert rows["2"]["checks"] == ["I6", "I8"] and len(new) == 1
+    books["2"]["decision"] = "FAIL"
+    with pytest.raises(RecipeError, match="identity check failed"):
+        steps.identity_arguments(books, known)
 
 
 def test_paths_move_only_under_the_old_world() -> None:

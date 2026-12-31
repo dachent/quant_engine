@@ -84,3 +84,11 @@ def test_no_owner_view_means_no_note_kill(tmp_path: Path) -> None:
         release_note.main(["--panel-validation", str(folder), "--out", str(out)]) == 1
     )
     assert not out.exists()
+
+
+def test_warnings_the_build_did_not_stop_for_are_listed(tmp_path: Path) -> None:
+    warnings, out = tmp_path / "w.txt", tmp_path / "note.md"
+    warnings.write_text("book 7: new warning\n", encoding="utf-8")
+    argv = ["--panel-validation", str(_validation(tmp_path)), "--out", str(out)]
+    assert release_note.main([*argv, "--warnings", str(warnings)]) == 0
+    assert "- book 7: new warning" in out.read_text(encoding="utf-8")

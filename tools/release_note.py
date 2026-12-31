@@ -48,7 +48,9 @@ def target_lines(log: Path) -> list[str]:
     return lines
 
 
-def render(validation_dir: Path, targets_log: Path | None) -> str:
+def render(
+    validation_dir: Path, targets_log: Path | None, warnings: Path | None = None
+) -> str:
     view_md = validation_dir / "owner-view.md"
     findings = _load(validation_dir / "findings.json")
     _load(validation_dir / "owner-view.json")  # must exist and parse
@@ -62,6 +64,11 @@ def render(validation_dir: Path, targets_log: Path | None) -> str:
         parts += ["", "### Other targets", ""] + (
             target_lines(targets_log) or ["- none listed"]
         )
+    if warnings is not None and warnings.is_file():
+        parts += ["", "### Warnings the build did not stop for", ""]
+        parts += [
+            f"- {line}" for line in warnings.read_text(encoding="utf-8").splitlines()
+        ]
     return "\n".join(parts) + "\n"
 
 
@@ -69,10 +76,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--panel-validation", type=Path, required=True)
     parser.add_argument("--targets-log", type=Path)
+    parser.add_argument("--warnings", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        text = render(args.panel_validation, args.targets_log)
+        text = render(args.panel_validation, args.targets_log, args.warnings)
     except (OSError, ValueError) as exc:
         print(f"release_note: ERROR: {exc}", file=sys.stderr)
         return 1

@@ -2,7 +2,7 @@
 
 Inputs are the previous cycle's world, this cycle's capture folder (``captures``: what the capture
 step leaves, ``data<Provider>/source-runs/...``) and the owner's declarations.  Nothing is judged
-here: a Portfolio123 identity review the declaration does not cover stops the recipe.
+here: a Portfolio123 identity FAIL stops the recipe; a new warning goes into the release warnings.
 """
 
 from __future__ import annotations
@@ -180,32 +180,40 @@ def provider_quantbase(step: Mapping[str, Any], values: Mapping[str, str]) -> No
     _run(tool, "publish", plan, generation)
 
 
+WARNINGS = "release-warnings.txt"
+
+
 def identity_arguments(
-    books: Mapping[str, Any], declared: Mapping[str, Any]
-) -> list[str]:
-    """``--accept-identity-review`` for reviews the owner's declaration covers; anything else stops."""
+    books: Mapping[str, Any], known: Mapping[str, Any]
+) -> tuple[list[str], dict[str, Any], list[str]]:
+    """``--accept-identity-review`` per warned book: no person in the loop, and a FAIL still stops.
+
+    A REVIEW whose warnings the previous release already recorded carries that reason forward; a new warning is
+    accepted as unreviewed and returned for the release report.  Returns the arguments, the rows to carry to the
+    next cycle, and the new warnings.
+    """
 
     found: list[str] = []
+    rows: dict[str, Any] = {}
     new: list[str] = []
+    failed: list[str] = []
     for book, result in sorted(books.items()):
         if result["decision"] == "PASS":
             continue
         warned = sorted(c["check"] for c in result["checks"] if c["status"] != "PASS")
-        row = declared.get(book)
-        if (
-            result["decision"] != "REVIEW"
-            or not row
-            or set(warned) - set(row["checks"])
-        ):
-            new.append(f"{book} {result['decision']} {warned}")
+        if result["decision"] != "REVIEW":
+            failed.append(f"{book} {result['decision']} {warned}")
             continue
+        row = known.get(book)
+        if not row or set(warned) - set(row["checks"]):
+            reason = f"new warning, not reviewed: {', '.join(warned)}"
+            row = {"checks": warned, "reason": reason}
+            new.append(f"Portfolio123 book {book}: {reason}")
+        rows[book] = row
         found += ["--accept-identity-review", f"{book}={row['reason']}"]
-    if new:
-        raise RecipeError(
-            "Portfolio123 identity review needs the owner; not declared: "
-            + "; ".join(new)
-        )
-    return found
+    if failed:
+        raise RecipeError("Portfolio123 identity check failed: " + "; ".join(failed))
+    return found, rows, new
 
 
 def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
@@ -222,7 +230,14 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     decisions = sorted(identity.glob("book-identity-decisions-*.json"))
     if len(decisions) != 1:
         raise RecipeError(f"{len(decisions)} identity decision files in {identity}")
-    declared = _json(expand(step["declaration"], values))
+    # what the previous release recorded, carried with p123-inputs; a declaration only seeds the first cycle
+    reviews = world / "p123-inputs/identity-reviews.json"
+    known: dict[str, Any] = {"books": {}, "no_transactions": {}}
+    seed = values.get("p123_identity_review")
+    for source in (reviews, Path(seed) if seed else None):
+        if source and source.is_file():
+            known = {**known, **_json(source)}
+            break
     harvest = Path(values["har_root"])
     if not next(harvest.rglob("*.har"), None):
         raise RecipeError(f"no retained Portfolio123 HAR under {harvest}")
@@ -234,9 +249,22 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     argv += ["--expected-current-generation-id", current]
     argv += ["--transaction-capture", str(capture)]
     argv += ["--identity-decisions", str(decisions[0])]
-    for book, reason in sorted(declared.get("no_transactions", {}).items()):
+    for book, reason in sorted(known["no_transactions"].items()):
         argv += ["--no-transactions-book", f"{book}={reason}"]
-    argv += identity_arguments(_json(decisions[0])["books"], declared["books"])
+    accepted, rows, new = identity_arguments(
+        _json(decisions[0])["books"], known["books"]
+    )
+    argv += accepted
+    # the next cycle reads these from the carried p123-inputs, so no one declares them again
+    (world / "p123-inputs").mkdir(parents=True, exist_ok=True)
+    reviews.write_text(
+        json.dumps({**known, "books": {**known["books"], **rows}}, indent=1),
+        encoding="utf-8",
+    )
+    if new:
+        print("\n".join(f"WARNING: {line}" for line in new), flush=True)
+        with (world / WARNINGS).open("a", encoding="utf-8") as report:
+            report.writelines(f"{line}\n" for line in new)
     _plan_and_stage(str(REPO / "tools/portfolio123_generation.py"), root, argv)
 
 

@@ -758,6 +758,7 @@ def test_the_shipped_graph_is_self_consistent() -> None:
     assert config_keys == {
         "python",
         "repo_root",
+        "release_warnings",
         "cycle",
         "run",
         "qa",
