@@ -154,7 +154,7 @@ def test_values_that_follow_from_the_previous_cycle_are_not_typed(
     assert values["matrixport_previous_spec"].endswith(
         "old/dataMatrixport/mx-spec-0302.json"
     )
-    assert values["har_root"] == f"{config['world']}/p123-inputs/har-root"
+    assert values["har_root"].endswith("old/p123-inputs/har-root")
     assert values["statement_stage_root"].endswith("new/stage")
     assert recipe.context({**config, "har_root": "h"}, "2001-03-09")["har_root"] == "h"
 
