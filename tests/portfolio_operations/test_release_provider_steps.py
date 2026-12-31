@@ -7,13 +7,11 @@ from pathlib import Path
 import stat
 import sys
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import release_provider_steps as steps  # noqa: E402
 from release_cache_setup import _remove_tree, default_store  # noqa: E402
-from release_cycle_recipe import RecipeError, _har_root  # noqa: E402
+from release_cycle_recipe import _har_root  # noqa: E402
 
 
 def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
@@ -30,22 +28,12 @@ def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
     assert found == ["2026-12-24", "2026-12-18"]
 
 
-def test_a_review_carries_a_new_warning_is_listed_and_a_fail_stops() -> None:
+def test_warnings_are_listed_per_book_and_ask_nothing() -> None:
     books = {
-        "1": {"decision": "PASS", "checks": []},
-        "2": {"decision": "REVIEW", "checks": [{"check": "I6", "status": "WARN"}]},
+        "1": {"decision": "PASS", "checks": [{"check": "I1", "status": "PASS"}]},
+        "2": {"decision": "PASS", "checks": [{"check": "I6", "status": "WARN"}]},
     }
-    known = {"2": {"checks": ["I6"], "reason": "ok"}}
-    arguments, rows, new = steps.identity_arguments(books, known)
-    assert arguments == ["--accept-identity-review", "2=ok"]
-    assert rows == known and new == []
-    books["2"]["checks"].append({"check": "I8", "status": "WARN"})
-    arguments, rows, new = steps.identity_arguments(books, known)
-    assert arguments[1] == "2=new warning, not reviewed: I6, I8"
-    assert rows["2"]["checks"] == ["I6", "I8"] and len(new) == 1
-    books["2"]["decision"] = "FAIL"
-    with pytest.raises(RecipeError, match="identity check failed"):
-        steps.identity_arguments(books, known)
+    assert steps.identity_warnings(books) == ["Portfolio123 book 2: warnings I6"]
 
 
 def test_paths_move_only_under_the_old_world() -> None:

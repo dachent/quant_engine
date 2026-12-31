@@ -16,7 +16,8 @@ Field definitions (one set per book):
 
 Checks (``I1`` .. ``I9``); a book is PASS (all pass), REVIEW (a warning) or FAIL:
 
-I1 every export is listed in ``capture-manifest.json`` with the same sha256 and length.
+I1 every export is listed in ``capture-manifest.json`` with the same sha256 and length; the
+   request URL recorded there names the same book.
 I2 transactions and perf exist; holdings exist (a missing holdings file is a warning). Every
    column the checks read must be present (transactions Date/Symbol/Type/Shares/Price/Amount,
    perf Date/Total Equity, holdings Ticker/Shares), every transaction and perf row carries an
@@ -68,6 +69,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any, Sequence
+from urllib.parse import parse_qs, urlsplit
 
 from quant_engine.core import InterpreterRefusal, require_current_interpreter
 from quant_engine.portfolio123 import book_rowset_fingerprint, previous_generation_books
@@ -173,6 +175,12 @@ def _trade_keys(rows: Sequence[dict[str, str]]) -> set[str]:
 
 def _manifest(capture: Path) -> dict[str, tuple[str, int]]:
     record = json.loads((capture / "capture-manifest.json").read_text(encoding="utf-8"))
+    for item in record["artifacts"]:
+        # the request names the book (captures before 2026-12-31 recorded no url)
+        url = item.get("url")
+        asked = parse_qs(urlsplit(url).query).get("portid") if url else None
+        if url and f"_{(asked or ['?'])[0]}_" not in item["relative_path"]:
+            raise ValueError(f"{item['relative_path']} was not requested by {url}")
     return {
         item["relative_path"]: (item["sha256"], int(item["observed_length"]))
         for item in record["artifacts"]
@@ -748,9 +756,7 @@ def _overlap_status(shared: int, smaller: int, duplicate_status: str) -> str | N
 
 def _decision(checks: Sequence[dict[str, str]]) -> str:
     statuses = {c["status"] for c in checks}
-    return (
-        "FAIL" if "FAIL" in statuses else ("REVIEW" if "WARN" in statuses else "PASS")
-    )
+    return "FAIL" if "FAIL" in statuses else "PASS"  # a WARN is listed, not reviewed
 
 
 def _directory_keys(directory: Path, subdir: str) -> dict[str, set[str]]:

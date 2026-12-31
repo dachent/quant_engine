@@ -183,37 +183,15 @@ def provider_quantbase(step: Mapping[str, Any], values: Mapping[str, str]) -> No
 WARNINGS = "release-warnings.txt"
 
 
-def identity_arguments(
-    books: Mapping[str, Any], known: Mapping[str, Any]
-) -> tuple[list[str], dict[str, Any], list[str]]:
-    """``--accept-identity-review`` per warned book: no person in the loop, and a FAIL still stops.
+def identity_warnings(books: Mapping[str, Any]) -> list[str]:
+    """One line per book the content checks warn on; a FAIL is refused by the generation plan."""
 
-    A REVIEW whose warnings the previous release already recorded carries that reason forward; a new warning is
-    accepted as unreviewed and returned for the release report.  Returns the arguments, the rows to carry to the
-    next cycle, and the new warnings.
-    """
-
-    found: list[str] = []
-    rows: dict[str, Any] = {}
-    new: list[str] = []
-    failed: list[str] = []
+    found = []
     for book, result in sorted(books.items()):
-        if result["decision"] == "PASS":
-            continue
-        warned = sorted(c["check"] for c in result["checks"] if c["status"] != "PASS")
-        if result["decision"] != "REVIEW":
-            failed.append(f"{book} {result['decision']} {warned}")
-            continue
-        row = known.get(book)
-        if not row or set(warned) - set(row["checks"]):
-            reason = f"new warning, not reviewed: {', '.join(warned)}"
-            row = {"checks": warned, "reason": reason}
-            new.append(f"Portfolio123 book {book}: {reason}")
-        rows[book] = row
-        found += ["--accept-identity-review", f"{book}={row['reason']}"]
-    if failed:
-        raise RecipeError("Portfolio123 identity check failed: " + "; ".join(failed))
-    return found, rows, new
+        warned = [c["check"] for c in result["checks"] if c["status"] == "WARN"]
+        if warned:
+            found.append(f"Portfolio123 book {book}: warnings {', '.join(warned)}")
+    return found
 
 
 def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
@@ -230,9 +208,9 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     decisions = sorted(identity.glob("book-identity-decisions-*.json"))
     if len(decisions) != 1:
         raise RecipeError(f"{len(decisions)} identity decision files in {identity}")
-    # what the previous release recorded, carried with p123-inputs; a declaration only seeds the first cycle
+    # books without transactions, carried with p123-inputs; a declaration only seeds the first cycle
     reviews = world / "p123-inputs/identity-reviews.json"
-    known: dict[str, Any] = {"books": {}, "no_transactions": {}}
+    known: dict[str, Any] = {"no_transactions": {}}
     seed = values.get("p123_identity_review")
     for source in (reviews, Path(seed) if seed else None):
         if source and source.is_file():
@@ -251,16 +229,10 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     argv += ["--identity-decisions", str(decisions[0])]
     for book, reason in sorted(known["no_transactions"].items()):
         argv += ["--no-transactions-book", f"{book}={reason}"]
-    accepted, rows, new = identity_arguments(
-        _json(decisions[0])["books"], known["books"]
-    )
-    argv += accepted
+    new = identity_warnings(_json(decisions[0])["books"])
     # the next cycle reads these from the carried p123-inputs, so no one declares them again
     (world / "p123-inputs").mkdir(parents=True, exist_ok=True)
-    reviews.write_text(
-        json.dumps({**known, "books": {**known["books"], **rows}}, indent=1),
-        encoding="utf-8",
-    )
+    reviews.write_text(json.dumps(known, indent=1), encoding="utf-8")
     if new:
         print("\n".join(f"WARNING: {line}" for line in new), flush=True)
         with (world / WARNINGS).open("a", encoding="utf-8") as report:

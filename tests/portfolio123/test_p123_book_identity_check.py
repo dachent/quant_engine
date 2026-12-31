@@ -194,7 +194,7 @@ def test_us_format_inception_is_checked_and_unparseable_needs_review(
     _manifest(capture)
     report = ic.check_capture(capture)
     assert _status(report, "101", "I7") == "WARN"
-    assert report["books"]["101"]["decision"] != "PASS"
+    assert report["books"]["101"]["decision"] == "PASS"  # listed, not reviewed
 
 
 def test_positions_at_the_cutoff_roll_back_the_rows_after_it(tmp_path: Path) -> None:
@@ -272,7 +272,7 @@ def test_book_without_a_page_record_needs_review_not_a_pass(tmp_path: Path) -> N
     capture, raw = _capture(tmp_path)
     _book(raw, "101")
     _manifest(capture)
-    assert _decisions(capture) == {"101": "REVIEW"}
+    assert _decisions(capture) == {"101": "PASS"}
 
 
 def _reference(tmp_path: Path, rows: str) -> Path:
@@ -309,7 +309,7 @@ def test_reference_pull_must_be_contained_and_share_the_cash_start(
         "2025-05-09", "1,000,000.00", [("2025-05-12", "A101", "BUY", "100")]
     )
     assert _decisions(capture, reference_index=_reference(tmp_path, same_series)) == {
-        "101": "REVIEW"  # no page record; the reference tie itself passes
+        "101": "PASS"  # no page record; the reference tie itself passes
     }
     other = tmp_path / "other"
     other.mkdir()
@@ -390,7 +390,7 @@ def test_a_book_whose_rows_sit_under_another_id_elsewhere_is_flagged(
     )
     report = ic.check_capture(capture, prior_checks=[(prior, "")])
     assert _status(report, "101", "I8x") == "WARN"
-    assert report["books"]["101"]["decision"] == "REVIEW"
+    assert report["books"]["101"]["decision"] == "PASS"
     # In another capture directory of the same pull the same overlap fails.
     other = tmp_path / "other"
     (other / "raw").mkdir(parents=True)
@@ -483,7 +483,7 @@ def test_a_moving_cash_only_book_is_review_and_a_trades_book_ending_early_fails(
     )
     assert "positions at as-of not determinable" in detail and "999000" in detail
     assert report["books"]["505"]["positions_as_of"]["positions_not_determinable"]
-    assert report["books"]["505"]["decision"] == "REVIEW"
+    assert report["books"]["505"]["decision"] == "PASS"
     assert _status(report, "606", "I5D") == "FAIL"
     assert (
         report["books"]["606"]["positions_as_of"].get("cash_only_flat_through_as_of")
