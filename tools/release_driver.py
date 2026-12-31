@@ -2276,10 +2276,22 @@ def pin_ledger(config: Path, cycle: Path) -> int:
     return main(["rerecord", "--config", str(config), "--confirm-same-config"])
 
 
+def rerun_prep_spec(config: Path, graph: Path | None) -> int:
+    """Rebind the stages before ``prep-spec`` to the edited config, then run it again."""
+
+    stages = load_run(config, graph).stage_ids()
+    before = stages[stages.index("prep-spec") - 1]
+    base = ["--config", str(config)]
+    return main(
+        ["rerecord", *base, "--through", before, "--confirm-same-config"]
+    ) or main(["run", *base, "--only", "prep-spec", "--replace"])
+
+
 def drive(config: Path, through: str, graph: Path | None) -> int:
     """``run --through``, running each preflight gate where its inputs first exist."""
 
     import release_preflight
+    import release_second_pass
 
     run = load_run(config, graph)
     selected = _select(run, None, through)
@@ -2290,6 +2302,19 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
             failed = main([*drive_to, after])
             if not failed and after == "ledger":
                 failed = pin_ledger(config, run.cycle)
+            if not failed and after == "prep-spec":
+                if release_second_pass.second_pass(config, run.cycle):
+                    failed = rerun_prep_spec(config, graph)
+                    if not failed:
+                        release_second_pass.applied(run.cycle).write_text("{}")
+                        if "g0" in wanted:  # its receipt is bound to the old config
+                            failed = release_preflight.main(
+                                ["g0", "--config", str(config)]
+                            )
+                if not failed:
+                    release_second_pass.place(
+                        run.cycle, Path(run.values["coordination_root"])
+                    )
             failed = failed or release_preflight.main([gate, "--config", str(config)])
             if failed:
                 return failed

@@ -856,30 +856,23 @@ def test_identity_decisions_gate_every_captured_book(tmp_path: Path) -> None:
         plan(identity_decisions=[])
     with pytest.raises(Portfolio123GenerationError, match="decision is FAIL"):
         plan(identity_decisions=[_decisions(capture, **{"202": "FAIL"})])
-    with pytest.raises(
-        Portfolio123GenerationError, match="REVIEW needs an accepted reason"
-    ):
-        plan(identity_decisions=[_decisions(capture, **{"202": "REVIEW"})])
-    with pytest.raises(Portfolio123GenerationError, match="needs a REVIEW decision"):
-        plan(
-            identity_decisions=[_decisions(capture)],
-            identity_review_accepted={"202": "no page record, cash-only book"},
-        )
+    # a warning never asks anyone for a reason (a decisions file may still say REVIEW)
+    warned = _decisions(capture, **{"202": "REVIEW"})
+    warned["books"]["202"]["checks"] = [
+        {"check": "I7", "status": "WARN", "detail": "no page record"}
+    ]
     generation_id = _generate(
         legacy,
         har,
         data,
         transaction_captures=[capture],
         untrusted_har_ids={"999": SEED_ROLE},
-        identity_decisions=[_decisions(capture, **{"202": "REVIEW"})],
-        identity_review_accepted={"202": "no page record, cash-only book"},
+        identity_decisions=[warned],
     )
     decided = _catalog(data, generation_id)["transaction_gate"]  # type: ignore[index]
-    assert decided["identity_decisions"]["202"]["decision"] == "REVIEW"  # type: ignore[index]
-    assert decided["identity_decisions"]["202"]["accepted_review"] == (  # type: ignore[index]
-        "no page record, cash-only book"
-    )
-    assert decided["identity_decisions"]["101"]["decision"] == "PASS"  # type: ignore[index]
+    assert decided["identity_decisions"]["202"]["decision"] == "PASS"  # type: ignore[index]
+    assert decided["identity_decisions"]["202"]["warnings"] == ["I7: no page record"]  # type: ignore[index]
+    assert decided["identity_decisions"]["101"]["warnings"] == []  # type: ignore[index]
 
 
 INVENTORY = {

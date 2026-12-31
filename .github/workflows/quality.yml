@@ -176,6 +176,7 @@ jobs:
           tools/release_archive.py
           tools/release_cache_setup.py
           tools/release_rehearsal.py
+          tools/release_second_pass.py
           tools/release_prepare_cycle.py
           tools/release_cycle_recipe.py
           tools/release_cycle_builders.py
