@@ -3504,6 +3504,29 @@ def _prepare_attended_inputs(
     }
 
 
+def prepare_plans(
+    *,
+    preparation_spec_path: Path,
+    output_root: Path,
+    requested_as_of: str,
+    evaluated_on: str,
+    release_commit: str,
+    resume: bool,
+) -> dict[str, str]:
+    """The preparation stopped after its decomposition plans (release_second_pass): mode to plan folder."""
+
+    result = _prepare_attended_inputs(
+        preparation_spec_path=preparation_spec_path,
+        output_root=output_root,
+        requested_as_of=requested_as_of,
+        evaluated_on=evaluated_on,
+        release_commit=release_commit,
+        resume=resume,
+        through_plans=True,
+    )
+    return cast(dict[str, str], result["plan_roots"])
+
+
 def prepare_attended_inputs(
     *,
     preparation_spec_path: Path,

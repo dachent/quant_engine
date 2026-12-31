@@ -78,19 +78,18 @@ def second_pass(config_path: Path, cycle: Path) -> bool:
     built = new.with_name(new.name + "-config.json")
     if not (new / "BUNDLE.json").is_file():
         planpass = cycle.parent / f"planpass-{cycle.name}"
-        result = preparation._prepare_attended_inputs(  # noqa: SLF001
+        plan_roots = preparation.prepare_plans(
             preparation_spec_path=cycle / "in/spec.json",
             output_root=planpass,
             requested_as_of=run["requested_as_of"],
             evaluated_on=run["evaluated_on"],
             release_commit=run["code_commit"],
             resume=(planpass / "preparation-input-identity.json").is_file(),
-            through_plans=True,
         )
         first = json.loads(
             old.with_name(old.name + "-config.json").read_text(encoding="utf-8-sig")
         )
-        roots = {k: Path(v) for k, v in result["plan_roots"].items()}
+        roots = {k: Path(v) for k, v in plan_roots.items()}
         built.write_text(
             json.dumps(rebuild_base(first, roots), indent=1), encoding="utf-8"
         )
