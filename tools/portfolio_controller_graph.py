@@ -264,6 +264,9 @@ _PATH_STAGES = {
     "tools/release_cycle_builders.py": [],
     "tools/release_strategy_evidence.py": [],
     "tools/release_cache_setup.py": [],
+    # proof-run write guard: redirects roots and refuses writes, produces no delivery artifact
+    "tools/release_rehearsal.py": [],
+    "tools/rehearsal_guard/sitecustomize.py": [],
     # operator-run commit-path canary; writes nothing the release binds, no delivery artifact
     "tools/release_canary.py": [],
     "tools/check_gitleaks_suppressions.py": [],

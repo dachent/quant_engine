@@ -150,8 +150,8 @@ def seed_mirror(data_root: Path, root: Path) -> Path:
     """Copy the live release roots, read-only, to ``<root>/mirror/dataPortfolio``."""
 
     from portfolio_pipeline_materialize import PRODUCTION_ROOTS, PROVIDER_ROOTS
-    from quant_engine.core import read_release
-    from release_replica import REPLICA_MARKER_NAME, copy_replica
+    from quant_engine.core import REPLICA_MARKER_NAME, read_release
+    from release_replica import copy_replica
 
     mirror = mirror_root(root)
     if (mirror / REPLICA_MARKER_NAME).is_file():
