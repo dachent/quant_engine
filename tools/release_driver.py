@@ -2298,7 +2298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "cycle":
         if not args.cutoff:
             parser.error("cycle needs --cutoff")
-        only = ["--only", args.only] if args.only else []
+        only = ["--only", *args.only.split(",")] if args.only else []
         phase = ["--phase", args.phase] if args.phase else []
         return release_cycle_recipe.main(
             ["--config", str(args.config), "--cutoff", args.cutoff, *only, *phase]

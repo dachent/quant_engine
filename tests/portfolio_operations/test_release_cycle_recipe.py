@@ -89,6 +89,19 @@ def test_a_create_only_builder_is_not_run_again_on_resume(
     assert calls == [1]
 
 
+def test_the_driver_passes_every_named_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import release_driver
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(
+        release_driver.release_cycle_recipe, "main", lambda a: seen.append(a) or 0
+    )
+    release_driver.main(["cycle", "--config", "c", "--cutoff", "D", "--only", "a,b"])
+    assert seen[0][-3:] == ["--only", "a", "b"]
+
+
 def test_the_run_config_is_dated_as_its_manifest_is() -> None:
     steps = {s["id"]: s for s in recipe.steps(recipe.RECIPE, None, [])}
     # a resume on a later day must neither rewrite the manifest nor date the config apart from it
