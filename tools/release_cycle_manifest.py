@@ -644,6 +644,18 @@ def _select_latest(
     }
 
 
+def latest_generation_id(
+    provider_id: str,
+    provider: Mapping[str, Any],
+    generations: Path,
+    cutoff: str,
+    evaluated_on: str,
+) -> str:
+    """The generation ``latest_at_or_before`` will take, before its finality record is written."""
+
+    return _select_latest(provider_id, provider, generations, cutoff, evaluated_on)[0]
+
+
 def _check_cutoff_coverage(
     what: str,
     provider: Mapping[str, Any],

@@ -356,13 +356,13 @@ def latest_generations(step: Mapping[str, Any], values: Mapping[str, str]) -> No
         if provider["finality_source"] == release_cycle_manifest.GENERATION_MANIFEST:
             continue
         root = roots[provider["root"]["root_key"]] / provider["root"]["relative"]
-        found[provider_id] = release_cycle_manifest._select_latest(
+        found[provider_id] = release_cycle_manifest.latest_generation_id(
             provider_id,
             provider,
             root / "generations",
             values["cutoff"],
             values["evaluated_on"],
-        )[0]
+        )
     write_once(Path(expand(step["to"], values)), json.dumps(found, indent=1).encode())
 
 
