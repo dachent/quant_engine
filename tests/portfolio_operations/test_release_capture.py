@@ -142,6 +142,11 @@ def test_every_tool_gets_arguments_it_accepts(tmp_path, monkeypatch):
             '{"expected_account_labels":["aa"],"requests":[{"window_to":"2026-12-24"}]}',
         ),
         ("french_factors", "r1/config.json", "{}"),
+        (
+            "vtma_volatis_robuxio_models",
+            "r1/csv/dashboard_Total_holdings.csv",
+            "symbol,quantity,value\nSingle-Index Leveraged In & Out,1,2\n",
+        ),
         ("model_vs_actual_audit_input", "r1/capture-manifest.json", "{}"),
         ("grizzlybulls_signals", "r1/capture-manifest.json", "{}"),
     ):
@@ -202,7 +207,52 @@ def test_every_tool_gets_arguments_it_accepts(tmp_path, monkeypatch):
             part in line.replace("--page-record --book 11", "--book 11 --page-record")
             for line in said
         ), part
-    assert len(calls) == 20
+    assert len(calls) == 23
+    funds = next((tmp_path / "ev/_work").rglob("funds.json")).read_text()
+    assert "fund/details/Single-Index%20Leveraged%20In%20%26%20Out" in funds
+    build = spec["builds"]
+    for login, source_id in (
+        ("SCHWAB", "schwab_balances_nav"),
+        ("PORTFOLIO123", "p123_model_live"),
+    ):
+        run = tmp_path / "ev/schwab_balances_nav/r1/schwab-x/raw/holdings.v2.json"
+        run.parent.mkdir(parents=True, exist_ok=True)
+        run.write_text("{}")
+        (tmp_path / "ev/_work/schwab_balances_nav/a/crosswalk.json").parent.mkdir(
+            parents=True, exist_ok=True
+        )
+        (tmp_path / "ev/_work/schwab_balances_nav/a/crosswalk.json").write_text("{}")
+        kept = tmp_path / "world/kept/dataSchwab/source-runs/refresh-20261224"
+        kept.mkdir(parents=True, exist_ok=True)
+        params = capture_cmds.Params(
+            spec,
+            {"captures": str(tmp_path / "cap"), "previous_schwab_refresh": str(kept)},
+            "2026-12-31",
+            source_id,
+            9334,
+            tmp_path / "ev" / source_id / "compose",
+            tmp_path / "ev",
+            {},
+        )
+        assert capture_cmds.compose(params, build[login]["compose"], runner) == ""
+    assert [name for name, _ in calls[-2:]] == [
+        "schwab_release_spec.py",
+        "p123_book_identity_check.py",
+    ]
+
+
+def test_a_new_download_moves_the_old_one_aside(tmp_path):
+    spec = {"place": {"q": [["csv/*", "quantbase"]]}, "place_one": ["q"]}
+    for name in ("one", "two"):
+        out = tmp_path / name
+        (out / "csv" / name).mkdir(parents=True)
+        (out / "csv" / name / "a.csv").write_text("x")
+        params = capture_cmds.Params(
+            spec, {}, "2026-12-31", "q", None, out, tmp_path, {}
+        )
+        capture_cmds.place(params, tmp_path / "captures")
+    assert [p.name for p in (tmp_path / "captures/quantbase").iterdir()] == ["two"]
+    assert list((tmp_path / "captures/_superseded").rglob("a.csv"))
 
 
 def test_sites_run_in_parallel_and_waiting_sessions_are_kept_alive(

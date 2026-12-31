@@ -134,8 +134,8 @@ def tree_files(
             path = Path(name)
             if name.startswith(f"{base.as_posix()}/"):
                 if not path.is_file():
-                    aside = captures / "_superseded" / path.relative_to(captures)
-                    if not aside.is_file():
+                    moved = f"_superseded/*/{path.relative_to(captures).as_posix()}"
+                    if not any(captures.glob(moved)):
                         bad.append(f"REMOVED {path}")
                 elif path.stat().st_size < size:
                     bad.append(f"SHRANK {path}")
@@ -383,10 +383,9 @@ def session(
         step = builds.get(members[0].provider, {}).get("compose")
         if not step or captures is None:
             return ""
-        done = captures.glob(
-            f"*/source-runs/refresh-{cutoff.replace('-', '')}/*-retained.json"
-        )
-        if login not in fetched and any(done):
+        out = step[step.index("--out") + 1].replace("{captures}/", "")
+        out = out.replace("{cutoff8}", cutoff.replace("-", ""))
+        if login not in fetched and any((captures / out).glob("*.json")):
             return ""
         first = members[0]
         work = evidence / first.source_id / f"{cutoff}-compose"
