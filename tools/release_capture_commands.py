@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parents[1]
@@ -49,6 +50,7 @@ class Params:
         self.source_id, self.port, self.out = source_id, port, out
         self.work = evidence / "_work" / source_id / out.name
         self.inventory = inventory
+        self.stamp = f"{datetime.now(timezone.utc):%H%M%S%f}"
 
     def previous_root(self) -> Path:
         if self.config.get("previous_evidence_root"):
@@ -116,6 +118,21 @@ class Params:
                 for i in ids
                 for a in ("--route", f"{k}:{i}")
             ]
+        if name == "funds_allowlist":  # the funds the last capture showed as held
+            path = self.work / "funds.json"
+            if not path.is_file():
+                with self.previous("dashboard_Total_holdings.csv").open(
+                    encoding="utf-8-sig", newline=""
+                ) as handle:
+                    held = [row["symbol"] for row in csv.DictReader(handle)]
+                url = "https://app.getquantbase.com/fund/details/"
+                pages = [
+                    {"url": url + quote(fund, safe=""), "label": f"fund-{number}"}
+                    for number, fund in enumerate(held)
+                ]
+                document = {"schema_version": 1, "dwell_seconds": 30, "pages": pages}
+                path.write_text(json.dumps(document), encoding="utf-8")
+            return path.as_posix()
         if name == "tt_tokens":  # else the tool reads its own environment variables
             path = self.config.get("tt_tokens_file")
             return ["--tokens-file", path] if path else []
@@ -135,6 +152,7 @@ class Params:
             "today": date.today().isoformat(),
             "today_et": datetime.now(ZoneInfo("America/New_York")).date().isoformat(),
             "deadline": f"{datetime.now(timezone.utc) + timedelta(hours=2):%Y-%m-%dT%H:%M:%SZ}",
+            "stamp": self.stamp,
             "port": str(self.port),
             "cdp": f"http://127.0.0.1:{self.port}",
         }
@@ -226,6 +244,12 @@ def place(params: Params, captures: Path) -> None:
     for pattern, folder in params.spec.get("place", {}).get(params.source_id, []):
         target = captures / str(params.fill(folder))
         for found in sorted(params.out.glob(pattern)):
+            if params.source_id in params.spec.get("place_one", []):
+                # the build takes exactly one folder here: move an earlier attempt aside
+                for old in [p for p in target.glob("*") if p.name != found.name]:
+                    aside = captures / "_superseded" / old.relative_to(captures)
+                    aside.parent.mkdir(parents=True, exist_ok=True)
+                    old.rename(aside)
             for path in [found] if found.is_file() else sorted(found.rglob("*")):
                 if path.is_file():
                     dest = target / path.relative_to(found.parent)
@@ -263,7 +287,10 @@ def count_gaps(folder: Path) -> list[str]:
         try:
             if record.name == "conversion-report.json":
                 for item in json.loads(record.read_bytes())["datasets"]:
-                    held(record, record.parent / item["name"], rows=item["rows"])
+                    folder_of = record.parent / "source" / "csv"
+                    if not folder_of.is_dir():
+                        folder_of = record.parent
+                    held(record, folder_of / item["name"], rows=item["rows"])
             elif record.name == "dataset_manifest.csv":
                 with record.open(encoding="utf-8-sig", newline="") as handle:
                     for item in csv.DictReader(handle):

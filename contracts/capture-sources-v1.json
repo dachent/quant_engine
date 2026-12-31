@@ -739,29 +739,65 @@
      ]
    ],
    "vtma_volatis_robuxio_models": [
-     {
-       "argv": [
-         "tools/quantbase_cdp_har_recorder.py",
-         "capture",
-         "--cdp-url",
-         "{cdp}",
-         "--output-root",
-         "{out}/har",
-         "--max-seconds",
-         "560"
-       ],
-       "alongside": [
-         "tools/quantbase_cdp_navigator.py",
-         "--cdp-url",
-         "{cdp}",
-         "--allowlist",
-         "{repo}/docs/providers/quantbase-navigator-allowlist.derived.json",
-         "--allowlist-sha256",
-         "{sha256:{repo}/docs/providers/quantbase-navigator-allowlist.derived.json}"
-       ]
-     }
-   ],
-   "ibkr_flex_history": [
+    {
+      "argv": [
+        "tools/quantbase_cdp_har_recorder.py",
+        "capture",
+        "--cdp-url",
+        "{cdp}",
+        "--output-root",
+        "{work}/rec-{stamp}",
+        "--max-seconds",
+        "560"
+      ],
+      "alongside": [
+        "tools/quantbase_cdp_navigator.py",
+        "--cdp-url",
+        "{cdp}",
+        "--allowlist",
+        "{repo}/docs/providers/quantbase-navigator-allowlist.derived.json",
+        "--allowlist-sha256",
+        "{sha256:{repo}/docs/providers/quantbase-navigator-allowlist.derived.json}"
+      ]
+    },
+    {
+      "argv": [
+        "tools/quantbase_cdp_har_recorder.py",
+        "capture",
+        "--cdp-url",
+        "{cdp}",
+        "--output-root",
+        "{work}/funds-{stamp}",
+        "--max-seconds",
+        "560"
+      ],
+      "alongside": [
+        "tools/quantbase_cdp_navigator.py",
+        "--cdp-url",
+        "{cdp}",
+        "--allowlist",
+        "{funds_allowlist}",
+        "--allowlist-sha256",
+        "{sha256:{funds_allowlist}}"
+      ]
+    },
+    [
+      "tools/quantbase_intake_manifest.py",
+      "--recording",
+      "{work}/rec-{stamp}",
+      "--recording",
+      "{work}/funds-{stamp}",
+      "--cutoff",
+      "{cutoff}",
+      "--reference",
+      "owner-instruction:{today}",
+      "--work",
+      "{work}/private",
+      "--out",
+      "{out}"
+    ]
+  ],
+  "ibkr_flex_history": [
      [
        "-m",
        "quant_engine.ibkr.capture",
@@ -890,6 +926,7 @@
    ]
  },
  "place": {
+   "vtma_volatis_robuxio_models": [["quantbase-har-csv/*", "quantbase"]],
    "ibkr_flex_history": [
      [
        "staging/*",
@@ -913,6 +950,7 @@
      ]
    ]
  },
+ "place_one": ["vtma_volatis_robuxio_models"],
  "owner_files": {
    "tt_qsi_series": [
      "Quanta*.zip"

@@ -134,7 +134,9 @@ def tree_files(
             path = Path(name)
             if name.startswith(f"{base.as_posix()}/"):
                 if not path.is_file():
-                    bad.append(f"REMOVED {path}")
+                    aside = captures / "_superseded" / path.relative_to(captures)
+                    if not aside.is_file():
+                        bad.append(f"REMOVED {path}")
                 elif path.stat().st_size < size:
                     bad.append(f"SHRANK {path}")
         for path in sorted(base.rglob("*")):
