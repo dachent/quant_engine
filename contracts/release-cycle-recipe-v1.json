@@ -89,9 +89,11 @@
    "args": ["{world}/l0cfg-{mmdd}.json"],
    "outputs": ["{out}/l0/E{mmdd}/selected-strategy-evidence-E{tag}-VERSIONS-PENDING.json"]},
 
-  {"id": "mechanical", "phase": "ledger", "builtin": "mechanical", "args": {
+  {"id": "mechanical", "phase": "ledger", "builtin": "mechanical", "optional": {
+    "zero-financing": "{newest:{evidence_root}/schwab_daily_cash/*/zf-activity-*}"
+  }, "args": {
     "previous-run": "{previous_run}", "world": "{world}", "out": "{out}", "evidence-root": "{evidence_root}", "cutoff": "{cutoff}", "name": "{cycle}",
-    "yahoo-stage": "{one:{evidence_root}/yahoo_market_data/*/pull/*-HELD/stage/*/artifacts}",
+    "yahoo-stage": "{one:{evidence_root}/yahoo_market_data/*/pull/*-QB/stage}",
     "quantbase-csv": "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv",
     "base-dir": "{world}/in/base-current-{mmdd}",
     "targets": "{world}/l0/E{mmdd}/targets-E{tag}.csv",
@@ -164,7 +166,7 @@
   {"id": "finality", "phase": "ledger", "builtin": "finality", "records": [
     {"provider": "quantbase", "root": "dataQuantbase", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/quantbase/generation_id}", "evidence": "source-runs/{id:{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}}/quantbase-finality-{tag}.json"},
     {"provider": "ibkr", "root": "dataIBKR", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/ibkr/generation_id}", "evidence": "{ibkr_current_statement}"},
-    {"provider": "matrixport", "root": "dataMatrixport", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/matrixport/generation_id}", "evidence": "output/{matrixport_finality_run}/reports/extraction_summary.json"},
+    {"provider": "matrixport", "root": "dataMatrixport", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/matrixport/generation_id}", "evidence": "output/{id:{newest:{world}/dataMatrixport/output/*}}/reports/extraction_summary.json"},
     {"provider": "schwab", "root": "kept/dataSchwab", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/schwab/generation_id}", "evidence": "source-runs/refresh-{tag}/schwab-finality.json"}
    ]},
 

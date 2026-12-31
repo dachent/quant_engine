@@ -84,3 +84,46 @@ def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
             assert step["builtin"] in builtins, step["id"]
         else:
             assert step["outputs"], step["id"]
+
+
+def test_a_carried_folder_leaves_session_secrets_behind(tmp_path: Path) -> None:
+    import release_cycle_builders
+
+    source = tmp_path / "old"
+    (source / "sub").mkdir(parents=True)
+    for name in ("kept.csv", "sub/a_cookies_1.json", "sub/capture.har"):
+        (source / name).write_text("x", encoding="utf-8")
+    release_cycle_builders.carry_tree(
+        {"from": "{root}/old", "to": "{root}/new", "exclude": ["*cookies*", "*.har"]},
+        {"root": tmp_path.as_posix()},
+    )
+    carried = [p.name for p in (tmp_path / "new").rglob("*") if p.is_file()]
+    assert carried == ["kept.csv"]
+
+
+def test_an_absent_optional_input_is_left_out_and_warned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import release_prepare_cycle
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(release_prepare_cycle, "parser", lambda: _Parser(seen))
+    monkeypatch.setattr(release_prepare_cycle, "build", lambda _: None)
+    step = {
+        "id": "m",
+        "args": {"cutoff": "D"},
+        "optional": {"zero-financing": f"{{newest:{tmp_path.as_posix()}/zf-*}}"},
+    }
+    recipe.step_mechanical(step, {})
+    assert seen == [["--cutoff=D"]]
+    assert "without --zero-financing" in capsys.readouterr().out
+
+
+class _Parser:
+    def __init__(self, seen: list[list[str]]) -> None:
+        self.seen = seen
+
+    def parse_args(self, argv: list[str]) -> None:
+        self.seen.append(argv)

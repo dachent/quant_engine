@@ -157,10 +157,15 @@ def attribution_spec(step: Mapping[str, Any], values: Mapping[str, str]) -> None
 def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     """The previous release inputs plus this cycle's files (``release_inputs.py new-cutoff``)."""
 
-    from quant_engine.core import is_cutoff_dependent_release_input
+    from quant_engine.core import (
+        is_cutoff_dependent_release_input,
+        load_release_inputs,
+    )
     import release_inputs
 
     old = Path(expand(step["previous"], values))
+    manifest_file = old / "release-inputs.manifest.json"
+    previous = load_release_inputs(old, _sha(manifest_file))  # hash-verified reads
     out = Path(expand(step["out"], values))
     stage = out.with_name(out.name + "-src")
     files: dict[str, Path] = {}
@@ -193,9 +198,11 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
 
     xml = step["activity_xml"]
     generation = src(xml["generation"])
+    xml_folder = f"implementation/{xml['folder']}/"
     old_files = {
-        _sha(p): p
-        for p in (old / INPUTS / "implementation" / xml["folder"]).rglob("*.xml")
+        previous.sha256(name): previous.path(name)
+        for name in previous.paths
+        if xml_folder in name and name.endswith(".xml")
     }
     new_files = {_sha(p): p for p in src(xml["runs"]).rglob("statement.xml")}
     current = src(xml["current"])
@@ -232,9 +239,11 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
         put(logical, src(source).read_bytes())
 
     # sleeve declarations: last cycle's documents with this capture's cutoff and source pins
-    sleeves = old / INPUTS / "sleeves"
+    def carried(name: str) -> Path:
+        return previous.path(INPUTS + "sleeves/" + name)
+
     csv_dir = src(step["account_csv_dir"])
-    facts = _json(sleeves / step["account_facts"])
+    facts = _json(carried(step["account_facts"]))
     facts["data_cutoff"] = values["cutoff"]
     residual = values.get(
         "cash_residual"
@@ -245,7 +254,7 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
         item["note"] += " | " + render(step["residual_note"], values)
     facts_file = put(INPUTS + "sleeves/" + step["account_facts"], _canonical(facts))
 
-    text = (sleeves / "sleeve-declared-inputs.json").read_text(encoding="utf-8")
+    text = carried("sleeve-declared-inputs.json").read_text(encoding="utf-8")
     for old_text, new_text in [
         [
             f'"last_day": "{values["previous_cutoff"]}"',
@@ -264,7 +273,7 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
         text = text.replace('"aliases": {', '"aliases": {' + aliases + ",", 1)
     declared = put(INPUTS + "sleeves/sleeve-declared-inputs.json", text.encode())
 
-    policy = _json(sleeves / "sleeve-policy-manifest.json")
+    policy = _json(carried("sleeve-policy-manifest.json"))
 
     def repin(entry: dict[str, Any], path: Path) -> None:
         entry["sha256"] = _sha(path)
@@ -282,9 +291,7 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
     repin(policy["sleeve-account-facts"]["declared_inputs"], declared)
     put(INPUTS + "sleeves/sleeve-policy-manifest.json", _canonical(policy))
 
-    manifest_file = old / "release-inputs.manifest.json"
-    entries = [e["path"] for e in _json(manifest_file)["entries"]]
-    xml_folder = f"implementation/{xml['folder']}/"
+    entries = previous.paths
     args = [
         "new-cutoff",
         "--root", str(old),
@@ -294,18 +301,20 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
     ]  # fmt: skip
     for logical, path in files.items():
         args += ["--file", f"{logical}={path}"]
-    for path in entries:
-        if xml_folder in path and path not in files:
-            args += ["--drop", path]
+    for entry in entries:
+        if xml_folder in entry and entry not in files:
+            args += ["--drop", entry]
     for name in step["capture_proofs"]:
-        proof = old / INPUTS / "implementation/capture-proofs" / f"{name}.proof.json"
+        proof = previous.path(
+            f"{INPUTS}implementation/capture-proofs/{name}.proof.json"
+        )
         args += ["--capture-proof", f"{INPUTS}implementation/{name}={proof}"]
     why = render(step["carry_reason"], values)
-    for path in entries:
-        if path in files or xml_folder in path or "capture-proofs" in path:
+    for entry in entries:
+        if entry in files or xml_folder in entry or "capture-proofs" in entry:
             continue
-        if is_cutoff_dependent_release_input(path):
-            args += ["--carry-stale", f"{path}={why}"]
+        if is_cutoff_dependent_release_input(entry):
+            args += ["--carry-stale", f"{entry}={why}"]
     report = io.StringIO()
     with contextlib.redirect_stdout(report):
         code = release_inputs.main(args)

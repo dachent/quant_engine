@@ -305,6 +305,11 @@ def step_mechanical(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     import release_prepare_cycle
 
     argv = [f"--{k}={expand(v, values)}" for k, v in step["args"].items()]
+    for name, value in step.get("optional", {}).items():
+        try:
+            argv.append(f"--{name}={expand(value, values)}")
+        except RecipeError as exc:
+            print(f"WARNING: {step['id']} runs without --{name}: {exc}")
     release_prepare_cycle.build(release_prepare_cycle.parser().parse_args(argv))
 
 
