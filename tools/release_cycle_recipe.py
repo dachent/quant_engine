@@ -328,10 +328,16 @@ def step_mechanical(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     release_prepare_cycle.build(release_prepare_cycle.parser().parse_args(argv))
 
 
+def step_folders(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    for path in step["paths"]:
+        Path(expand(path, values)).mkdir(parents=True, exist_ok=True)
+
+
 BUILTINS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
     "render": step_render,
     "edit": step_edit,
     "copy": step_copy,
+    "folders": step_folders,
     "mechanical": step_mechanical,
 }
 

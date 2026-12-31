@@ -252,6 +252,8 @@
 
   {"id": "provenance", "phase": "config", "builtin": "certify", "from": "{world}/in/provenance-spec-{tag}.probe.json", "to": "{out}/in/provenance-spec-{tag}.json", "certification": "{provenance_certification}"},
 
+  {"id": "workspace", "phase": "config", "builtin": "folders", "paths": ["{out}/ws/dataPortfolio"]},
+
   {"id": "run-config", "phase": "config", "builtin": "edit", "from": "{previous_run}", "to": "{out}/run-{cycle}.json", "sort_keys": true,
    "text": [["{previous_cycle}", "{world}/{cycle}"]],
    "ops": [

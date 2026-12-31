@@ -266,6 +266,22 @@ def test_a_derived_id_needs_exactly_one_entry(world: dict[str, Any]) -> None:
     assert _drive(world, _graph(world, stages, derive=derive)) == 2
 
 
+def test_a_check_that_cannot_derive_its_id_fails_the_stage_with_its_log(
+    world: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    derive = {"made": {"single_dir": "{cycle}/absent"}}
+    stage = {
+        "id": "held",
+        "argv": ["{python}", "-c", "raise SystemExit(1)"],
+        "expect_rc": 1,
+        "checks": [{"exists": "{made}/result"}],
+    }
+    assert _drive(world, _graph(world, [stage], derive=derive)) == 1
+    assert "log:" in capsys.readouterr().err
+    state = json.loads((world["cycle"] / driver.STATE_NAME).read_text(encoding="utf-8"))
+    assert state["stages"]["held"]["status"] == "failed"
+
+
 def test_json_check_failure_fails_the_stage(world: dict[str, Any]) -> None:
     write = [
         "{python}",

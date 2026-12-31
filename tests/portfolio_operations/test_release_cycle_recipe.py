@@ -112,6 +112,14 @@ def test_the_run_config_is_dated_as_its_manifest_is() -> None:
         assert "cycle-manifest.{cycle}.json::evaluated_on}" in ops[key]["set"]
 
 
+def test_the_workspace_the_run_config_names_is_made(tmp_path: Path) -> None:
+    steps = {s["id"]: s for s in recipe.steps(recipe.RECIPE, None, [])}
+    recipe.run_step(steps["workspace"], {"out": tmp_path.as_posix()})
+    named = {op["at"][0]: op.get("set") for op in steps["run-config"]["ops"]}
+    assert named["build_portfolio_root"] == "{world}/ws/dataPortfolio"
+    assert (tmp_path / "ws/dataPortfolio").is_dir()
+
+
 def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
     import release_cycle_builders
 

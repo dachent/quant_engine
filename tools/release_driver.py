@@ -1840,7 +1840,11 @@ def _execute_stage(
     failures: list[str] = []
     if rc != stage.get("expect_rc", 0):
         failures.append(f"exit code {rc}")
-    failures += run_checks(run, stage)
+    try:
+        failures += run_checks(run, stage)
+    except Refusal as error:
+        # a crashed attended run exits 1 like its QA hold: record it, keeping the log path
+        failures.append(str(error))
     if before is not None and spec_file is not None:
         failures += pointers_moved(before, pointer_snapshot(spec_file), run, stage)
         if "snapshot_to" in stage and not failures:
