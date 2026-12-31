@@ -1,0 +1,315 @@
+{
+ "schema_version": "qe-release-cycle-recipe/1",
+ "about": "Every release input that is not a download, in build order. Phases run between driver passes: inputs before the first pass, ledger after --through ledger, config last. Run by tools/release_cycle_recipe.py.",
+ "steps": [
+  {"id": "roots", "phase": "inputs", "builtin": "render", "to": "{out}/roots.json",
+   "value": {"data": "{data_root}", "world": "{world}", "predecessor": "{previous_world}"}},
+
+  {"id": "designer-model", "phase": "inputs", "tool": "tools/portfolio_designer_model_curve.py",
+   "args": ["--capture", "{newest:{evidence_root}/p123_model_live/*}/routes/capture", "--output-root", "{downloads}/p123/designer-gen", "--as-of-date", "{cutoff}", "--through", "{cutoff}"],
+   "outputs": ["{downloads}/p123/designer-gen/generations/*/returns.csv"]},
+
+  {"id": "assemble-sector", "phase": "inputs", "tool": "tools/style_capture_assemble.py",
+   "args": ["--capture-dir", "{one:{evidence_root}/yahoo_market_data/*/pull/*-SECTOR/stage/*/artifacts}", "--out-dir", "{out}/in/assembled/sector", "--kind", "sector"],
+   "outputs": ["{out}/in/assembled/sector/us-sector-return.json"]},
+
+  {"id": "assemble-style", "phase": "inputs", "tool": "tools/style_capture_assemble.py",
+   "args": ["--capture-dir", "{one:{evidence_root}/yahoo_market_data/*/pull/*-STYLE/stage/*/artifacts}", "--out-dir", "{out}/in/assembled/style", "--kind", "style"],
+   "outputs": ["{out}/in/assembled/style/yahoo-style-adjusted.json"]},
+
+  {"id": "public-style", "phase": "inputs", "tool": "tools/portfolio_public_style_sources.py",
+   "args": ["--catalog", "{repo}/docs/analytics/decomposition-source-catalog.json", "--yahoo-source", "{world}/in/assembled/style/yahoo-style-adjusted.json", "--yahoo-manifest", "{world}/in/assembled/style/yahoo-style-adjusted.json.manifest.json", "--output-root", "{out}/in/public-style", "--universe-id", "us-equity-six-cell-style", "--universe-id", "multi-asset-etf-style"],
+   "outputs": ["{out}/in/public-style/*/etf_style_returns_daily.csv"]},
+
+  {"id": "public-sector", "phase": "inputs", "tool": "tools/portfolio_public_style_sources.py",
+   "args": ["--catalog", "{repo}/docs/analytics/decomposition-source-catalog.json", "--yahoo-source", "{world}/in/assembled/sector/us-sector-return.json", "--yahoo-manifest", "{world}/in/assembled/sector/us-sector-return.json.manifest.json", "--output-root", "{out}/in/sector", "--universe-id", "us-sector-return"],
+   "outputs": ["{out}/in/sector/*"]},
+
+  {"id": "tt-price-tape", "phase": "inputs", "builtin": "copy", "files": [
+    ["{one:{evidence_root}/yahoo_market_data/*/pull/*-TT/stage/*/artifacts}/yahoo-tt-daily-history_adjusted.json", "{out}/in/tt-manifest-{mmdd}/yahoo-tt-adjusted-full-live.json"],
+    ["{one:{evidence_root}/yahoo_market_data/*/pull/*-TT/stage/*/artifacts}/yahoo-tt-daily-history_adjusted.json.manifest.json", "{out}/in/tt-manifest-{mmdd}/yahoo-tt-daily-history_adjusted.json.manifest.json"]
+   ]},
+
+  {"id": "tt-manifest", "phase": "inputs", "tool": "tools/tt_source_manifest_builder.py",
+   "args": ["build", "--capture-dir", "{newest:{evidence_root}/tt_qsi_series/*}/tt/json", "--txt-capture-dir", "{newest:{evidence_root}/tt_qsi_series/*}/tt/txt", "--vane-capture-dir", "{newest:{evidence_root}/tt_qsi_series/*}/tt/vane", "--out-dir", "{out}/in/tt-manifest-{mmdd}/built", "--min-capture-date", "{tt_min_capture_date}", "--portfolio-version", "workbook-period-1-and-2-current-six", "--live-inception", "2025-11-25", "--price-tape", "{out}/in/tt-manifest-{mmdd}/yahoo-tt-adjusted-full-live.json", "--price-tape-manifest", "{out}/in/tt-manifest-{mmdd}/yahoo-tt-daily-history_adjusted.json.manifest.json", "--owner-workbook-sha256", "{tt_workbook_sha256}"],
+   "outputs": ["{out}/in/tt-manifest-{mmdd}/built/tt-source-manifest.json"]},
+
+  {"id": "attribution-reference", "phase": "inputs", "tool": "tools/attribution_reference_inputs.py",
+   "args": ["--tt-charts", "{newest:{evidence_root}/tt_qsi_series/*}/tt/json", "--qsi-archive", "{one:{downloads}/qsi-inputs/*.zip}", "--robuxio-report", "{one:{newest:{evidence_root}/robuxio_track_record/*}/api_benchmarks_robuxio__period-all.json}", "--eu-returns", "{one:{downloads}/p123/designer-gen/generations/*/returns.csv}", "--eu-fx-generation", "{one:{world}/dataPortfolio/portfolio-fiat-eur/generations/*}", "--output-dir", "{out}/attr-ref-inputs-{mmdd}"],
+   "outputs": ["{out}/attr-ref-inputs-{mmdd}/tt-components.csv", "{out}/attr-ref-inputs-{mmdd}/robuxio-high-vol.csv"]},
+
+  {"id": "qsi-history", "phase": "inputs", "tool": "tools/portfolio_strategy_history.py",
+   "args": ["--qsi-refresh-retained-manifest", "{json:{dir:{selected:strategy_history_manifest_path}}/sources.local.json::accepted_predecessor/manifest_path}", "--qsi-refresh-retained-returns", "{json:{dir:{selected:strategy_history_manifest_path}}/sources.local.json::accepted_predecessor/returns_path}", "--qsi-subscription-archive", "{json:{dir:{selected:strategy_history_manifest_path}}/sources.local.json::sources/qsi-paid-subscription-archive}", "--qsi-current-subscription-archive", "{one:{downloads}/qsi-inputs/*.zip}", "--qsi-appendix-workbook", "{json:{dir:{selected:strategy_history_manifest_path}}/sources.local.json::sources/qsi-current-3x-appendix}", "--qsi-price-root", "{dir:{json:{dir:{selected:strategy_history_manifest_path}}/sources.local.json::sources/qsi-price-history-bil}}", "--price-extension-json", "{one:{downloads}/qsi-inputs/*history.json}", "--p123-eu-designer-model-generation", "{dir:{one:{downloads}/p123/designer-gen/generations/*/returns.csv}}", "--as-of-date", "{cutoff}", "--output-root", "{out}/in/qsi-history"],
+   "outputs": ["{out}/in/qsi-history/*/manifest.json"]},
+
+  {"id": "qsi-backtests", "phase": "inputs", "tool": "tools/portfolio_strategy_backtests.py",
+   "args": ["--bundle", "{dir:{one:{world}/in/qsi-history/*/manifest.json}}", "--output-root", "{out}/in/qsi-backtests"],
+   "outputs": ["{out}/in/qsi-backtests/generations/*/generation.json"]},
+
+  {"id": "statements", "phase": "inputs", "builtin": "statements",
+   "previous": "{previous_world}/in/statements-{previous_mmdd}", "out_dir": "{out}/in/statements-{mmdd}", "in_dir": "{world}/in/statements-{mmdd}",
+   "providers": [
+    {"provider": "john_hancock", "prefix": "jh", "balance_page": "{newest:{evidence_root}/john_hancock_nav/*}/account_overview.txt"},
+    {"provider": "composer", "prefix": "composer", "balance_page": "{newest:{evidence_root}/composer_balance/*}/portfolio.txt"}
+   ]},
+
+  {"id": "matrixport-spec", "phase": "inputs", "tool": "tools/matrixport_generation.py",
+   "args": ["draft-spec", "{newest:{world}/dataMatrixport/output/*}", "{matrixport_captured_on}", "{out}/dataMatrixport/mx-spec-draft-{mmdd}.json"],
+   "outputs": ["{out}/dataMatrixport/mx-spec-draft-{mmdd}.json"]},
+
+  {"id": "matrixport-exclusions", "phase": "inputs", "builtin": "edit", "from": "{out}/dataMatrixport/mx-spec-draft-{mmdd}.json", "to": "{out}/dataMatrixport/mx-spec-{mmdd}.json", "indent": 2,
+   "ops": [{"at": ["declared_exclusions"], "set": {"$json": ["{matrixport_previous_spec}", "declared_exclusions"]}}]},
+
+  {"id": "evidence-config", "phase": "ledger", "builtin": "render", "to": "{out}/l0cfg-{mmdd}.json",
+   "value": {
+    "format_template_evidence": "{previous_world}/{json:{json:{previous_run}::cycle_manifest}::strategy_evidence/path/relative}",
+    "reference_targets": "{reference_targets}",
+    "out_dir": "{out}/l0/E{mmdd}",
+    "targets_name": "targets-E{tag}.csv",
+    "evidence_name": "selected-strategy-evidence-E{tag}-VERSIONS-PENDING.json",
+    "nav_book": {"series": "Robuxio Crypto (High Sharpe High Vol)", "provider_id": "matrixport", "product_id": "7361599360326447104", "cutoff": "{cutoff}",
+     "run_dir": "{newest:{world}/dataMatrixport/output/*}", "generation_json": "{json:{world}/{cycle}/resolved-cycle.json::providers/matrixport/manifest_path}"},
+    "fund_book": {"series": "Volatis Strategy", "book_id": "107", "cutoff": "{cutoff}",
+     "csv_dir": "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv", "generation_json": "{json:{world}/{cycle}/resolved-cycle.json::providers/quantbase/manifest_path}"},
+    "model_book": {"generation_dir": "{dir:{json:{world}/{cycle}/resolved-cycle.json::providers/portfolio123/manifest_path}}", "provider_entity_id": "1913284", "account_entity_id": "10560"}
+   }},
+
+  {"id": "evidence", "phase": "ledger", "tool": "tools/release_strategy_evidence.py",
+   "args": ["{world}/l0cfg-{mmdd}.json"],
+   "outputs": ["{out}/l0/E{mmdd}/selected-strategy-evidence-E{tag}-VERSIONS-PENDING.json"]},
+
+  {"id": "mechanical", "phase": "ledger", "builtin": "mechanical", "args": {
+    "previous-run": "{previous_run}", "world": "{world}", "out": "{out}", "evidence-root": "{evidence_root}", "cutoff": "{cutoff}", "name": "{cycle}",
+    "yahoo-stage": "{one:{evidence_root}/yahoo_market_data/*/pull/*-HELD/stage/*/artifacts}",
+    "quantbase-csv": "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv",
+    "base-dir": "{world}/in/base-current-{mmdd}",
+    "targets": "{world}/l0/E{mmdd}/targets-E{tag}.csv",
+    "strategy-evidence": "l0/E{mmdd}/selected-strategy-evidence-E{tag}-VERSIONS-PENDING.json",
+    "fx-generation": "{one:{world}/dataPortfolio/portfolio-fx-rates/generations/*}",
+    "p123-generation": "{dir:{json:{world}/{cycle}/resolved-cycle.json::providers/portfolio123/manifest_path}}",
+    "har-root": "{har_root}", "refresh-started-at": "{refresh_started_at}", "owner-instruction": "{owner_instruction}"
+   }},
+
+  {"id": "finality-record-of-run", "phase": "ledger", "builtin": "render", "indent": 1,
+   "to": "{out}/dataQuantbase/source-runs/{id:{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}}/quantbase-finality-{tag}.json",
+   "value": {"generation_id": "{json:{world}/{cycle}/resolved-cycle.json::providers/quantbase/generation_id}",
+    "refreshed_datasets": {"$names": "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv/*.csv"},
+    "preserved_companions": [], "intraday_unfinalized_dates": [], "latest_complete_daily_cutoff": "{cutoff}", "finalized_through": "{cutoff}", "capture_kind": "NEXT_TRADING_DAY_CAPTURE_AFTER_CUTOFF_CLOSE"}},
+
+  {"id": "crosswalk", "phase": "ledger", "tool": "tools/rebind_current_epoch_crosswalk.py",
+   "args": ["--template", "{previous_release_inputs}/ops/mvp2-release/inputs/current-epoch-crosswalk.json", "--baseline-generation-dir", "{one:{world}/{cycle}/baseline/generations/*}", "--output", "{out}/in/current-epoch-crosswalk-{tag}.json", "--calculation-cutoff-date", "{cutoff}"],
+   "outputs": ["{out}/in/current-epoch-crosswalk-{tag}.json"]},
+
+  {"id": "qsi-vendor", "phase": "ledger", "builtin": "copy", "files": [
+    ["{one:{downloads}/qsi-inputs/*.zip}!stratum_data_combined.xlsx", "{out}/in/qsi-vendor/stratum_data_combined.xlsx"]]},
+
+  {"id": "port-eu", "phase": "ledger", "when": ["mva_start", "eu_epoch"], "tool": "tools/portfolio_model_vs_actual_ports.py",
+   "args": ["eu", "--ledger", "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}", "--flex-xml", "{world}/dataIBKR/source-runs/**/*.xml", "--model", "{one:{downloads}/p123/designer-gen/generations/*/returns.csv}", "--start", "{mva_start}", "--end", "{cutoff}", "--epoch", "{eu_epoch}", "--out", "{out}/mva/eu-port.json"],
+   "outputs": ["{out}/mva/eu-port.json"]},
+
+  {"id": "port-aif", "phase": "ledger", "when": ["mva_start", "aif_epoch"], "tool": "tools/portfolio_model_vs_actual_ports.py",
+   "args": ["aif", "--ledger", "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}", "--flex-xml", "{world}/dataIBKR/source-runs/**/*.xml", "--model", "{newest:{evidence_root}/p123_model_live/*}/books/capture/raw/strategy_1853536_perf.csv", "--start", "{mva_start}", "--end", "{cutoff}", "--epoch", "{aif_epoch}", "--out", "{out}/mva/aif-port.json"],
+   "outputs": ["{out}/mva/aif-port.json"]},
+
+  {"id": "port-robuxio", "phase": "ledger", "tool": "tools/portfolio_model_vs_actual_ports.py",
+   "args": ["robuxio-crypto", "--ledger", "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}", "--model", "{world}/attr-ref-inputs-{mmdd}/robuxio-high-vol.csv", "--matrixport-nav", "{newest:{world}/dataMatrixport/output/*}/csv/nav_daily.csv", "--end", "{cutoff}", "--account", "{robuxio_account}", "--usd-in", "{robuxio_usd_in}", "--out", "{out}/mva/robuxio-rerun.json"],
+   "outputs": ["{out}/mva/robuxio-rerun.json"]},
+
+  {"id": "port-volatis", "phase": "ledger", "tool": "tools/portfolio_model_vs_actual_ports.py",
+   "args": ["volatis", "--ledger", "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}", "--activity", "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv/account_activity.csv", "--yahoo", "{evidence_root}/yahoo_market_data/*/pull/*-QB/stage/*/artifacts/*-history.json", "--end", "{cutoff}", "--out", "{out}/mva/volatis-port.json"],
+   "outputs": ["{out}/mva/volatis-port.json"]},
+
+  {"id": "port-qsi", "phase": "ledger", "when": ["qsi_epoch", "qsi_previous_end"], "tool": "tools/portfolio_model_vs_actual_ports.py",
+   "args": ["qsi", "--ledger", "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}", "--model", "{world}/in/qsi-vendor/stratum_data_combined.xlsx", "--yahoo", "{evidence_root}/yahoo_market_data/*/pull/*-QSI/stage/*/artifacts/*-history.json", "--yahoo", "{downloads}/qsi-inputs/yahoo-qsi-daily-history.json", "--previous", "{qsi_previous_end}", "--end", "{cutoff}", "--epoch", "{qsi_epoch}", "--out", "{out}/mva/qsi-port.json"],
+   "outputs": ["{out}/mva/qsi-port.json"]},
+
+  {"id": "mva-spec", "phase": "ledger", "when": ["mva_tag"], "tool": "tools/portfolio_model_vs_actual_spec.py",
+   "args": ["--previous-spec", "{previous_mva_spec}", "--cutoff", "{cutoff}", "--tag", "{mva_tag}", "--audit-written", "{evaluated_on}", "--input", "prev_artifact={previous_mva_bridges}", "--input", "provider_ledger={one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}", "--input", "eu_port={world}/mva/eu-port.json", "--input", "aif_port={world}/mva/aif-port.json", "--input", "volatis_port={world}/mva/volatis-port.json", "--input", "qsi_port={world}/mva/qsi-port.json", "--input", "robuxio_rerun={world}/mva/robuxio-rerun.json", "--out", "{out}/mva/derive-spec-{mva_tag}.json"],
+   "outputs": ["{out}/mva/derive-spec-{mva_tag}.json"]},
+
+  {"id": "mva-derive", "phase": "ledger", "when": ["mva_tag"], "tool": "tools/portfolio_model_vs_actual_derive.py",
+   "args": ["--spec", "{world}/mva/derive-spec-{mva_tag}.json", "--run-dir", "{out}/mva/run"],
+   "outputs": ["{out}/mva/run/audit-input.json"]},
+
+  {"id": "audit-dollar-chains", "phase": "ledger", "when": ["mva_tag"], "builtin": "render", "to": "{out}/mva/volatis-raw.json",
+   "value": {"$json": ["{world}/mva/volatis-port.json", "cutoff", "dollar_chains"]}, "indent": null},
+
+  {"id": "audit-usd", "phase": "ledger", "when": ["mva_tag"], "tool": "tools/audit_bridges_volatis_usd.py",
+   "args": ["{world}/mva/run/audit-input.json", "{world}/mva/volatis-raw.json", "{out}/mva/usd.json", "{out}/mva/usd-man.json"],
+   "outputs": ["{out}/mva/usd.json"]},
+
+  {"id": "audit-merge", "phase": "ledger", "when": ["mva_tag"], "tool": "tools/audit_bridges_merge_windows.py",
+   "args": ["{world}/mva/usd.json", "{out}/mva/merged.json", "{out}/mva/merge-man.json"],
+   "outputs": ["{out}/mva/merged.json"]},
+
+  {"id": "audit-relabel", "phase": "ledger", "when": ["mva_tag"], "tool": "tools/audit_bridges_relabel.py",
+   "args": ["{world}/mva/merged.json", "{out}/mva/relabel.json", "{out}/mva/relabel-man.json"],
+   "outputs": ["{out}/mva/relabel.json"]},
+
+  {"id": "audit-bridges", "phase": "ledger", "when": ["mva_tag"], "tool": "tools/audit_bridges_relabel_short.py",
+   "args": ["{world}/mva/relabel.json", "{out}/dataPortfolio/source-runs/r6-{mva_tag}-model-vs-actual-audit-input/audit-bridges-{mva_tag}.json", "{out}/mva/short-man.json"],
+   "outputs": ["{out}/dataPortfolio/source-runs/r6-{mva_tag}-model-vs-actual-audit-input/audit-bridges-{mva_tag}.json"]},
+
+  {"id": "finality", "phase": "ledger", "builtin": "finality", "records": [
+    {"provider": "quantbase", "root": "dataQuantbase", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/quantbase/generation_id}", "evidence": "source-runs/{id:{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}}/quantbase-finality-{tag}.json"},
+    {"provider": "ibkr", "root": "dataIBKR", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/ibkr/generation_id}", "evidence": "{ibkr_current_statement}"},
+    {"provider": "matrixport", "root": "dataMatrixport", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/matrixport/generation_id}", "evidence": "output/{matrixport_finality_run}/reports/extraction_summary.json"},
+    {"provider": "schwab", "root": "kept/dataSchwab", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/schwab/generation_id}", "evidence": "source-runs/refresh-{tag}/schwab-finality.json"}
+   ]},
+
+  {"id": "base-current-config", "phase": "ledger", "builtin": "render", "to": "{out}/in/base-current-{mmdd}-config.json",
+   "value": {
+    "construction": "TOTAL_RETURN_FRENCH_RF",
+    "anchor": "{cutoff}",
+    "capture_dir": "{one:{evidence_root}/yahoo_market_data/*/pull/*-BASE/stage/*}",
+    "french_zip": "{one:{world}/french/*/raw/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
+    "ledger_generation": "{one:{world}/{cycle}/ledger/generations/*/generation.json}",
+    "ledger_catalog": "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}",
+    "predecessor_bundle": "{previous_base_bundle}",
+    "modes": {
+     "live_only": {
+      "spec_template": "{previous_base_bundle}/spec/live_only/base-decomposition-spec.json",
+      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_only/*}",
+      "authority_template": "{previous_base_bundle}/live_only/base-source/source/interval-authority.json"},
+     "live_plus_backtest": {
+      "spec_template": "{previous_base_bundle}/spec/live_plus_backtest/base-decomposition-spec.json",
+      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_plus_backtest/*}",
+      "authority_template": "{previous_base_bundle}/live_plus_backtest/base-source/source/interval-authority.json"}
+    }
+   }},
+
+  {"id": "base-current", "phase": "ledger", "tool": "tools/base_bundle_builder.py",
+   "args": ["--config", "{world}/in/base-current-{mmdd}-config.json", "--out", "{out}/in/base-current-{mmdd}"],
+   "outputs": ["{out}/in/base-current-{mmdd}/factors.csv"]},
+
+  {"id": "attribution-returns-spec", "phase": "ledger", "builtin": "attribution_spec",
+   "to": "{out}/attr-returns-{mmdd}.spec.json",
+   "previous_returns": "{previous_returns}", "carry_prefix": "account:",
+   "method": "Every benchmark and provider model series rebuilt from its {cutoff} capture; retained account series carried row for row.",
+   "members": [
+    {"kind": "csv_series", "path": "{one:{world}/in/public-style/*/etf_style_returns_daily.csv}", "series_id": "benchmark:us-total-market-itot", "date_column": "date", "value_columns": ["ITOT"], "evidence_layer": "OFFICIAL_VEHICLE", "version_ref": "etf-total-return:ITOT:{sha:{world}/in/public-style/*/etf_style_returns_daily.csv}", "source_artifact_id": "accepted-etf-style-returns"},
+    {"kind": "csv_series", "path": "{one:{world}/in/public-style/*/etf_style_returns_daily.csv}", "series_id": "benchmark:developed-ex-us-iefa", "date_column": "date", "value_columns": ["IEFA"], "evidence_layer": "OFFICIAL_VEHICLE", "version_ref": "etf-total-return:IEFA:{sha:{world}/in/public-style/*/etf_style_returns_daily.csv}", "source_artifact_id": "accepted-etf-style-returns"},
+    {"kind": "csv_series", "path": "{one:{world}/in/public-style/*/etf_style_returns_daily.csv}", "series_id": "benchmark:us-small-blend-iwn-iwo", "date_column": "date", "value_columns": ["IWN", "IWO"], "evidence_layer": "OFFICIAL_VEHICLE", "version_ref": "daily-rebalanced-equal-weight:IWN:IWO:{sha:{world}/in/public-style/*/etf_style_returns_daily.csv}", "source_artifact_id": "accepted-etf-style-returns"},
+    {"kind": "close_blend", "path": "{world}/in/assembled/style/yahoo-style-adjusted.json", "series_id": "benchmark:crypto-btc-eth-equal-weight", "tickers": ["BTC-USD", "ETH-USD"], "evidence_layer": "OFFICIAL_VEHICLE", "version_ref": "daily-rebalanced-equal-weight:BTC-USD:ETH-USD:{sha:{world}/in/assembled/style/yahoo-style-adjusted.json}", "source_artifact_id": "accepted-yahoo-style-adjusted-daily-closes"},
+    {"kind": "equity_curve", "path": "{newest:{evidence_root}/p123_model_live/*}/books/capture/raw/strategy_1853536_perf.csv", "series_id": "provider:p123-ai-factor", "date_column": "Date", "equity_column": "Total Equity", "flow_column": "Cash Added", "evidence_layer": "PROVIDER_LIVE", "version_ref": "p123-entity:1853536", "source_artifact_id": "p123-capture-{tag}-strategy-1853536-perf"},
+    {"kind": "csv_series", "path": "{world}/attr-ref-inputs-{mmdd}/robuxio-high-vol.csv", "series_id": "provider:robuxio-high-vol", "date_column": "date", "value_column": "return", "evidence_layer": "PROVIDER_TRACK_RECORD", "version_ref": "provider-track-record:{sha:{newest:{evidence_root}/robuxio_track_record/*}/api_benchmarks_robuxio__period-all.json}", "source_artifact_id": "robuxio-benchmark-api-report-{robuxio_report_day}"},
+    {"kind": "csv_series", "path": "{world}/attr-ref-inputs-{mmdd}/eu-model-usd.csv", "series_id": "provider:p123-eu-model-usd", "date_column": "date", "value_column": "return", "evidence_layer": "PROVIDER_MODEL_LIVE", "version_ref": "p123-designer-model:1764562:{id:{downloads}/p123/designer-gen/generations/*}:fiat:{id:{world}/dataPortfolio/portfolio-fiat-eur/generations/*}:USD", "source_artifact_id": "p123-designer-model-1764562-usd-converted"},
+    {"kind": "csv_series", "path": "{one:{downloads}/p123/designer-gen/generations/*/returns.csv}", "series_id": "provider:p123-eu-model-eur", "date_column": "date", "value_column": "return", "where": {"evidence_layer": "PROVIDER_MODEL_LIVE"}, "evidence_layer": "PROVIDER_MODEL_LIVE", "version_ref": "p123-designer-model:1764562:{id:{downloads}/p123/designer-gen/generations/*}:EUR", "source_artifact_id": "p123-designer-model-1764562-native-eur"},
+    {"kind": "csv_series", "path": "{world}/attr-ref-inputs-{mmdd}/qsi-stratum-weekly.csv", "series_id": "provider:qsi-stratum-3x", "replaces": ["provider:qsi-q72"], "date_column": "date", "value_column": "stratum_3x", "evidence_layer": "PROVIDER_LIVE", "version_ref": "qsi-stratum-3x:{sha:{downloads}/qsi-inputs/*.zip}", "source_artifact_id": "quanta72-subscriber-stratum-data-combined", "first_date": "2026-01-09"},
+    {"kind": "csv_series", "path": "{world}/attr-ref-inputs-{mmdd}/tt-components.csv", "series_id": "provider:tt-shadow", "date_column": "date", "value_columns": {"$header": "{world}/attr-ref-inputs-{mmdd}/tt-components.csv"}, "evidence_layer": "SHADOW_OOS", "version_ref": "turingtrader-equal-weight-6:{sha:{world}/attr-ref-inputs-{mmdd}/tt-components.csv}", "source_artifact_id": "turingtrader-performance-charts-{robuxio_report_day}", "first_date": "2025-11-25"}
+   ]},
+
+  {"id": "attribution-returns", "phase": "ledger", "tool": "tools/portfolio_attribution_returns.py",
+   "args": ["--spec", "{world}/attr-returns-{mmdd}.spec.json", "--output-dir", "{out}/dataPortfolio/source-runs/f2-attribution-returns-{tag}"],
+   "outputs": ["{out}/dataPortfolio/source-runs/f2-attribution-returns-{tag}/attribution-returns.csv"]},
+
+  {"id": "attribution-template", "phase": "ledger", "builtin": "attribution_template",
+   "template": "{previous_release_inputs}/ops/mvp2-release/inputs/seeds/attribution-spec-template.json",
+   "returns_spec": "{world}/attr-returns-{mmdd}.spec.json", "to": "{out}/attribution-spec-template.pre.json",
+   "return_source": {
+    "relative": "dataPortfolio/source-runs/f2-attribution-returns-{tag}/attribution-returns.csv",
+    "expected_sha256": "{sha:{world}/dataPortfolio/source-runs/f2-attribution-returns-{tag}/attribution-returns.csv}",
+    "source_manifest_relative": "dataPortfolio/source-runs/f2-attribution-returns-{tag}/source-manifest.json",
+    "source_manifest_expected_sha256": "{sha:{world}/dataPortfolio/source-runs/f2-attribution-returns-{tag}/source-manifest.json}"
+   },
+   "dispositions": {
+    "robuxio-crypto": [{"label": "published report", "series": "provider:robuxio-high-vol", "part": -1}],
+    "p123-eu": [{"label": "designer-model generation", "series": "provider:p123-eu-model-usd", "part": 2}, {"label": "fiat generation", "series": "provider:p123-eu-model-usd", "part": 4}]
+   }},
+
+  {"id": "cash-drag", "phase": "ledger", "tool": "tools/portfolio_cash_drag_spec.py",
+   "args": ["--template", "{world}/attribution-spec-template.pre.json", "--returns", "{world}/dataPortfolio/source-runs/f2-attribution-returns-{tag}/attribution-returns.csv", "--style-json", "{world}/in/assembled/style/yahoo-style-adjusted.json", "--sources", "{data_root}/evidence/releases/2026-10-26-r2/r3-plan/records/sprint-cost/cash-drag-sources.json", "--out", "{out}/attribution-spec-template.json", "--report", "{out}/cash-drag-report.json"],
+   "outputs": ["{out}/attribution-spec-template.json"]},
+
+  {"id": "release-inputs", "phase": "config", "builtin": "release_inputs", "previous": "{previous_release_inputs}", "out": "{out}/{release_inputs_name}-pre",
+   "note": "{cutoff} refresh.",
+   "carry_reason": "static declaration or receipt, no newer source in the {cutoff} capture; carried byte for byte from {previous_cutoff}",
+   "residual_note": "{cutoff}: amount recomputed from this capture by the same method ({cash_residual}); NOT owner approved.",
+   "implementation": [
+    {"name": "grizzly-signals.csv", "source": "{evidence_root}/grizzlybulls_signals/{grizzly_capture}/vix-ta-macro-advanced-live.body", "why": "retained grizzlybulls capture {grizzly_capture}; strategy closed 2026-12-04"},
+    {"name": "grizzly-blended-history.csv", "source": "{evidence_root}/grizzlybulls_signals/{grizzly_capture}/vix-ta-macro-advanced-blended.body", "why": "retained grizzlybulls capture {grizzly_capture}; strategy closed 2026-12-04"},
+    {"name": "model-book-perf.csv", "source": "{newest:{evidence_root}/p123_model_live/*}/books/capture/raw/strategy_1853536_perf.csv", "why": "P123 model book 1853536 performance export, p123_model_live capture"},
+    {"name": "spxl-market-data.json", "source": "{one:{evidence_root}/yahoo_market_data/*/pull/*-QSI/stage/*/artifacts/yahoo-qsi-spxl-history.json}", "why": "yahoo capture, group qsi-spxl, dataset history, byte copy"},
+    {"name": "tt-source-manifest.json", "source": "{world}/in/tt-manifest-{mmdd}/built/tt-source-manifest.json", "why": "tt_source_manifest_builder build on the tt_qsi_series capture"},
+    {"name": "yahoo-tt-adjusted-full-live.json", "source": "{world}/in/tt-manifest-{mmdd}/yahoo-tt-adjusted-full-live.json", "why": "yahoo TT capture, dataset history_adjusted"}
+   ],
+   "activity_xml": {"generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/ibkr/manifest_path}", "schema": "activity-flex", "folder": "ibkr-xml", "prefix": "AllAccounts_Accounting_XML_", "runs": "{world}/dataIBKR/source-runs", "current": "{world}/dataIBKR/{ibkr_current_statement}"},
+   "files": {
+    "ops/mvp2-release/inputs/seeds/attribution-spec-template.json": "{world}/attribution-spec-template.json",
+    "ops/mvp2-release/inputs/baseline/baseline-declared-inputs.json": "{baseline_declarations}",
+    "ops/mvp2-release/inputs/current-epoch-crosswalk.json": "{world}/in/current-epoch-crosswalk-{tag}.json"
+   },
+   "account_csv_dir": "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv",
+   "account_facts": "quantbase/declared-inputs.json", "account_policy": "quantbase-fund-facts",
+   "capture_proofs": ["grizzly-signals.csv", "grizzly-blended-history.csv"]},
+
+  {"id": "rebind-release-inputs", "phase": "config", "tool": "tools/release_inputs.py",
+   "args": ["rebind-predecessor", "--root", "{world}/{release_inputs_name}-pre", "--manifest-sha256", "{sha:{world}/{release_inputs_name}-pre/release-inputs.manifest.json}", "--cutoff", "{cutoff}", "--data-root", "{data_root}", "--out", "{out}/{release_inputs_name}"],
+   "outputs": ["{out}/{release_inputs_name}/release-inputs.manifest.json"]},
+
+  {"id": "provenance-seed", "phase": "config", "tool": "tools/release_fresh_world.py",
+   "args": ["provenance-seed", "--seed", "{previous_provenance_spec}", "--release-inputs-root", "{world}/{release_inputs_name}", "--release-inputs-manifest-sha256", "{sha:{world}/{release_inputs_name}/release-inputs.manifest.json}", "--out", "{out}/in/provenance-spec-{tag}.probe.json"],
+   "outputs": ["{out}/in/provenance-spec-{tag}.probe.json"]},
+
+  {"id": "provenance", "phase": "config", "builtin": "certify", "from": "{world}/in/provenance-spec-{tag}.probe.json", "to": "{out}/in/provenance-spec-{tag}.json", "certification": "{provenance_certification}"},
+
+  {"id": "run-config", "phase": "config", "builtin": "edit", "from": "{previous_run}", "to": "{out}/run-{cycle}.json", "sort_keys": true,
+   "text": [["{previous_cycle}", "{world}/{cycle}"]],
+   "ops": [
+    {"at": ["repo_root"], "set": "{repo_root}"},
+    {"at": ["python"], "set": "{python}"},
+    {"at": ["code_commit"], "set": "{tree}"},
+    {"at": ["candidate_commit"], "set": "{commit}"},
+    {"at": ["cycle_manifest"], "set": "{world}/cycle-manifest.{cycle}.json"},
+    {"at": ["cycle_manifest_sha256"], "set": "{sha:{world}/cycle-manifest.{cycle}.json}"},
+    {"at": ["cycle_roots_file"], "set": "{world}/roots.json"},
+    {"at": ["requested_as_of"], "set": "{cutoff}"},
+    {"at": ["model_vs_actual_input"], "set": "{ref:{world}/dataPortfolio/source-runs/r6-{mva_tag}-model-vs-actual-audit-input/audit-bridges-{mva_tag}.json}"},
+    {"at": ["release_cutoffs"], "set": {"F3": "{cutoff}"}},
+    {"at": ["evaluated_on"], "set": "{evaluated_on}"},
+    {"at": ["pipeline_id"], "set": "refresh-{cutoff}"},
+    {"at": ["mode"], "set": "{mode}"},
+    {"at": ["capture_evidence_root"], "set": "{evidence_root}"},
+    {"at": ["replica_workspace"], "set": "{replica_workspace}"},
+    {"at": ["scratch_roots"], "set": ["{world}"]},
+    {"at": ["workspace_root"], "set": "{world}/ws"},
+    {"at": ["build_portfolio_root"], "set": "{world}/ws/dataPortfolio"},
+    {"at": ["evidence_dest"], "set": "{data_root}/evidence/releases/{evaluated_on}-{cycle}"},
+    {"at": ["account_roles"], "set": "{world}/in/account-financing-declaration-{cutoff}.json"},
+    {"at": ["account_financing"], "set": "{ref:{world}/in/account-financing-declaration-{cutoff}.json}"},
+    {"at": ["base_decomposition_source_root"], "set": "{world}/in/base-current-{mmdd}/live_plus_backtest/base-source"},
+    {"at": ["base_decomposition_spec"], "set": "{world}/in/base-current-{mmdd}/spec/live_plus_backtest/base-decomposition-spec.json"},
+    {"at": ["prep_pins"], "set": {"base_factor_file": "{ref:{world}/in/base-current-{mmdd}/factors.csv}"}},
+    {"at": ["prep_dirs"], "set": {"sleeve_facts.quantbase_source_dir": "world:dataQuantbase/source-runs/{id:{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}}/artifacts/csv"}},
+    {"at": ["factors_bundle_id"], "set": "{id:{world}/in/public-factors/*}"},
+    {"at": ["sector_bundle_id"], "set": "{id:{world}/in/sector/*}"},
+    {"at": ["style_bundle_id"], "set": "{id:{world}/in/public-style/*}"},
+    {"at": ["ledger_generation"], "set": "{one:{world}/{cycle}/ledger/generations/*}"},
+    {"at": ["predecessor_ledger_spec"], "set": "{world}/in/pred-ledger-spec-{tag}.json"},
+    {"at": ["predecessor_ledger_spec_sha256"], "set": "{sha:{world}/in/pred-ledger-spec-{tag}.json}"},
+    {"at": ["predecessor_prep_spec"], "set": "{world}/in/pred-spec-{mmdd}.json"},
+    {"at": ["predecessor_prep_spec_sha256"], "set": "{sha:{world}/in/pred-spec-{mmdd}.json}"},
+    {"at": ["provenance_spec"], "set": "{world}/in/provenance-spec-{tag}.json"},
+    {"at": ["provenance_spec_sha256"], "set": "{sha:{world}/in/provenance-spec-{tag}.json}"},
+    {"at": ["quantbase_position_closes"], "set": "{world}/in/quantbase-position-closes-{tag}.json"},
+    {"at": ["quantbase_rollback"], "set": "{world}/in/quantbase-rollback-{cutoff}.json"},
+    {"at": ["release_inputs_root"], "set": "{world}/{release_inputs_name}"},
+    {"at": ["release_inputs_manifest_sha256"], "set": "{sha:{world}/{release_inputs_name}/release-inputs.manifest.json}"},
+    {"at": ["disclosure_inputs"], "set": "{world}/{release_inputs_name}/ops/mvp2-release/inputs/sleeves/disclosure-inputs.json"},
+    {"at": ["selected_files", "matrixport_daily_holdings_path"], "set": "{ref:{newest:{world}/dataMatrixport/output/*}/csv/daily_holdings.csv}"},
+    {"at": ["selected_files", "matrixport_holdings_path"], "set": "{ref:{newest:{world}/dataMatrixport/output/*}/csv/holdings.csv}"},
+    {"at": ["selected_files", "matrixport_nav_path"], "set": "{ref:{newest:{world}/dataMatrixport/output/*}/csv/nav_daily.csv}"},
+    {"at": ["selected_files", "matrixport_subscription_path"], "set": "{ref:{newest:{world}/dataMatrixport/output/*}/csv/subscription_details.csv}"},
+    {"at": ["selected_files", "matrixport_manifest_path"], "set": "{ref:{json:{world}/{cycle}/resolved-cycle.json::providers/matrixport/manifest_path}}"},
+    {"at": ["selected_files", "portfolio123_manifest_path"], "set": "{ref:{json:{world}/{cycle}/resolved-cycle.json::providers/portfolio123/manifest_path}}"},
+    {"at": ["selected_files", "portfolio123_version_evidence_path"], "set": "{ref:{world}/in/p123-ver-{mmdd}/version-evidence-{mmdd}.json}"},
+    {"at": ["selected_files", "portfolio_fx_rates_manifest_path"], "set": "{ref:{world}/dataPortfolio/portfolio-fx-rates/generations/*/generation.json}"},
+    {"at": ["selected_files", "quantbase_activity_path"], "set": "{ref:{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv/account_activity.csv}"},
+    {"at": ["selected_files", "quantbase_history_path"], "set": "{ref:{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv/dashboard_Volatis_Strategy_pricehistory.csv}"},
+    {"at": ["selected_files", "quantbase_manifest_path"], "set": "{ref:{json:{world}/{cycle}/resolved-cycle.json::providers/quantbase/manifest_path}}"},
+    {"at": ["selected_files", "strategy_backtests_generation_path"], "set": "{ref:{world}/in/qsi-backtests/generations/*/generation.json}"},
+    {"at": ["selected_files", "strategy_history_manifest_path"], "set": "{ref:{world}/in/qsi-history/*/manifest.json}"},
+    {"at": ["selected_files", "strategy_history_returns_path"], "set": "{ref:{world}/in/qsi-history/*/returns.csv}"}
+   ]}
+ ]
+}

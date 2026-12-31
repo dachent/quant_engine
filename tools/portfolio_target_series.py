@@ -10927,3 +10927,9 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# release_strategy_evidence builds the cycle's targets with these.
+target_bytes = _target_bytes
+path_statistics = _path_statistics
+overlap_reconciliation = _overlap_reconciliation
+portfolio123_snapshot = _portfolio123_snapshot
