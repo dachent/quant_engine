@@ -89,6 +89,28 @@ def previous_defaults(
     return found
 
 
+def _newest_statement(runs: Path) -> str:
+    """The capture run for the latest day, as ``source-runs/...`` inside data-ibkr."""
+
+    from quant_engine.ibkr import run_day
+
+    found = sorted((run_day(p), p.name) for p in runs.iterdir() if p.is_dir())
+    if not found:
+        raise RecipeError(f"no capture runs in {runs}")
+    return f"source-runs/{runs.name}/{found[-1][1]}/statement.xml"
+
+
+def _har_root(values: Mapping[str, str]) -> str:
+    """The retained HARs hold session headers: read them where they are, never copy."""
+
+    before = values.get("previous_world", values["world"])
+    carried = Path(expand(before, values)) / "p123-inputs"
+    note = carried / "har-root.txt"
+    if note.is_file():
+        return note.read_text(encoding="utf-8").strip()
+    return (carried / "har-root").as_posix()
+
+
 def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     """Names a step may use: the dates that follow from the cutoff, then the config."""
 
@@ -137,7 +159,7 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     ):  # the planning pass: its ledger and baseline feed the later steps
         values.setdefault("plan", f"{values['world']}/plan")
     if "world" in values:
-        values.setdefault("har_root", f"{values['world']}/p123-inputs/har-root")
+        values.setdefault("har_root", _har_root(values))
         # absent, the statement-reserves step was skipped and the run config named a missing file
         values.setdefault(
             "statement_stage_root", f"{Path(values['world']).parent.as_posix()}/stage"
@@ -149,6 +171,20 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     values.setdefault(
         "evidence_root", f"{Path(values.get('world', '.')).parent.as_posix()}/ev"
     )
+    if values.get("captures"):  # where the capture step leaves each provider's files
+        cap, ev = values["captures"], values.get("evidence_root", "")
+        for key, value in {
+            "previous_ibkr_spec": f"{values.get('previous_world')}/in/ibkr-spec-{values.get('previous_tag')}.json",
+            "quantbase_conversion": f"{{one:{cap}/quantbase/*}}",
+            "previous_p123_root": f"{values.get('data_root')}/dataPortfolio123",
+            "p123_capture": f"{cap}/p123/capture",
+            "p123_identity": f"{cap}/p123/identity",
+            "fiat_chart": f"{{newest:{ev}/governed_price_eurusd/*/raw-a-EURUSD=X.json}}",
+        }.items():
+            values.setdefault(key, value)
+        if not values.get("ibkr_current_statement"):  # the newest day of this capture
+            runs = f"{cap}/dataIBKR/source-runs/refresh-{values['mmdd']}"
+            values["ibkr_current_statement"] = _newest_statement(Path(runs))
     values.setdefault("evaluated_on", values["today"])
     values.setdefault("release_inputs_name", f"ri{values['mmdd']}")
     values.setdefault("cycle", "cycle")

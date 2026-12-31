@@ -1127,7 +1127,7 @@ def _csv_rows(
 
 
 def _write_parquet(
-    rows: Iterable[Mapping[str, str]], path: Path
+    rows: Iterable[Mapping[str, str]], path: Path, prior: Path | None = None
 ) -> tuple[str, int, int]:
     materialized = list(rows)
     columns = sorted({key for row in materialized for key in row})
@@ -1138,15 +1138,24 @@ def _write_parquet(
         for column in columns
     }
     table = pa.table(arrays)
-    pq.write_table(
-        table,
-        path,
-        compression="NONE",
-        data_page_version="1.0",
-        use_dictionary=False,
-        version="2.6",
-        write_statistics=True,
-    )
+    # Same table, same bytes: a parquet writes its library version, so an upgrade alone
+    # must not change an artifact that reviewed evidence pins by hash.
+    if (
+        prior is not None
+        and prior.is_file()
+        and pq.read_table(prior).equals(table, check_metadata=True)
+    ):
+        shutil.copyfile(prior, path)
+    else:
+        pq.write_table(
+            table,
+            path,
+            compression="NONE",
+            data_page_version="1.0",
+            use_dictionary=False,
+            version="2.6",
+            write_statistics=True,
+        )
     digest, size = hash_file(path)
     return digest, size, len(materialized)
 
@@ -1497,7 +1506,16 @@ def _build_outputs(
     for family in sorted(rows_by_family):
         destination = work / "tables" / f"har_{family}.parquet"
         destination.parent.mkdir(parents=True, exist_ok=True)
-        digest, size, _ = _write_parquet(rows_by_family[family], destination)
+        prior = None
+        previous = (gate or {}).get("previous")
+        if previous:
+            prior = Path(_text(plan["data_root"], "data_root")).joinpath(
+                "generations",
+                _text(previous["generation_id"], "generation_id"),
+                "tables",
+                destination.name,
+            )
+        digest, size, _ = _write_parquet(rows_by_family[family], destination, prior)
         output_id = f"tables/{destination.name}"
         outputs[output_id] = destination
         output_artifacts.append(

@@ -1378,3 +1378,38 @@ def test_a_rehearsal_refuses_publication_and_live_write_targets(
     )
     assert _drive(world, graph, "--through", "commit") == 2
     assert "coordination_root" in capsys.readouterr().err
+
+
+def test_the_cycle_runs_each_gate_where_its_inputs_exist(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import release_preflight
+
+    calls: list[str] = []
+
+    (tmp_path / "ledger/generations/abc").mkdir(parents=True)
+    (tmp_path / "c.json").write_text("{}", encoding="utf-8")
+
+    class Stub:
+        cycle = tmp_path
+
+        def stage(self, name: str) -> dict[str, list[str]]:
+            return {"needs_gate": ["g0", "g1"]} if name == "attended" else {}
+
+    monkeypatch.setattr(driver, "load_run", lambda *a: Stub())
+    monkeypatch.setattr(driver, "_select", lambda *a: ["ledger", "attended"])
+    monkeypatch.setattr(driver, "main", lambda argv: calls.append(argv[-1]) or 0)
+    monkeypatch.setattr(
+        release_preflight, "main", lambda argv: calls.append(argv[0]) or 0
+    )
+    assert driver.drive(tmp_path / "c.json", "dry-run", None) == 0
+    assert calls == [
+        "ledger",
+        "--confirm-same-config",
+        "g0",
+        "prep-spec",
+        "g1",
+        "dry-run",
+    ]
+    pinned = json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
+    assert pinned["ledger_generation"].endswith("ledger/generations/abc")

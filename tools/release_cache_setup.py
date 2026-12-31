@@ -82,6 +82,15 @@ def seedable(values: Mapping[str, str]) -> bool:
         return False
 
 
+def default_store(cycle: Path) -> Path:
+    """Beside the scratch runs, so every run links one unpacked copy (11 GB each otherwise)."""
+
+    for parent in cycle.parents:
+        if (parent / ".run.json").is_file():
+            return parent.parent / "cache-store"
+    return cycle.parent / "cache-store"
+
+
 def seed_from_store(values: Mapping[str, str], cycle: Path) -> Path | None:
     """Give the cycle its cache base, unpacking the newest archive only if the store lacks it."""
 
@@ -94,7 +103,7 @@ def seed_from_store(values: Mapping[str, str], cycle: Path) -> Path | None:
         base.rmdir()
     root = archive_root(values)
     assert root is not None  # seedable
-    store = Path(values.get("retained_cache_store") or cycle.parent / "cache-store")
+    store = Path(values.get("retained_cache_store") or default_store(cycle))
     _refuse_kept(store)
     try:
         archive = release_archive.latest(root)

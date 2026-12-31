@@ -1,5 +1,6 @@
 """Governed IBKR Flex Web Service capture driver (offline-tested, never live here)."""
 
+from .bind import run_day
 from .catalog import FlexQuery, catalog_rows, catalog_sha256, get_query
 from .credentials import (
     PROVIDER,
@@ -68,6 +69,7 @@ __all__ = [
     "plan_from_document",
     "required_fields",
     "resolve_flex_credentials",
+    "run_day",
     "scan_securities",
     "security_key",
     "verify_run",

@@ -152,6 +152,12 @@ def _run_request(run_dir: Path) -> tuple[CaptureRequest, str]:
     return request, str(manifest["run_id"])
 
 
+def run_day(run_dir: Path) -> date:
+    """The statement day a staged one-day activity run covers."""
+
+    return _run_request(run_dir)[0].window_to
+
+
 def bind_spec(
     *,
     base_spec: Path,

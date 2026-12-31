@@ -262,6 +262,7 @@ _PATH_STAGES = {
     "tools/release_prepare_cycle.py": [],
     "tools/release_cycle_recipe.py": [],
     "tools/release_cycle_builders.py": [],
+    "tools/release_provider_steps.py": [],
     "tools/release_strategy_evidence.py": [],
     "tools/release_cache_setup.py": [],
     # proof-run write guard: redirects roots and refuses writes, produces no delivery artifact

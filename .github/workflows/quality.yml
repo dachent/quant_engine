@@ -179,6 +179,7 @@ jobs:
           tools/release_prepare_cycle.py
           tools/release_cycle_recipe.py
           tools/release_cycle_builders.py
+          tools/release_provider_steps.py
           tools/release_strategy_evidence.py
           tools/release_restore_world.py
           tools/release_driver.py
