@@ -959,6 +959,26 @@
       1
     ],
     [
+      "release_capture",
+      "capture_inventory",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_pipeline",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_refresh",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_required_list",
+      1
+    ],
+    [
       "release_cycle_builders",
       "portfolio_public_decomposition_sources",
       1
@@ -1016,6 +1036,11 @@
     [
       "release_driver",
       "release_cache_setup",
+      1
+    ],
+    [
+      "release_driver",
+      "release_capture",
       1
     ],
     [
