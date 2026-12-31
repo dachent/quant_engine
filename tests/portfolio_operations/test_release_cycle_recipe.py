@@ -72,6 +72,54 @@ def test_a_command_step_is_kept_only_after_it_succeeded(
     assert recipe.run_step(step, values) == "kept"
 
 
+def test_a_create_only_builder_is_not_run_again_on_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[int] = []
+
+    def build(step: object, values: object) -> None:
+        calls.append(1)
+        (tmp_path / "made").write_text("x", encoding="utf-8")
+
+    monkeypatch.setitem(recipe.BUILTINS, "once", build)
+    step = {"id": "s", "builtin": "once", "outputs": [(tmp_path / "made").as_posix()]}
+    values = {"out": tmp_path.as_posix()}
+    assert recipe.run_step(step, values) == "written"
+    assert recipe.run_step(step, values) == "kept"
+    assert calls == [1]
+
+
+def test_the_driver_passes_every_named_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import release_driver
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(
+        release_driver.release_cycle_recipe, "main", lambda a: seen.append(a) or 0
+    )
+    release_driver.main(["cycle", "--config", "c", "--cutoff", "D", "--only", "a,b"])
+    assert seen[0][-3:] == ["--only", "a", "b"]
+
+
+def test_the_run_config_is_dated_as_its_manifest_is() -> None:
+    steps = {s["id"]: s for s in recipe.steps(recipe.RECIPE, None, [])}
+    # a resume on a later day must neither rewrite the manifest nor date the config apart from it
+    assert steps["mechanical"]["outputs"] == ["{out}/cycle-manifest.{cycle}.json"]
+    assert steps["mechanical"]["args"]["evaluated-on"] == "{evaluated_on}"
+    ops = {op["at"][0]: op for op in steps["run-config"]["ops"]}
+    for key in ("evaluated_on", "evidence_dest"):
+        assert "cycle-manifest.{cycle}.json::evaluated_on}" in ops[key]["set"]
+
+
+def test_the_workspace_the_run_config_names_is_made(tmp_path: Path) -> None:
+    steps = {s["id"]: s for s in recipe.steps(recipe.RECIPE, None, [])}
+    recipe.run_step(steps["workspace"], {"out": tmp_path.as_posix()})
+    named = {op["at"][0]: op.get("set") for op in steps["run-config"]["ops"]}
+    assert named["build_portfolio_root"] == "{world}/ws/dataPortfolio"
+    assert (tmp_path / "ws/dataPortfolio").is_dir()
+
+
 def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
     import release_cycle_builders
 
@@ -86,6 +134,44 @@ def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
             assert step["builtin"] in builtins, step["id"]
         else:
             assert step["outputs"], step["id"]
+
+
+def test_values_that_follow_from_the_previous_cycle_are_not_typed(
+    tmp_path: Path,
+) -> None:
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "m.json").write_text(json.dumps({"cutoff": "2001-03-02"}), encoding="utf-8")
+    run = tmp_path / "run.json"
+    run.write_text(
+        json.dumps({"cycle_manifest": (old / "m.json").as_posix(), "cycle": "c"}),
+        encoding="utf-8",
+    )
+    config = {"world": (tmp_path / "new/world").as_posix(), "previous_run": str(run)}
+    values = recipe.context(config, "2001-03-09")
+    assert values["qsi_previous_end"] == "2001-03-02"
+    assert values["tt_min_capture_date"] == "2001-03-10"
+    assert values["matrixport_previous_spec"].endswith(
+        "old/dataMatrixport/mx-spec-0302.json"
+    )
+    assert values["har_root"] == f"{config['world']}/p123-inputs/har-root"
+    assert values["statement_stage_root"].endswith("new/stage")
+    assert recipe.context({**config, "har_root": "h"}, "2001-03-09")["har_root"] == "h"
+
+
+def test_no_step_reads_what_a_later_step_writes() -> None:
+    def norm(text: str) -> str:
+        return text.replace("{world}", "{out}").split("*")[0].rstrip("/")
+
+    steps = recipe.steps(recipe.RECIPE, None, [])
+    for n, step in enumerate(steps):
+        read = {norm(v) for v in _values(step) if isinstance(v, str) and "{world}" in v}
+        for later in steps[n + 1 :]:
+            written = [later.get("to", ""), *later.get("outputs", ())]
+            for path in (norm(w) for w in written if w.startswith("{out}/")):
+                folder = path.rsplit("/", 1)[0]
+                named = {path} if folder in {"{out}", "{out}/in"} else {path, folder}
+                assert not read & named, f"{step['id']} reads {later['id']}'s output"
 
 
 def test_a_carried_folder_leaves_session_secrets_behind(tmp_path: Path) -> None:

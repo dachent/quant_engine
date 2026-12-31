@@ -115,6 +115,19 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         values.setdefault("previous_mmdd", before.replace("-", "")[4:])
         for key, value in previous_defaults(run, values).items():
             values.setdefault(key, value)
+        # follow from the previous cycle and the cutoff; the config overrides any of them
+        values.setdefault("qsi_previous_end", before)
+        values.setdefault(
+            "matrixport_previous_spec",
+            f"{values['previous_world']}/dataMatrixport/mx-spec-{values['previous_mmdd']}.json",
+        )
+    values.setdefault("tt_min_capture_date", values["next_day"])
+    if "world" in values:
+        values.setdefault("har_root", f"{values['world']}/p123-inputs/har-root")
+        # absent, the statement-reserves step was skipped and the run config named a missing file
+        values.setdefault(
+            "statement_stage_root", f"{Path(values['world']).parent.as_posix()}/stage"
+        )
     values.setdefault("python", Path(sys.executable).as_posix())
     # identities, dates and wording that no upstream file carries
     values.setdefault("declarations", f"{values.get('data_root', '.')}/declarations")
@@ -315,10 +328,16 @@ def step_mechanical(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     release_prepare_cycle.build(release_prepare_cycle.parser().parse_args(argv))
 
 
+def step_folders(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    for path in step["paths"]:
+        Path(expand(path, values)).mkdir(parents=True, exist_ok=True)
+
+
 BUILTINS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
     "render": step_render,
     "edit": step_edit,
     "copy": step_copy,
+    "folders": step_folders,
     "mechanical": step_mechanical,
 }
 
@@ -326,16 +345,19 @@ BUILTINS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
 def run_step(step: Mapping[str, Any], values: Mapping[str, str]) -> str:
     if "when" in step and not all(values.get(k) for k in step["when"]):
         return "not configured"
+    outputs = [expand(o, values) for o in step.get("outputs", ())]
+    # kept only after a success: a tool that failed may leave outputs behind
+    done_mark = Path(values.get("out", "")) / ".recipe-done" / step["id"]
+    if outputs and done_mark.is_file() and all(glob.glob(o) for o in outputs):
+        return "kept"
     if "builtin" in step:
         from release_cycle_builders import BUILDERS
 
         {**BUILTINS, **BUILDERS}[step["builtin"]](step, values)
+        if outputs:  # a create-only builder must not run again on resume
+            done_mark.parent.mkdir(parents=True, exist_ok=True)
+            done_mark.write_text("ok", encoding="utf-8")
         return "written"
-    outputs = [expand(o, values) for o in step.get("outputs", ())]
-    # kept only after a success: a tool that failed may leave outputs behind
-    done_mark = Path(values["out"]) / ".recipe-done" / step["id"]
-    if done_mark.is_file() and all(glob.glob(o) for o in outputs):
-        return "kept"
     args = [expand(a, values) for a in step["args"]]
     given = {Path(a).as_posix() for a in args}
     for output in outputs:  # some tools do not make their output folder

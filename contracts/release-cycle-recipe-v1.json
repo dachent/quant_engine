@@ -89,10 +89,35 @@
    "args": ["{world}/l0cfg-{mmdd}.json"],
    "outputs": ["{out}/l0/E{mmdd}/selected-strategy-evidence-E{tag}-VERSIONS-PENDING.json"]},
 
-  {"id": "mechanical", "phase": "ledger", "builtin": "mechanical", "optional": {
+  {"id": "base-current-config", "phase": "ledger", "builtin": "render", "to": "{out}/in/base-current-{mmdd}-config.json",
+   "value": {
+    "construction": "TOTAL_RETURN_FRENCH_RF",
+    "anchor": "{cutoff}",
+    "capture_dir": "{one:{evidence_root}/yahoo_market_data/*/pull/*-BASE/stage/*}",
+    "french_zip": "{one:{world}/french/*/raw/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
+    "ledger_generation": "{one:{world}/{cycle}/ledger/generations/*/generation.json}",
+    "ledger_catalog": "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}",
+    "predecessor_bundle": "{previous_base_bundle}",
+    "modes": {
+     "live_only": {
+      "spec_template": "{previous_base_bundle}/spec/live_only/base-decomposition-spec.json",
+      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_only/*}",
+      "authority_template": "{previous_base_bundle}/live_only/base-source/source/interval-authority.json"},
+     "live_plus_backtest": {
+      "spec_template": "{previous_base_bundle}/spec/live_plus_backtest/base-decomposition-spec.json",
+      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_plus_backtest/*}",
+      "authority_template": "{previous_base_bundle}/live_plus_backtest/base-source/source/interval-authority.json"}
+    }
+   }},
+
+  {"id": "base-current", "phase": "ledger", "tool": "tools/base_bundle_builder.py",
+   "args": ["--config", "{world}/in/base-current-{mmdd}-config.json", "--out", "{out}/in/base-current-{mmdd}"],
+   "outputs": ["{out}/in/base-current-{mmdd}/factors.csv"]},
+
+  {"id": "mechanical", "phase": "ledger", "builtin": "mechanical", "outputs": ["{out}/cycle-manifest.{cycle}.json"], "optional": {
     "zero-financing": "{newest:{evidence_root}/schwab_daily_cash/*/zf-activity-*}"
   }, "args": {
-    "previous-run": "{previous_run}", "world": "{world}", "out": "{out}", "evidence-root": "{evidence_root}", "cutoff": "{cutoff}", "name": "{cycle}",
+    "previous-run": "{previous_run}", "world": "{world}", "out": "{out}", "evidence-root": "{evidence_root}", "cutoff": "{cutoff}", "name": "{cycle}", "evaluated-on": "{evaluated_on}",
     "yahoo-stage": "{one:{evidence_root}/yahoo_market_data/*/pull/*-QB/stage}",
     "quantbase-csv": "{newest:{world}/dataQuantbase/source-runs/legacy-{tag}-*}/artifacts/csv",
     "base-dir": "{world}/in/base-current-{mmdd}",
@@ -155,31 +180,6 @@
     {"provider": "schwab", "root": "kept/dataSchwab", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/schwab/generation_id}", "evidence": "source-runs/refresh-{tag}/schwab-finality.json"}
    ]},
 
-  {"id": "base-current-config", "phase": "ledger", "builtin": "render", "to": "{out}/in/base-current-{mmdd}-config.json",
-   "value": {
-    "construction": "TOTAL_RETURN_FRENCH_RF",
-    "anchor": "{cutoff}",
-    "capture_dir": "{one:{evidence_root}/yahoo_market_data/*/pull/*-BASE/stage/*}",
-    "french_zip": "{one:{world}/french/*/raw/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
-    "ledger_generation": "{one:{world}/{cycle}/ledger/generations/*/generation.json}",
-    "ledger_catalog": "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}",
-    "predecessor_bundle": "{previous_base_bundle}",
-    "modes": {
-     "live_only": {
-      "spec_template": "{previous_base_bundle}/spec/live_only/base-decomposition-spec.json",
-      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_only/*}",
-      "authority_template": "{previous_base_bundle}/live_only/base-source/source/interval-authority.json"},
-     "live_plus_backtest": {
-      "spec_template": "{previous_base_bundle}/spec/live_plus_backtest/base-decomposition-spec.json",
-      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_plus_backtest/*}",
-      "authority_template": "{previous_base_bundle}/live_plus_backtest/base-source/source/interval-authority.json"}
-    }
-   }},
-
-  {"id": "base-current", "phase": "ledger", "tool": "tools/base_bundle_builder.py",
-   "args": ["--config", "{world}/in/base-current-{mmdd}-config.json", "--out", "{out}/in/base-current-{mmdd}"],
-   "outputs": ["{out}/in/base-current-{mmdd}/factors.csv"]},
-
   {"id": "attribution-returns-spec", "phase": "ledger", "builtin": "attribution_spec",
    "to": "{out}/attr-returns-{mmdd}.spec.json",
    "previous_returns": "{previous_returns}", "carry_prefix": "account:",
@@ -220,6 +220,7 @@
    "outputs": ["{out}/attribution-spec-template.json"]},
 
   {"id": "release-inputs", "phase": "config", "builtin": "release_inputs", "previous": "{previous_release_inputs}", "out": "{out}/{release_inputs_name}-pre",
+   "outputs": ["{out}/{release_inputs_name}-pre/release-inputs.manifest.json"],
    "note": "{cutoff} refresh.",
    "carry_reason": "static declaration or receipt, no newer source in the {cutoff} capture; carried byte for byte from {previous_cutoff}",
    "residual_note": "{cutoff}: amount recomputed from this capture by the same method ({cash_residual}); NOT owner approved.",
@@ -251,6 +252,8 @@
 
   {"id": "provenance", "phase": "config", "builtin": "certify", "from": "{world}/in/provenance-spec-{tag}.probe.json", "to": "{out}/in/provenance-spec-{tag}.json", "certification": "{provenance_certification}"},
 
+  {"id": "workspace", "phase": "config", "builtin": "folders", "paths": ["{out}/ws/dataPortfolio"]},
+
   {"id": "run-config", "phase": "config", "builtin": "edit", "from": "{previous_run}", "to": "{out}/run-{cycle}.json", "sort_keys": true,
    "text": [["{previous_cycle}", "{world}/{cycle}"]],
    "ops": [
@@ -270,7 +273,7 @@
     {"at": ["calendar_authority"], "when": ["calendar_authority"], "set": "{calendar_authority}"},
     {"at": ["calendar_authority_sha256"], "when": ["calendar_authority"], "set": "{sha:{calendar_authority}}"},
     {"at": ["release_cutoffs"], "set": {"F3": "{cutoff}"}},
-    {"at": ["evaluated_on"], "set": "{evaluated_on}"},
+    {"at": ["evaluated_on"], "set": "{json:{world}/cycle-manifest.{cycle}.json::evaluated_on}"},
     {"at": ["pipeline_id"], "set": "refresh-{cutoff}"},
     {"at": ["mode"], "set": "{mode}"},
     {"at": ["capture_evidence_root"], "set": "{evidence_root}"},
@@ -278,7 +281,7 @@
     {"at": ["scratch_roots"], "set": ["{world}"]},
     {"at": ["workspace_root"], "set": "{world}/ws"},
     {"at": ["build_portfolio_root"], "set": "{world}/ws/dataPortfolio"},
-    {"at": ["evidence_dest"], "set": "{data_root}/evidence/releases/{evaluated_on}-{cycle}"},
+    {"at": ["evidence_dest"], "set": "{data_root}/evidence/releases/{json:{world}/cycle-manifest.{cycle}.json::evaluated_on}-{cycle}"},
     {"at": ["account_roles"], "set": "{world}/in/account-financing-declaration-{cutoff}.json"},
     {"at": ["account_financing"], "set": "{ref:{world}/in/account-financing-declaration-{cutoff}.json}"},
     {"at": ["base_decomposition_source_root"], "set": "{world}/in/base-current-{mmdd}/live_plus_backtest/base-source"},
