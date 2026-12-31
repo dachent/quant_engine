@@ -2262,6 +2262,24 @@ def start_rehearsal(run: Run, command: str, selected: Sequence[str]) -> None:
     release_rehearsal.seed_mirror(Path(run.values["source_workspace"]), root)
 
 
+def drive(config: Path, through: str, graph: Path | None) -> int:
+    """``run --through``, running each preflight gate where its inputs first exist."""
+
+    import release_preflight
+
+    run = load_run(config, graph)
+    selected = _select(run, None, through)
+    wanted = {g for i in selected for g in run.stage(i).get("needs_gate", [])}
+    drive_to = ["run", "--config", str(config), "--through"]
+    for gate, after in (("g0", "ledger"), ("g1", "prep-spec")):
+        if gate in wanted:
+            failed = main([*drive_to, after])
+            failed = failed or release_preflight.main([gate, "--config", str(config)])
+            if failed:
+                return failed
+    return main([*drive_to, through])
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -2330,7 +2348,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = json.loads(args.config.read_text(encoding="utf-8-sig"))
         written = Path(config.get("out") or config["world"])
         written /= f"run-{config.get('cycle', 'cycle')}.json"
-        return main(["run", "--config", str(written), "--through", args.through])
+        return drive(written, args.through, args.graph)
     try:
         # stop and status never consume release inputs: an unmounted root must not block the kill path
         run = load_run(
