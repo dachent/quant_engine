@@ -78,7 +78,7 @@ def differences(old: Any, new: Any, path: str = "$") -> list[str]:
 
 def load(path: Path, rules: Rules) -> Any:
     if path.suffix == ".parquet":
-        import pyarrow.parquet as parquet
+        import pyarrow.parquet as parquet  # type: ignore[import-untyped]
 
         return rules.plain(parquet.read_table(path).to_pylist())
     if path.suffix == ".json":
@@ -145,7 +145,6 @@ def manifest(bases: Sequence[Path], release_id: str) -> dict[str, str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    check_entry_interpreter()
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--published", type=Path, action="append", required=True)
     parser.add_argument("--published-release", required=True)
@@ -154,6 +153,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--allowed", type=Path, default=ALLOWED)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if (
+        code := check_entry_interpreter("release compare", "release-compare")
+    ) is not None:
+        return code
     rules = Rules(json.loads(args.allowed.read_bytes()))
     old = manifest(args.published, args.published_release)
     new = manifest(args.candidate, args.candidate_release)
