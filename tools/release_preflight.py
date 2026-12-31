@@ -34,6 +34,7 @@ from typing import Any
 
 import build_declarations
 import capture_pipeline
+import release_cache_setup
 import release_canary as canary_tool
 import release_driver as driver
 from release_preflight_g1a import G1A_ROWS
@@ -303,9 +304,11 @@ def row_warm_cache(run: driver.Run, env: Env) -> None:
     if run.config.get("cold_run") is True:
         return
     base = _path(run, "retained_cache_base")
-    if not any(item.is_file() for item in base.rglob("*")):
+    if any(item.is_file() for item in base.rglob("*")):
+        return
+    if not release_cache_setup.seedable(run.values):
         raise driver.Refusal(
-            f"retained_cache_base {base} holds no file: restore the newest archive into it (release_archive.py restore --cache-base) or set cold_run: true"
+            f"retained_cache_base {base} holds no file and no release archive holds saved calculations to seed it: set cold_run: true"
         )
 
 
@@ -721,13 +724,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"retired {args.release_id[:12]} to {moved}")
             return 0
         run = driver.load_run(args.config, args.graph)
+        if args.command == "g0" and run.config.get("cold_run") is not True:
+            release_cache_setup.seed_from_store(run.values, run.cycle)
         receipt = (run_g0 if args.command == "g0" else run_g1)(run)
         path = write_receipt(run, receipt)
         for row in receipt["rows"]:
             print(f"{row['status']:4} {row['row']} {row['detail']}")
         print(f"{receipt['gate']} {receipt['status']}: {path}")
         return 0 if receipt["status"] == "PASS" else 1
-    except driver.Refusal as refusal:
+    except (driver.Refusal, release_cache_setup.CacheSetupError) as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 2
 
