@@ -980,6 +980,11 @@
     ],
     [
       "release_capture",
+      "release_capture_commands",
+      1
+    ],
+    [
+      "release_capture",
       "release_cycle_recipe",
       1
     ],
