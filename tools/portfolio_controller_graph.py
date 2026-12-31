@@ -289,6 +289,7 @@ _PATH_STAGES = {
     # #913 capture pipeline: declared sources, S0-S5, weekly refresh table and stage libraries. Read only by the
     # attended preparation when a spec carries a captured_inputs block; no stage reads a captured file otherwise.
     "contracts/capture-sources-v1.json": [],
+    "contracts/release-producers-v1.json": [],
     "tools/capture_pipeline.py": [],
     "tools/capture_refresh.py": [],
     "tools/portfolio_model_vs_actual_ports.py": [],
