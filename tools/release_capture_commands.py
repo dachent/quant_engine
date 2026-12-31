@@ -159,7 +159,9 @@ class Params:
                 document = {"schema_version": 1, "dwell_seconds": 30, "pages": pages}
                 path.write_text(json.dumps(document), encoding="utf-8")
             return path.as_posix()
-        if name == "p123_reference":  # an earlier trade index, when the config names one
+        if (
+            name == "p123_reference"
+        ):  # an earlier trade index, when the config names one
             path = self.config.get("p123_reference_index")
             return ["--reference-index", path] if path else []
         if name == "tt_tokens":  # else the tool reads its own environment variables

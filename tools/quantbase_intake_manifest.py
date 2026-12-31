@@ -14,6 +14,7 @@ import base64
 import collections
 from collections.abc import Sequence
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -75,14 +76,17 @@ def manifest(
             if not document["log"]["entries"]:
                 continue
             har.write_text(json.dumps(document), encoding="utf-8")
-        files.append({"name": har.name, "sha256": intake._hash_path(har)[0]})
+        files.append(
+            {"name": har.name, "sha256": hashlib.sha256(har.read_bytes()).hexdigest()}
+        )
         for entry in json.loads(har.read_bytes())["log"]["entries"]:
             name, content = _capability(entry), entry["response"]["content"]
             text = content["text"]
             if content.get("encoding") == "base64":
                 text = base64.b64decode(text).decode()
             responses[name] += 1
-            records[name] += intake._record_count(json.loads(text), None)
+            body = json.loads(text)  # no records key: a list counts its rows
+            records[name] += len(body) if isinstance(body, list) else 1
     if missing := [name for name in REQUIRED if not responses[name]]:
         raise ValueError(f"the recording holds no {', '.join(missing)}")
     captured = min(starts)

@@ -12,7 +12,7 @@ are fetched.  Anything that was waived or left out is listed in ``<out>/warnings
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 import contextlib
 import csv
 from datetime import date, datetime
@@ -55,14 +55,11 @@ def _write(path: Path, value: object) -> None:
         handle.write(text)
 
 
-def _tool(module: object, argv: Sequence[str]) -> tuple[int, str]:
+@contextlib.contextmanager
+def _quiet() -> Iterator[io.StringIO]:
     said = io.StringIO()
     with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-        try:
-            code = module.main(list(argv))  # type: ignore[attr-defined]
-        except SystemExit as exc:
-            code = exc.code
-    return int(code or 0), said.getvalue()
+        yield said
 
 
 def previous_spec(folder: Path) -> dict:
@@ -128,9 +125,10 @@ def fetch_closes(run: Path, cutoff: str, out: Path) -> Path:
     argv = ["fetch", "--config", str(config), "--stage-root", str(out / "yahoo")]
     argv += ["--run-id", run_id, "--cutoff", cutoff]
     argv += ["--schwab-positions", str(run / "normalized" / "positions.json")]
-    code, said = _tool(yahoo_fetch_driver, argv)
+    with _quiet() as said:
+        code = yahoo_fetch_driver.main(argv)
     if code:
-        raise ChainError(f"held closes: {said[-600:]}")
+        raise ChainError(f"held closes: {said.getvalue()[-600:]}")
     return out / "yahoo" / run_id / "official-closes"
 
 
@@ -163,7 +161,9 @@ def derive(
     argv += ["--prior-day", prior_day(closes, cutoff), *extra]
     waived: list[str] = []
     while True:
-        code, said = _tool(schwab_nav_derive, argv)
+        with _quiet() as printed:
+            code = schwab_nav_derive.main(argv)
+        said = printed.getvalue()
         if not code:
             return
         named = [
@@ -390,7 +390,9 @@ def build(args: argparse.Namespace) -> list[str]:
     argv += ["--output-root", str(out / "ingest")]
     argv += ["--base-spec", str(prepare / "spec-base.json")]
     argv += ["--spec-out", str(composed), "--derivation-record", str(record)]
-    code, said = _tool(schwab_capture_ingest, argv)
+    with _quiet() as printed:
+        code = schwab_capture_ingest.main(argv)
+    said = printed.getvalue()
     if code or not composed.is_file():
         raise ChainError(f"ingest: {said.strip()[-600:]}")
     spec = _json(composed)
