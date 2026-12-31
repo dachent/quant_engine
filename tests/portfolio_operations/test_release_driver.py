@@ -1418,6 +1418,7 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
         "g0",
         "prep-spec",
         "rerun",
+        "g0",
         "place",
         "g1",
         "dry-run",

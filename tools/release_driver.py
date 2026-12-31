@@ -2307,6 +2307,10 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
                     failed = rerun_prep_spec(config, graph)
                     if not failed:
                         release_second_pass.applied(run.cycle).write_text("{}")
+                        if "g0" in wanted:  # its receipt is bound to the old config
+                            failed = release_preflight.main(
+                                ["g0", "--config", str(config)]
+                            )
                 if not failed:
                     release_second_pass.place(
                         run.cycle, Path(run.values["coordination_root"])
