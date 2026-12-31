@@ -1,9 +1,5 @@
 """On PYTHONPATH only in a rehearsal: every Python child installs the write guard at start-up."""
 
-from pathlib import Path
-import sys
-
-sys.path.append(str(Path(__file__).resolve().parents[1]))
-import release_rehearsal  # noqa: E402
+import release_rehearsal  # tools/ is on PYTHONPATH next to this folder (release_rehearsal.enforce)
 
 release_rehearsal.guard_from_env()

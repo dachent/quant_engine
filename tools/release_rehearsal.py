@@ -117,8 +117,10 @@ def enforce(root: str | Path, environ: MutableMapping[str, str] | None = None) -
     env["TMP"] = env["TEMP"] = env["TMPDIR"] = str(temp)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     paths = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
-    if str(GUARD_DIR) not in paths:
-        env["PYTHONPATH"] = os.pathsep.join([str(GUARD_DIR), *paths])
+    if str(GUARD_DIR) not in paths:  # the guard, and tools/ for its import
+        env["PYTHONPATH"] = os.pathsep.join(
+            [str(GUARD_DIR), *paths, str(GUARD_DIR.parent)]
+        )
     if environ is None:
         sys.dont_write_bytecode = True
         import tempfile
