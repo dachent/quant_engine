@@ -111,8 +111,8 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    The first lists each hand-kept declaration the build reads and refuses one whose window, snapshot
    or date ends before the cutoff. Changing only `as_of_date` does not pass: the admit windows are
    read. G0 repeats the item check and the declaration check for the run's cutoff, and refuses an
-   empty `retained_cache_base` unless the run config says `"cold_run": true`. Seed the base first
-   (`docs/attended-run-storage.md`, "Warm start for the next release").
+   empty `retained_cache_base` unless the run config says `"cold_run": true`. The base is seeded for
+   you (`docs/attended-run-storage.md`, "Warm start for the next release").
 6. **Build** (sections 2 and 3), only through `tools/release_driver.py`. In a full ceremony, once the
    cycle is resolved and before G1, place the new provider generations in the real workspace:
    `python tools/release_world.py place-generations --resolved <cycle>\resolved-cycle.json --workspace <real workspace>`

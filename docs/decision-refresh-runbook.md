@@ -61,23 +61,10 @@ python tools/release_cycle_manifest.py resolve  --manifest <cm> --roots-file roo
 Refusals to expect and what they mean: `COVERAGE_BEFORE_CUTOFF` / `FINALITY_BEFORE_CUTOFF` (a source ends before D: capture it or stop; never shorten D), `NO_ELIGIBLE_GENERATION` (every verdict is printed), `AMBIGUOUS_GENERATION` (two captures share an as_of: remove the stray staged one).
 
 ## 7. Cache base (fits are reused, not recomputed)
-Start from the newest archive, always. `LATEST.json` in the archive root names it; nobody has to remember a folder.
-```bash
-python tools/release_archive.py restore --archive-root <workspace>/evidence/release-archives --cache-base <cycle>/cachebase
-# set retained_cache_base to <cycle>/cachebase in the run config: the driver requires it inside the cycle, and G0 refuses
-# an empty one unless the config says "cold_run": true. The run's own retained cache root is the overlay.
-```
-The restore checks every file against its sha256 and refuses a damaged archive or a target that already holds something.
-If a newer sealed base from a refresh is still on this machine, `release_cache_base.py seed --base <base> --target <cycle>/cachebase`
-links that one instead.
-
-**Why always start from the archive.** History that did not change is not calculated again. A saved result is used only when
-everything it was calculated from is identical, so an old number cannot get into a new release; a row the new days touch is
-simply calculated. **The archive never stands in for new data:** every refresh still captures each source through its cutoff
-(sections 2 and 3). The archived downloads are there to rebuild and check the old release.
-
-The base is a read-only input: the attended launch refuses a missing, symlinked or modified promoted base, a synced root, and a base that overlaps the output root or the run's retained cache root.
-Read the date of the last full fit from the base provenance (`created_at`); it is shown on every surface that reuses fits.
+The driver does this: it unpacks the archive `LATEST.json` names once into a shared store and
+hard-links each cycle's `retained_cache_base` from it (`docs/attended-run-storage.md`, "Warm start
+for the next release"). Do not restore a cache into a cycle by hand. Set `retained_cache_base` to
+`<cycle>/cachebase` in the run config.
 
 ## 8. Ledger, prep and the run (replica-only, through attended)
 The ledger chain and prep scripts are still the launcher scripts (`final-launch.sh` pattern, not repo tools yet; use a copy in your own directory). Then:

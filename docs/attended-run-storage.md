@@ -152,9 +152,22 @@ Fits, the decomposition index and financial replay receipts are content-keyed, s
 release seeded from the last sealed base refits only the windows whose inputs changed
 (measured on A5: a cold run spent 12.7 of 52.5 attended minutes on fits and lens builds,
 and the production spec refit 5,404 models; `records/sprint/REFRESH-RUNTIME-MEASUREMENT.md`).
-The run config's `retained_cache_base` must lie inside the cycle, so:
+**The driver owns cache setup; there is no restore or seed step.** `tools/release_driver.py run`
+(and `release_preflight.py g0`) does this itself (`tools/release_cache_setup.py`):
 
-1. After a PASSED run: `python tools/release_cache_base.py promote --overlay <cycle>/cache --base <bases>/<name> --run-root <cycle>/out1` (a cold run seals only the content-keyed kinds).
-2. Next cycle, before the run: `python tools/release_cache_base.py seed --base <bases>/<name> --target <cycle>/cachebase` (hard links, verified before and after; refuses a changed base or an existing target; both paths on one volume).
-3. Set `retained_cache_base` to `<cycle>/cachebase` in the run config. G0 refuses an empty base; a run that must refit everything says `"cold_run": true`.
-4. After the run: `python tools/release_cache_base.py report ...` (exit 4 = producers changed but nothing recomputed: an undeclared producer dependency, do not trust the run), then promote the new overlay as the next base.
+- The newest archive's saved calculations are unpacked **once** into `retained_cache_store`
+  (default `<folder holding the cycles>/cache-store`, keyed by the archive manifest's sha256) and
+  hard-linked into `<cycle>/cachebase`. Never restore an archive into a cycle by hand: that is a full
+  unpack per cycle. The store and the cycles must be on one volume.
+- A new cycle removes the `cachebase`, `cache` and run directory of an earlier cycle of the same
+  cutoff that did not commit. Links are never followed; a cycle the driver did not mark
+  (`cycle-owned-outputs.json`), a committed one and any path the run config still names are left.
+- A run refuses to start below `free_space_floor_gb` and warns when the cycle holds more than
+  `scratch_budget_gb` (default 40).
+- Cycles and the store never go in a scratch run of class `evidence` or marked keep: create the
+  refresh's run with `New-ScratchRun.ps1 -Class experiment`. The driver refuses otherwise.
+
+`retained_cache_base` must still lie inside the cycle. A run that must refit everything says
+`"cold_run": true`. `release_cache_base.py promote` / `report` remain for measuring reuse
+(`report` exit 4 = producers changed but nothing recomputed: an undeclared producer dependency,
+do not trust the run).

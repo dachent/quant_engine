@@ -68,6 +68,7 @@ from quant_engine.core import (
     stage_render_env,
     summarize_stage_timing,
 )
+import release_cache_setup
 import release_cycle_manifest
 
 GRAPH_DEFAULT = (
@@ -2381,7 +2382,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(mode_line(run), flush=True)
         for stage_id in reconcile_state(run):
             print(f"{stage_id}: interrupted earlier; will resume from its own boundary")
-        return run_selected(run, selected, only=args.only, replace=args.replace)
+        release_cache_setup.prepare(run.config, run.values, run.cycle)
+        code = run_selected(run, selected, only=args.only, replace=args.replace)
+        warning = release_cache_setup.over_budget(run.values, run.cycle)
+        if warning:
+            print(warning, file=sys.stderr)
+        return code
     except KeyboardInterrupt:
         print(
             "interrupted: the stage's process tree was stopped; rerun to resume",
