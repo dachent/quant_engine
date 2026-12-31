@@ -89,6 +89,31 @@
    "args": ["{world}/l0cfg-{mmdd}.json"],
    "outputs": ["{out}/l0/E{mmdd}/selected-strategy-evidence-E{tag}-VERSIONS-PENDING.json"]},
 
+  {"id": "base-current-config", "phase": "ledger", "builtin": "render", "to": "{out}/in/base-current-{mmdd}-config.json",
+   "value": {
+    "construction": "TOTAL_RETURN_FRENCH_RF",
+    "anchor": "{cutoff}",
+    "capture_dir": "{one:{evidence_root}/yahoo_market_data/*/pull/*-BASE/stage/*}",
+    "french_zip": "{one:{world}/french/*/raw/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
+    "ledger_generation": "{one:{world}/{cycle}/ledger/generations/*/generation.json}",
+    "ledger_catalog": "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}",
+    "predecessor_bundle": "{previous_base_bundle}",
+    "modes": {
+     "live_only": {
+      "spec_template": "{previous_base_bundle}/spec/live_only/base-decomposition-spec.json",
+      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_only/*}",
+      "authority_template": "{previous_base_bundle}/live_only/base-source/source/interval-authority.json"},
+     "live_plus_backtest": {
+      "spec_template": "{previous_base_bundle}/spec/live_plus_backtest/base-decomposition-spec.json",
+      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_plus_backtest/*}",
+      "authority_template": "{previous_base_bundle}/live_plus_backtest/base-source/source/interval-authority.json"}
+    }
+   }},
+
+  {"id": "base-current", "phase": "ledger", "tool": "tools/base_bundle_builder.py",
+   "args": ["--config", "{world}/in/base-current-{mmdd}-config.json", "--out", "{out}/in/base-current-{mmdd}"],
+   "outputs": ["{out}/in/base-current-{mmdd}/factors.csv"]},
+
   {"id": "mechanical", "phase": "ledger", "builtin": "mechanical", "optional": {
     "zero-financing": "{newest:{evidence_root}/schwab_daily_cash/*/zf-activity-*}"
   }, "args": {
@@ -154,31 +179,6 @@
     {"provider": "matrixport", "root": "dataMatrixport", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/matrixport/generation_id}", "evidence": "output/{id:{newest:{world}/dataMatrixport/output/*}}/reports/extraction_summary.json"},
     {"provider": "schwab", "root": "kept/dataSchwab", "generation": "{json:{world}/{cycle}/resolved-cycle.json::providers/schwab/generation_id}", "evidence": "source-runs/refresh-{tag}/schwab-finality.json"}
    ]},
-
-  {"id": "base-current-config", "phase": "ledger", "builtin": "render", "to": "{out}/in/base-current-{mmdd}-config.json",
-   "value": {
-    "construction": "TOTAL_RETURN_FRENCH_RF",
-    "anchor": "{cutoff}",
-    "capture_dir": "{one:{evidence_root}/yahoo_market_data/*/pull/*-BASE/stage/*}",
-    "french_zip": "{one:{world}/french/*/raw/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
-    "ledger_generation": "{one:{world}/{cycle}/ledger/generations/*/generation.json}",
-    "ledger_catalog": "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}",
-    "predecessor_bundle": "{previous_base_bundle}",
-    "modes": {
-     "live_only": {
-      "spec_template": "{previous_base_bundle}/spec/live_only/base-decomposition-spec.json",
-      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_only/*}",
-      "authority_template": "{previous_base_bundle}/live_only/base-source/source/interval-authority.json"},
-     "live_plus_backtest": {
-      "spec_template": "{previous_base_bundle}/spec/live_plus_backtest/base-decomposition-spec.json",
-      "plan_dir": "{one:{world}/{cycle}/out1/preparation/plans/live_plus_backtest/*}",
-      "authority_template": "{previous_base_bundle}/live_plus_backtest/base-source/source/interval-authority.json"}
-    }
-   }},
-
-  {"id": "base-current", "phase": "ledger", "tool": "tools/base_bundle_builder.py",
-   "args": ["--config", "{world}/in/base-current-{mmdd}-config.json", "--out", "{out}/in/base-current-{mmdd}"],
-   "outputs": ["{out}/in/base-current-{mmdd}/factors.csv"]},
 
   {"id": "attribution-returns-spec", "phase": "ledger", "builtin": "attribution_spec",
    "to": "{out}/attr-returns-{mmdd}.spec.json",

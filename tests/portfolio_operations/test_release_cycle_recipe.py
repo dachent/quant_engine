@@ -88,6 +88,44 @@ def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
             assert step["outputs"], step["id"]
 
 
+def test_values_that_follow_from_the_previous_cycle_are_not_typed(
+    tmp_path: Path,
+) -> None:
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "m.json").write_text(json.dumps({"cutoff": "2001-03-02"}), encoding="utf-8")
+    run = tmp_path / "run.json"
+    run.write_text(
+        json.dumps({"cycle_manifest": (old / "m.json").as_posix(), "cycle": "c"}),
+        encoding="utf-8",
+    )
+    config = {"world": (tmp_path / "new/world").as_posix(), "previous_run": str(run)}
+    values = recipe.context(config, "2001-03-09")
+    assert values["qsi_previous_end"] == "2001-03-02"
+    assert values["tt_min_capture_date"] == "2001-03-10"
+    assert values["matrixport_previous_spec"].endswith(
+        "old/dataMatrixport/mx-spec-0302.json"
+    )
+    assert values["har_root"] == f"{config['world']}/p123-inputs/har-root"
+    assert values["statement_stage_root"].endswith("new/stage")
+    assert recipe.context({**config, "har_root": "h"}, "2001-03-09")["har_root"] == "h"
+
+
+def test_no_step_reads_what_a_later_step_writes() -> None:
+    def norm(text: str) -> str:
+        return text.replace("{world}", "{out}").split("*")[0].rstrip("/")
+
+    steps = recipe.steps(recipe.RECIPE, None, [])
+    for n, step in enumerate(steps):
+        read = {norm(v) for v in _values(step) if isinstance(v, str) and "{world}" in v}
+        for later in steps[n + 1 :]:
+            written = [later.get("to", ""), *later.get("outputs", ())]
+            for path in (norm(w) for w in written if w.startswith("{out}/")):
+                folder = path.rsplit("/", 1)[0]
+                named = {path} if folder in {"{out}", "{out}/in"} else {path, folder}
+                assert not read & named, f"{step['id']} reads {later['id']}'s output"
+
+
 def test_a_carried_folder_leaves_session_secrets_behind(tmp_path: Path) -> None:
     import release_cycle_builders
 

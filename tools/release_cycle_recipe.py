@@ -115,6 +115,19 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         values.setdefault("previous_mmdd", before.replace("-", "")[4:])
         for key, value in previous_defaults(run, values).items():
             values.setdefault(key, value)
+        # follow from the previous cycle and the cutoff; the config overrides any of them
+        values.setdefault("qsi_previous_end", before)
+        values.setdefault(
+            "matrixport_previous_spec",
+            f"{values['previous_world']}/dataMatrixport/mx-spec-{values['previous_mmdd']}.json",
+        )
+    values.setdefault("tt_min_capture_date", values["next_day"])
+    if "world" in values:
+        values.setdefault("har_root", f"{values['world']}/p123-inputs/har-root")
+        # absent, the statement-reserves step was skipped and the run config named a missing file
+        values.setdefault(
+            "statement_stage_root", f"{Path(values['world']).parent.as_posix()}/stage"
+        )
     values.setdefault("python", Path(sys.executable).as_posix())
     # identities, dates and wording that no upstream file carries
     values.setdefault("declarations", f"{values.get('data_root', '.')}/declarations")
