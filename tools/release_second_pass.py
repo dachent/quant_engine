@@ -58,8 +58,14 @@ def rebuild_base(
     return {**base_config, "modes": modes}
 
 
+def applied(cycle: Path) -> Path:
+    """Written once ``prep-spec`` has run again on the second-pass bundle."""
+
+    return cycle / "second-pass-applied.json"
+
+
 def second_pass(config_path: Path, cycle: Path) -> bool:
-    """True when the run config was repointed, so ``prep-spec`` must run again."""
+    """Repoint the run config at the second-pass bundle; True while ``prep-spec`` still has to run on it."""
 
     import base_bundle_builder
     import portfolio_attended_preparation as preparation
@@ -67,7 +73,7 @@ def second_pass(config_path: Path, cycle: Path) -> bool:
     run = json.loads(config_path.read_text(encoding="utf-8-sig"))
     old = Path(run["base_decomposition_spec"]).parents[2]
     if old.name.endswith(SUFFIX):
-        return False
+        return not applied(cycle).is_file()
     new = old.with_name(old.name + SUFFIX)
     built = new.with_name(new.name + "-config.json")
     if not (new / "BUNDLE.json").is_file():
