@@ -2515,6 +2515,7 @@ def _prepare_attended_inputs(
     resume: bool = False,
     observation_started: bool = False,
     validated: tuple[dict[str, Any], dict[str, Any]] | None = None,
+    through_plans: bool = False,
 ) -> dict[str, Any]:
     """Build one verified local preparation handoff using retained native inputs."""
     if len(release_commit) != 40:
@@ -2873,6 +2874,8 @@ def _prepare_attended_inputs(
         )
         checkpoint(stage, {"plan_root": str(plan_root)}, {"plan_root": plan_root})
         plan_roots[mode] = plan_root
+    if through_plans:  # the recipe cuts base-current from these (release_second_pass)
+        return {"plan_roots": {mode: str(path) for mode, path in plan_roots.items()}}
 
     # The lens control (#624): the same plans over the declaration-free layered history,
     # built here from the same ledger so the release can recompute its lens-moves table from

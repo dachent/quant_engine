@@ -2280,6 +2280,7 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
     """``run --through``, running each preflight gate where its inputs first exist."""
 
     import release_preflight
+    import release_second_pass
 
     run = load_run(config, graph)
     selected = _select(run, None, through)
@@ -2290,6 +2291,23 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
             failed = main([*drive_to, after])
             if not failed and after == "ledger":
                 failed = pin_ledger(config, run.cycle)
+            if not failed and after == "prep-spec":
+                if release_second_pass.second_pass(config, run.cycle):
+                    failed = main(
+                        ["rerecord", "--config", str(config), "--confirm-same-config"]
+                    ) or main(
+                        [
+                            "run",
+                            "--config",
+                            str(config),
+                            "--only",
+                            "prep-spec",
+                            "--replace",
+                        ]
+                    )
+                release_second_pass.place(
+                    run.cycle, Path(run.values["coordination_root"])
+                )
             failed = failed or release_preflight.main([gate, "--config", str(config)])
             if failed:
                 return failed
