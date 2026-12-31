@@ -84,6 +84,15 @@ def carry_tree(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
             write_once(target / path.relative_to(source), path.read_bytes())
 
 
+def carry_file(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    """One retained file, brought under the world so the run reads only inside its roots."""
+
+    write_once(
+        Path(expand(step["to"], values)),
+        Path(expand(step["from"], values)).read_bytes(),
+    )
+
+
 def statement_reserves(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     """Stage each statement spec and list the generations the ledger reserves against."""
 
@@ -395,6 +404,7 @@ def factor_bundle(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
 BUILDERS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
     "factor_bundle": factor_bundle,
     "carry_tree": carry_tree,
+    "carry_file": carry_file,
     "statement_reserves": statement_reserves,
     "statements": statements,
     "attribution_spec": attribution_spec,
