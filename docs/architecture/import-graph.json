@@ -979,6 +979,11 @@
       1
     ],
     [
+      "release_capture",
+      "release_cycle_recipe",
+      1
+    ],
+    [
       "release_cycle_builders",
       "portfolio_public_decomposition_sources",
       1

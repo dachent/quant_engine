@@ -24,6 +24,13 @@
    "symbol": "account_financing_rows"
   }
  },
+ "builds": {
+  "SCHWAB": {"steps": ["provider-schwab"], "folders": ["dataSchwab"]},
+  "IBKR": {"steps": ["provider-ibkr"], "folders": ["dataIBKR", "xBin"]},
+  "QUANTBASE": {"steps": ["provider-quantbase"], "folders": ["quantbase"]},
+  "PORTFOLIO123": {"steps": ["p123-inputs", "provider-p123"], "folders": ["p123"]},
+  "MATRIXPORT": {"steps": ["captured-matrixport", "matrixport-spec", "matrixport-exclusions", "matrixport-generation"], "folders": ["dataMatrixport"]}
+ },
  "stage_modes": {
   "EXISTING_RECORDER": "capture_stage.tool is an existing recorder or stage; S1 runs it under capture_action_guard",
   "DERIVE_FROM_RETAINED": "no pull: read-only extract from hashed retained source runs, coverage and identity checked",

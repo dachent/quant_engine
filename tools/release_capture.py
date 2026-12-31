@@ -20,7 +20,6 @@ import argparse
 from collections.abc import Callable, Mapping, Sequence
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -30,10 +29,17 @@ import zipfile
 try:  # run as a script or imported as ``tools.release_capture``
     import capture_refresh
     import capture_required_list
+    import release_cycle_recipe
     from capture_inventory import shortfalls
-    from capture_pipeline import MANIFEST_NAME, Source, item_gaps, load_sources, sha256_file
+    from capture_pipeline import (
+        MANIFEST_NAME,
+        Source,
+        item_gaps,
+        load_sources,
+        sha256_file,
+    )
 except ImportError:  # pragma: no cover
-    from tools import capture_refresh, capture_required_list
+    from tools import capture_refresh, capture_required_list, release_cycle_recipe
     from tools.capture_inventory import shortfalls
     from tools.capture_pipeline import (
         MANIFEST_NAME,
@@ -45,23 +51,6 @@ except ImportError:  # pragma: no cover
 
 REPO = Path(__file__).resolve().parents[1]
 CONTRACT = REPO / "contracts" / "capture-sources-v1.json"
-# provider -> recipe steps that build its generation, and the folders of ``captures`` they read
-BUILDS = {
-    "SCHWAB": (("provider-schwab",), ("dataSchwab",)),
-    "IBKR": (("provider-ibkr",), ("dataIBKR", "xBin")),
-    "QUANTBASE": (("provider-quantbase",), ("quantbase",)),
-    "PORTFOLIO123": (("p123-inputs", "provider-p123"), ("p123",)),
-    "MATRIXPORT": (
-        (
-            "captured-matrixport",
-            "matrixport-spec",
-            "matrixport-exclusions",
-            "matrixport-generation",
-        ),
-        ("dataMatrixport",),
-    ),
-}
-
 Build = Callable[[Path, str, Sequence[str]], str]
 
 
@@ -192,33 +181,20 @@ def problems(
 def recipe_build(config: Path, cutoff: str, steps: Sequence[str]) -> str:
     """Run the recipe's provider steps; the failure text, or ""."""
 
-    # this checkout's packages, not whatever the interpreter has installed
-    sources = [REPO, REPO / "tools", *sorted(REPO.glob("packages/*/src"))]
-    env = os.environ | {
-        "PYTHONPATH": os.pathsep.join(map(str, sources)),
-        "PYTHONUTF8": "1",
-    }
-    done = subprocess.run(  # noqa: S603
-        [
-            sys.executable,
-            str(REPO / "tools/release_cycle_recipe.py"),
-            "--config",
-            str(config),
-            "--cutoff",
-            cutoff,
-            "--only",
-            *steps,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    return (done.stderr or done.stdout)[-900:] if done.returncode else ""
+    try:
+        release_cycle_recipe.run(config, cutoff, only=steps)
+    except (OSError, ValueError, KeyError, ImportError) as exc:
+        return f"{type(exc).__name__}: {str(exc)[-900:]}"
+    return ""
 
 
 def build(
-    config: Mapping, cutoff: str, login: str, steps: Sequence[str], files: Mapping, run: Build
+    config: Mapping,
+    cutoff: str,
+    login: str,
+    steps: Sequence[str],
+    files: Mapping,
+    run: Build,
 ) -> str:
     """Build in a world of its own, so a bad capture never leaves outputs in the cycle's world.
 
@@ -255,7 +231,11 @@ def fetch(source: Source, evidence: Path, cutoff: str, commands: Mapping) -> str
     done = subprocess.run(argv, check=False)  # noqa: S603 - the operator's own config
     if any(out.iterdir()):
         capture_refresh.record(out, source)
-    return f"{source.source_id}: capture command exited {done.returncode}" if done.returncode else ""
+    return (
+        f"{source.source_id}: capture command exited {done.returncode}"
+        if done.returncode
+        else ""
+    )
 
 
 def session(
@@ -269,6 +249,8 @@ def session(
 ) -> int:
     inventory = json.loads(capture_required_list.check(data_root).read_bytes())
     sources = load_sources(contract, repo_root=REPO)
+    # provider -> the recipe steps that build its generation and the capture folders they read
+    builds = json.loads(contract.read_bytes())["builds"]
     world_parent = Path(config["world"]).parent
     evidence = Path(config.get("evidence_root") or world_parent / "ev")
     captures = Path(config["captures"]) if config.get("captures") else None
@@ -284,7 +266,7 @@ def session(
         state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
 
     def check(login: str, members: list[Source]) -> tuple[dict[str, str], list[str]]:
-        folders = BUILDS.get(members[0].provider, ((), ()))[1]
+        folders = builds.get(members[0].provider, {}).get("folders", ())
         files, bad = tree_files(captures, folders, seen)
         for source in members:
             good, wrong = problems(source, evidence, cutoff, inventory, allow)
@@ -303,7 +285,9 @@ def session(
             if changed:
                 print(f"FAIL {login}: released files changed or removed: {changed[:5]}")
                 return 1
-            print(f"{login}: released earlier, {len(released[login])} file(s) unchanged")
+            print(
+                f"{login}: released earlier, {len(released[login])} file(s) unchanged"
+            )
         else:
             todo.append((login, members, *check(login, members)))
 
@@ -327,7 +311,7 @@ def session(
                     notes.append(fetch(source, evidence, cutoff, commands))
             files, bad = check(login, members)
             bad += [n for n in notes if n]
-        steps = BUILDS.get(members[0].provider, ((), ()))[0]
+        steps = builds.get(members[0].provider, {}).get("steps", ())
         if not bad and steps and captures is not None:
             if failed := build(config, cutoff, login, steps, files, build_with):
                 bad = [f"generation build {' '.join(steps)}: {failed}"]
@@ -378,7 +362,9 @@ def needed(data_root: Path, contract: Path = CONTRACT) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    cmd = commands.add_parser("list", help="every site and file needed, before any sign-in")
+    cmd = commands.add_parser(
+        "list", help="every site and file needed, before any sign-in"
+    )
     cmd.add_argument("--data-root", type=Path, required=True)
     cmd = commands.add_parser("run", help="check, build and release each login")
     cmd.add_argument("--config", type=Path, required=True)
