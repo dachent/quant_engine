@@ -259,6 +259,10 @@ _PATH_STAGES = {
     "tools/release_evidence_pack.py": [],
     # copies a committed release's inputs and fits to an archive after the commit; no delivery artifact
     "tools/release_archive.py": [],
+    "tools/release_prepare_cycle.py": [],
+    "tools/release_cycle_recipe.py": [],
+    "tools/release_cycle_builders.py": [],
+    "tools/release_strategy_evidence.py": [],
     "tools/release_cache_setup.py": [],
     # operator-run commit-path canary; writes nothing the release binds, no delivery artifact
     "tools/release_canary.py": [],
@@ -288,6 +292,8 @@ _PATH_STAGES = {
     # #913 capture pipeline: declared sources, S0-S5, weekly refresh table and stage libraries. Read only by the
     # attended preparation when a spec carries a captured_inputs block; no stage reads a captured file otherwise.
     "contracts/capture-sources-v1.json": [],
+    "contracts/release-producers-v1.json": [],
+    "contracts/release-cycle-recipe-v1.json": [],
     "tools/capture_pipeline.py": [],
     "tools/capture_refresh.py": [],
     "tools/portfolio_model_vs_actual_ports.py": [],

@@ -921,6 +921,9 @@ def _row_date(text: object) -> date:
     return date(int(match[3]), int(match[1]), int(match[2]))
 
 
+row_date = _row_date  # release_prepare_cycle reads history rows too
+
+
 _PAGE_STAMP = re.compile(r"\d{2}:\d{2}:\d{2} [AP]M ET, (\d{2})/(\d{2})/(\d{4})")
 _PAGE_ACCOUNT = re.compile(r"Account Selector:[^\n]*ending in (\d) (\d) (\d) Selected")
 _PAGE_AMOUNT = re.compile(r"\(?-?\$?-?\d[\d,]*\.\d\d\)?")

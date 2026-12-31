@@ -959,6 +959,31 @@
       1
     ],
     [
+      "release_cycle_builders",
+      "release_cycle_manifest",
+      1
+    ],
+    [
+      "release_cycle_builders",
+      "release_cycle_recipe",
+      1
+    ],
+    [
+      "release_cycle_builders",
+      "release_inputs",
+      1
+    ],
+    [
+      "release_cycle_recipe",
+      "release_cycle_builders",
+      1
+    ],
+    [
+      "release_cycle_recipe",
+      "release_prepare_cycle",
+      1
+    ],
+    [
       "release_cycle_seeds",
       "portfolio_attribution",
       1
@@ -981,6 +1006,11 @@
     [
       "release_driver",
       "release_cycle_manifest",
+      1
+    ],
+    [
+      "release_driver",
+      "release_cycle_recipe",
       1
     ],
     [
@@ -1144,6 +1174,11 @@
       1
     ],
     [
+      "release_prepare_cycle",
+      "zero_financing_statements",
+      1
+    ],
+    [
       "release_prepare_inputs",
       "release_cycle_manifest",
       1
@@ -1166,6 +1201,11 @@
     [
       "release_spec_remap",
       "release_cycle_manifest",
+      1
+    ],
+    [
+      "release_strategy_evidence",
+      "portfolio_target_series",
       1
     ],
     [

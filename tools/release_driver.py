@@ -69,6 +69,7 @@ from quant_engine.core import (
     summarize_stage_timing,
 )
 import release_cache_setup
+import release_cycle_recipe
 import release_cycle_manifest
 
 GRAPH_DEFAULT = (
@@ -2246,12 +2247,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "command",
-        choices=("plan", "run", "status", "check", "gate-commit", "stop", "rerecord"),
+        choices=(
+            "plan",
+            "run",
+            "status",
+            "check",
+            "gate-commit",
+            "stop",
+            "rerecord",
+            "cycle",
+        ),
+        help="cycle: build the release inputs of the cycle recipe (--config is the cycle config)",
     )
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--graph", type=Path)
     parser.add_argument("--only")
     parser.add_argument("--through")
+    parser.add_argument("--cutoff", help="cycle: the refresh cutoff date")
+    parser.add_argument("--phase", help="cycle: inputs, ledger or config")
     parser.add_argument(
         "--replace",
         action="store_true",
@@ -2282,6 +2295,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="plan --offline: derived ids (a JSON object name -> value)",
     )
     args = parser.parse_args(argv)
+    if args.command == "cycle":
+        if not args.cutoff:
+            parser.error("cycle needs --cutoff")
+        only = ["--only", args.only] if args.only else []
+        phase = ["--phase", args.phase] if args.phase else []
+        return release_cycle_recipe.main(
+            ["--config", str(args.config), "--cutoff", args.cutoff, *only, *phase]
+        )
     try:
         # stop and status never consume release inputs: an unmounted root must not block the kill path
         run = load_run(

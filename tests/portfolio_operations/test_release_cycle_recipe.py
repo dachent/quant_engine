@@ -1,0 +1,177 @@
+"""The cycle recipe runner: placeholders refuse ambiguity, edits and skips behave."""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools"))
+
+import release_cycle_recipe as recipe  # noqa: E402
+
+
+def test_one_refuses_none_and_several_and_newest_takes_the_last(tmp_path: Path) -> None:
+    root = tmp_path.as_posix()
+    with pytest.raises(recipe.RecipeError, match="0 files"):
+        recipe.expand(f"{{one:{root}/r*}}", {})
+    (tmp_path / "r1").mkdir()
+    (tmp_path / "r2").mkdir()
+    with pytest.raises(recipe.RecipeError, match="2 files"):
+        recipe.expand(f"{{one:{root}/r*}}", {})
+    assert recipe.expand(f"{{newest:{root}/r*}}", {}) == f"{root}/r2"
+
+
+def test_placeholders_nest_and_an_unknown_name_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "a.json").write_text(json.dumps({"k": {"v": "x"}}), encoding="utf-8")
+    values = {"root": tmp_path.as_posix()}
+    assert recipe.expand("{json:{root}/a.json::k/v}", values) == "x"
+    with pytest.raises(recipe.RecipeError, match="no 'absent'"):
+        recipe.expand("{absent}", values)
+
+
+def test_edit_ops_respect_when_and_replace_exactly_once() -> None:
+    document = {"a": "v1", "b": 1, "rows": [{"id": "x", "t": "old 12"}]}
+    recipe.edit(
+        document,
+        [
+            {"at": ["a"], "set": "{cutoff}"},
+            {"at": ["b"], "delete": True},
+            {"at": ["c"], "when": ["absent"], "set": "never"},
+            {"at": ["rows", {"id": "x"}, "t"], "replace": ["[0-9]+", "{cutoff}"]},
+        ],
+        {"cutoff": "D"},
+    )
+    assert document == {"a": "D", "rows": [{"id": "x", "t": "old D"}]}
+
+
+def test_a_command_step_is_kept_only_after_it_succeeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "made.txt"
+    codes = [1, 0, 0]
+
+    def fake(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        output.write_text("partial", encoding="utf-8")
+        return subprocess.CompletedProcess(argv, codes.pop(0))
+
+    monkeypatch.setattr(recipe.subprocess, "run", fake)
+    step = {"id": "s", "tool": "t.py", "args": [], "outputs": [output.as_posix()]}
+    values = {"out": tmp_path.as_posix()}
+    with pytest.raises(recipe.RecipeError):
+        recipe.run_step(step, values)
+    assert (
+        recipe.run_step(step, values) == "ran"
+    )  # the failed run's output is not trusted
+    assert recipe.run_step(step, values) == "kept"
+
+
+def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
+    import release_cycle_builders
+
+    builtins = {*recipe.BUILTINS, *release_cycle_builders.BUILDERS}
+    steps = recipe.steps(recipe.RECIPE, None, [])
+    assert len({s["id"] for s in steps}) == len(steps)
+    for step in steps:
+        assert step["phase"] in {"inputs", "ledger", "config"}, step["id"]
+        if "tool" in step:
+            assert (REPO / step["tool"]).is_file(), step["id"]
+        if "builtin" in step:
+            assert step["builtin"] in builtins, step["id"]
+        else:
+            assert step["outputs"], step["id"]
+
+
+def test_a_carried_folder_leaves_session_secrets_behind(tmp_path: Path) -> None:
+    import release_cycle_builders
+
+    source = tmp_path / "old"
+    (source / "sub").mkdir(parents=True)
+    for name in ("kept.csv", "sub/a_cookies_1.json", "sub/capture.har"):
+        (source / name).write_text("x", encoding="utf-8")
+    release_cycle_builders.carry_tree(
+        {"from": "{root}/old", "to": "{root}/new", "exclude": ["*cookies*", "*.har"]},
+        {"root": tmp_path.as_posix()},
+    )
+    carried = [p.name for p in (tmp_path / "new").rglob("*") if p.is_file()]
+    assert carried == ["kept.csv"]
+
+
+def test_an_absent_optional_input_is_left_out_and_warned(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import release_prepare_cycle
+
+    seen: list[list[str]] = []
+    monkeypatch.setattr(release_prepare_cycle, "parser", lambda: _Parser(seen))
+    monkeypatch.setattr(release_prepare_cycle, "build", lambda _: None)
+    step = {
+        "id": "m",
+        "args": {"cutoff": "D"},
+        "optional": {"zero-financing": f"{{newest:{tmp_path.as_posix()}/zf-*}}"},
+    }
+    recipe.step_mechanical(step, {})
+    assert seen == [["--cutoff=D"]]
+    assert "without --zero-financing" in capsys.readouterr().out
+
+
+class _Parser:
+    def __init__(self, seen: list[list[str]]) -> None:
+        self.seen = seen
+
+    def parse_args(self, argv: list[str]) -> None:
+        self.seen.append(argv)
+
+
+# a date, a money figure or an account/entity number: such a value belongs to a declaration or a capture
+_TYPED = re.compile(
+    r"20\d\d-\d\d-\d\d|20\d{6}|\b\d+\.\d\d\b|\b\d{1,3}(,\d{3})+\b|\d{5,}"
+)
+
+
+def _values(node: object) -> list[object]:
+    if isinstance(node, dict):
+        return [v for item in node.values() for v in _values(item)]
+    if isinstance(node, list):
+        return [v for item in node for v in _values(item)]
+    return [node]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "contracts/release-cycle-recipe-v1.json",
+        "contracts/release-producers-v1.json",
+        "tools/release_cycle_recipe.py",
+        "tools/release_cycle_builders.py",
+        "tools/release_strategy_evidence.py",
+        "tools/release_prepare_cycle.py",
+    ],
+)
+def test_no_typed_date_money_or_account_literal(name: str) -> None:
+    text = (REPO / name).read_text(encoding="utf-8")
+    if name.endswith(".json"):
+        values = _values(json.loads(text))
+    else:
+        values = [
+            node.value
+            for node in ast.walk(ast.parse(text))
+            if isinstance(node, ast.Constant)
+        ]
+    typed = [
+        v
+        for v in values
+        if (isinstance(v, str) and _TYPED.search(v))
+        or (type(v) is int and abs(v) >= 10000)
+        or (type(v) is float and v != round(v, 1))
+    ]
+    # the one written money value: the builder refuses anything but a zero balance
+    assert [v for v in typed if v != "0.00"] == []

@@ -1,0 +1,211 @@
+{
+ "schema_version": 1,
+ "contract": "release-producers-v1",
+ "note": "What writes a release input, by archive path: a repository command (tool) or, where the script is not in the repository, its name (external). A path no rule names is reported UNKNOWN; add a rule only for what really writes it.",
+ "producers": [
+  {
+   "path": "world/in/quantbase-*",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/in/account-financing-declaration-*",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/in/pred-spec-*",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/in/pred-ledger-spec-*",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/in/p123-ver-*/version-evidence-*.json",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/cycle-manifest.*.json",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/zero-financing/*",
+   "tool": "tools/release_prepare_cycle.py"
+  },
+  {
+   "path": "world/dataMatrixport/generations/*",
+   "tool": "tools/matrixport_generation.py"
+  },
+  {
+   "path": "world/dataP123/generations/*",
+   "tool": "tools/portfolio123_generation.py"
+  },
+  {
+   "path": "world/dataQuantbase/generations/*",
+   "tool": "tools/quantbase_generation.py"
+  },
+  {
+   "path": "world/dataIBKR/generations/*",
+   "tool": "tools/ibkr_generation.py"
+  },
+  {
+   "path": "world/*dataSchwab/generations/*",
+   "tool": "tools/schwab_generation.py"
+  },
+  {
+   "path": "world/dataPortfolio/portfolio-fx-rates/generations/*",
+   "tool": "tools/portfolio_fx_rates.py"
+  },
+  {
+   "path": "world/in/qsi-backtests/generations/*",
+   "tool": "tools/portfolio_strategy_backtests.py"
+  },
+  {
+   "path": "world/in/qsi-history/*",
+   "tool": "tools/portfolio_strategy_history.py"
+  },
+  {
+   "path": "world/ri*/ops/mvp2-release/inputs/*",
+   "tool": "tools/release_inputs.py"
+  },
+  {
+   "path": "world/ri*/release-inputs.manifest.json",
+   "tool": "tools/release_inputs.py"
+  },
+  {
+   "path": "world/in/calendar-authority*",
+   "tool": "tools/release_hwm_calendar.py"
+  },
+  {
+   "path": "world/in/tt-manifest*/tt-source-manifest.json",
+   "tool": "tools/tt_source_manifest_builder.py"
+  },
+  {
+   "path": "world/in/tt-manifest*/built/tt-source-manifest.json",
+   "tool": "tools/tt_source_manifest_builder.py"
+  },
+  {
+   "path": "world/attr-ref-inputs*/*",
+   "tool": "tools/attribution_reference_inputs.py"
+  },
+  {
+   "path": "world/dataPortfolio/source-runs/*attribution-returns*/*",
+   "tool": "tools/portfolio_attribution_returns.py"
+  },
+  {
+   "path": "world/mva/*/*-port.json",
+   "tool": "tools/portfolio_model_vs_actual_ports.py"
+  },
+  {
+   "path": "world/dataMatrixport/output/*",
+   "tool": "packages/matrixport/src/quant_engine/matrixport/cli.py"
+  },
+  {
+   "path": "world/dataIBKR/source-runs/refresh-*",
+   "tool": "packages/ibkr/src/quant_engine/ibkr/flex.py"
+  },
+  {
+   "path": "world/dataIBKR/source-runs/tws-*",
+   "tool": "packages/ibkr/src/quant_engine/ibkr/tws.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/ingest/*",
+   "tool": "tools/schwab_capture_ingest.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/nav-retained/*",
+   "tool": "tools/schwab_nav_derive.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/prepare/*",
+   "tool": "tools/schwab_nav_derive.py"
+  },
+  {
+   "path": "world/dataSchwab/source-runs/*/yahoo/*",
+   "tool": "tools/yahoo_fetch_driver.py"
+  },
+  {
+   "path": "world/in/base-current-*",
+   "tool": "tools/base_bundle_builder.py"
+  },
+  {
+   "path": "world/l0/*/selected-strategy-evidence*",
+   "tool": "tools/release_strategy_evidence.py"
+  },
+  {
+   "path": "world/l0/*/targets-*",
+   "tool": "tools/release_strategy_evidence.py"
+  },
+  {
+   "path": "world/l0/*/base_clean.csv",
+   "tool": "tools/release_strategy_evidence.py"
+  },
+  {
+   "path": "world/in/current-epoch-crosswalk-*",
+   "tool": "tools/rebind_current_epoch_crosswalk.py"
+  },
+  {
+   "path": "world/in/provenance-spec-*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/attr-returns-*.spec.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/attribution-spec-template*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/in/public-style/*",
+   "tool": "tools/portfolio_public_style_sources.py"
+  },
+  {
+   "path": "world/in/sector/*",
+   "tool": "tools/portfolio_public_style_sources.py"
+  },
+  {
+   "path": "world/in/assembled/*",
+   "tool": "tools/style_capture_assemble.py"
+  },
+  {
+   "path": "world/in/tt-manifest*/*yahoo-tt-*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/in/statements-*/*",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/in/base-current-*-config.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/baseline/statement-reserves.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/roots.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/run-*.json",
+   "tool": "tools/release_cycle_recipe.py"
+  },
+  {
+   "path": "world/dataPortfolio/source-runs/*model-vs-actual*/audit-bridges-*",
+   "tool": "tools/portfolio_model_vs_actual_derive.py"
+  },
+  {
+   "path": "ev/*/capture-manifest.json",
+   "tool": "tools/capture_pipeline.py"
+  },
+  {
+   "path": "world/p123-inputs/har-root/*",
+   "external": "p123_har_capture.py and p123_har_to_csv*.py, kept beside the files (not in the repository); carried by the recipe step p123-inputs"
+  },
+  {
+   "path": "world/dataPortfolio/source-runs/*model-vs-actual*/derive-spec-*",
+   "tool": "tools/portfolio_model_vs_actual_spec.py"
+  }
+ ]
+}

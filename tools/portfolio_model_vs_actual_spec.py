@@ -93,6 +93,13 @@ def main(argv: list[str] | None = None) -> int:
     previous = json.loads(args.previous_spec.read_bytes())
     recipe, used = build(previous, args.cutoff, args.tag)
     given = dict(item.split("=", 1) for item in args.input)
+    # the label wording is a declaration: without it the labels stay long, which fails nothing
+    recipe.pop("labels_input", None)
+    if "labels" in given and Path(given["labels"]).is_file():
+        recipe["labels_input"] = "labels"
+        used = sorted({*used, "labels"})
+    else:
+        print("WARNING: no label declaration: component labels are not shortened")
     missing = [k for k in used if k not in given or not Path(given[k]).is_file()]
     if missing:
         raise SystemExit(
