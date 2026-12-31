@@ -1044,6 +1044,11 @@
       1
     ],
     [
+      "release_driver",
+      "release_second_pass",
+      1
+    ],
+    [
       "release_fresh_world",
       "release_hwm_calendar",
       1
@@ -1231,6 +1236,21 @@
     [
       "release_replica",
       "release_preflight",
+      1
+    ],
+    [
+      "release_second_pass",
+      "base_bundle_builder",
+      1
+    ],
+    [
+      "release_second_pass",
+      "portfolio_attended_preparation",
+      1
+    ],
+    [
+      "release_second_pass",
+      "release_world",
       1
     ],
     [
