@@ -69,6 +69,7 @@ from quant_engine.core import (
     summarize_stage_timing,
 )
 import release_cache_setup
+import release_capture
 import release_cycle_recipe
 import release_rehearsal
 import release_cycle_manifest
@@ -2380,13 +2381,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("cycle needs --cutoff")
         only = ["--only", *args.only.split(",")] if args.only else []
         phase = ["--phase", args.phase] if args.phase else []
+        config = json.loads(args.config.read_text(encoding="utf-8-sig"))
+        # the one verb captures first: every login checked, built and released
+        if args.through and not (only or phase) and config.get("captures"):
+            if held := release_capture.run(args.config, args.cutoff):
+                return held
         failed = release_cycle_recipe.main(
             ["--config", str(args.config), "--cutoff", args.cutoff, *only, *phase]
         )
         if failed or not args.through:
             return failed
         # one verb: drive the run config the recipe just wrote
-        config = json.loads(args.config.read_text(encoding="utf-8-sig"))
         written = Path(config.get("out") or config["world"])
         written /= f"run-{config.get('cycle', 'cycle')}.json"
         return drive(written, args.through, args.graph)

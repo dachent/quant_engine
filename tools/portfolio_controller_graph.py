@@ -265,6 +265,8 @@ _PATH_STAGES = {
     "tools/release_provider_steps.py": [],
     "tools/release_strategy_evidence.py": [],
     "tools/release_cache_setup.py": [],
+    # capture gate: checks captures and builds into a throwaway world, no delivery artifact
+    "tools/release_capture.py": [],
     # proof-run write guard: redirects roots and refuses writes, produces no delivery artifact
     "tools/release_rehearsal.py": [],
     "tools/release_second_pass.py": [],
