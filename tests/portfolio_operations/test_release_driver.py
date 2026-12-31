@@ -1362,3 +1362,19 @@ def test_a_relative_operator_timing_log_fails_the_stage_before_it_launches(
     if state_file.exists():
         assert "t" not in json.loads(state_file.read_text("utf-8"))["stages"]
     assert not list(world["cycle"].glob("*.prev-*"))
+
+
+def test_a_rehearsal_refuses_publication_and_live_write_targets(
+    world: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    graph = _graph(world, [{"id": "commit", "argv": ["{python}", "-c", "pass"]}])
+    _config(world, rehearsal_root=str(world["tmp"]))
+    assert _drive(world, graph) == 2
+    assert "rehearsal: stop before publication" in capsys.readouterr().err
+    _config(
+        world,
+        rehearsal_root=str(world["tmp"]),
+        coordination_root=str(world["tmp"].parent / "live"),
+    )
+    assert _drive(world, graph, "--through", "commit") == 2
+    assert "coordination_root" in capsys.readouterr().err
