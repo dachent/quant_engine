@@ -979,6 +979,11 @@
       1
     ],
     [
+      "release_cycle_builders",
+      "release_provider_steps",
+      1
+    ],
+    [
       "release_cycle_recipe",
       "release_cycle_builders",
       1
@@ -1196,6 +1201,11 @@
     [
       "release_prepare_inputs",
       "release_cycle_manifest",
+      1
+    ],
+    [
+      "release_provider_steps",
+      "release_cycle_recipe",
       1
     ],
     [
