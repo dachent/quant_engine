@@ -2562,10 +2562,10 @@
       "exists": true
     },
     "calendar_attempt_run": {
-      "exists": true
+      "under": "{cycle}"
     },
     "calendar_attempt_spec": {
-      "exists": true
+      "under": "{cycle}"
     },
     "calendar_seed_authority": {
       "exists": true
