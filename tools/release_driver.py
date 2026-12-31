@@ -70,6 +70,7 @@ from quant_engine.core import (
 )
 import release_cache_setup
 import release_cycle_recipe
+import release_rehearsal
 import release_cycle_manifest
 
 GRAPH_DEFAULT = (
@@ -2245,6 +2246,22 @@ def run_selected(
     return 0
 
 
+def start_rehearsal(run: Run, command: str, selected: Sequence[str]) -> None:
+    """A rehearsal writes only under its own folder and never publishes."""
+
+    release_rehearsal.check_config(run.config)
+    if command != "run":
+        return
+    refused = sorted(set(selected) & release_rehearsal.REFUSED_STAGES)
+    if refused or run.confirmed_release_id:
+        raise Refusal(
+            f"rehearsal: stop before publication (--through dry-run): {refused}"
+        )
+    root = Path(run.values["rehearsal_root"])
+    release_rehearsal.enforce(root)
+    release_rehearsal.seed_mirror(Path(run.values["source_workspace"]), root)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -2317,6 +2334,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         run.confirmed_release_id = args.confirm_release_id
         selected = _select(run, args.only, args.through)
+        if "rehearsal_root" in run.values and args.command != "stop":
+            start_rehearsal(run, args.command, selected)
         if args.command == "plan":
             if not args.offline:
                 for stage_id in selected:

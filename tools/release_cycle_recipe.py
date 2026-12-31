@@ -30,6 +30,8 @@ import sys
 from typing import Any
 import zipfile
 
+import release_rehearsal
+
 REPO = Path(__file__).resolve().parents[1]
 RECIPE = REPO / "contracts" / "release-cycle-recipe-v1.json"
 _PLACEHOLDER = re.compile(r"\{([a-z_0-9]+)(?::([^{}]*))?\}")
@@ -103,6 +105,14 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         if isinstance(value, str):
             values[key] = value
     values.setdefault("out", values.get("world", ""))
+    root = values.get("rehearsal_root")
+    if root:  # the run config of a rehearsal points every write inside its folder
+        values.setdefault("mirror", f"{root}/mirror/dataPortfolio")
+    values["releases_dir"] = (
+        f"{root}/evidence"
+        if root
+        else f"{values.get('data_root', '.')}/evidence/releases"
+    )
     previous = values.get("previous_run")
     if previous:
         run = json.loads(Path(expand(previous, values)).read_bytes())
@@ -346,6 +356,14 @@ def run_step(step: Mapping[str, Any], values: Mapping[str, str]) -> str:
     if "when" in step and not all(values.get(k) for k in step["when"]):
         return "not configured"
     outputs = [expand(o, values) for o in step.get("outputs", ())]
+    root = values.get("rehearsal_root")
+    if (
+        root
+        and outputs
+        and not any(release_rehearsal.inside(o, root) for o in outputs)
+        and all(glob.glob(o) for o in outputs)
+    ):
+        return "kept"  # already in a live folder, which a rehearsal only reads
     # kept only after a success: a tool that failed may leave outputs behind
     done_mark = Path(values.get("out", "")) / ".recipe-done" / step["id"]
     if outputs and done_mark.is_file() and all(glob.glob(o) for o in outputs):
@@ -404,6 +422,11 @@ def run(
     os.environ["PYTHONUTF8"] = "1"
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
     values = context(config, cutoff)
+    if root := values.get("rehearsal_root"):
+        for key in ("world", "out", "replica_workspace", "statement_stage_root"):
+            if values.get(key) and not release_rehearsal.inside(values[key], root):
+                raise RecipeError(f"rehearsal: {key}={values[key]} is outside {root}")
+        release_rehearsal.enforce(root)
     for step in steps(recipe, phase, only):
         print(f"recipe {step['id']}: {run_step(step, values)}", flush=True)
     return (

@@ -11,6 +11,11 @@
    "args": ["--capture", "{newest:{evidence_root}/p123_model_live/*}/routes/capture", "--output-root", "{downloads}/p123/designer-gen", "--as-of-date", "{cutoff}", "--through", "{cutoff}"],
    "outputs": ["{downloads}/p123/designer-gen/generations/*/returns.csv"]},
 
+  {"id": "factor-bundle", "phase": "inputs", "builtin": "factor_bundle",
+   "feeds": "{one:{newest:{evidence_root}/french_factors/*}/**/public-sources.factor-feeds.json}",
+   "catalog": "{repo}/docs/analytics/decomposition-source-catalog.json", "to": "{out}/in/public-factors",
+   "outputs": ["{out}/in/public-factors/*/source-manifest.json"]},
+
   {"id": "assemble-sector", "phase": "inputs", "tool": "tools/style_capture_assemble.py",
    "args": ["--capture-dir", "{one:{evidence_root}/yahoo_market_data/*/pull/*-SECTOR/stage/*/artifacts}", "--out-dir", "{out}/in/assembled/sector", "--kind", "sector"],
    "outputs": ["{out}/in/assembled/sector/us-sector-return.json"]},
@@ -71,6 +76,10 @@
   {"id": "matrixport-exclusions", "phase": "inputs", "builtin": "edit", "from": "{out}/dataMatrixport/mx-spec-draft-{mmdd}.json", "to": "{out}/dataMatrixport/mx-spec-{mmdd}.json", "indent": 2,
    "ops": [{"at": ["declared_exclusions"], "set": {"$json": ["{matrixport_previous_spec}", "declared_exclusions"]}}]},
 
+  {"id": "matrixport-generation", "phase": "inputs", "tool": "tools/matrixport_generation.py",
+   "args": ["stage", "{world}/dataMatrixport/mx-spec-{mmdd}.json", "{out}/dataMatrixport"],
+   "outputs": ["{out}/dataMatrixport/generations/*/generation.json"]},
+
   {"id": "evidence-config", "phase": "ledger", "builtin": "render", "to": "{out}/l0cfg-{mmdd}.json",
    "value": {
     "format_template_evidence": "{previous_world}/{json:{json:{previous_run}::cycle_manifest}::strategy_evidence/path/relative}",
@@ -94,7 +103,7 @@
     "construction": "TOTAL_RETURN_FRENCH_RF",
     "anchor": "{cutoff}",
     "capture_dir": "{one:{evidence_root}/yahoo_market_data/*/pull/*-BASE/stage/*}",
-    "french_zip": "{one:{world}/french/*/raw/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
+    "french_zip": "{one:{newest:{evidence_root}/french_factors/*}/**/F-F_Research_Data_5_Factors_2x3_daily_CSV.json.source.zip}",
     "ledger_generation": "{one:{world}/{cycle}/ledger/generations/*/generation.json}",
     "ledger_catalog": "{one:{world}/{cycle}/ledger/generations/*/provider-ledger.json}",
     "predecessor_bundle": "{previous_base_bundle}",
@@ -281,7 +290,11 @@
     {"at": ["scratch_roots"], "set": ["{world}"]},
     {"at": ["workspace_root"], "set": "{world}/ws"},
     {"at": ["build_portfolio_root"], "set": "{world}/ws/dataPortfolio"},
-    {"at": ["evidence_dest"], "set": "{data_root}/evidence/releases/{json:{world}/cycle-manifest.{cycle}.json::evaluated_on}-{cycle}"},
+    {"at": ["evidence_dest"], "set": "{releases_dir}/{json:{world}/cycle-manifest.{cycle}.json::evaluated_on}-{cycle}"},
+    {"at": ["rehearsal_root"], "delete": true},
+    {"at": ["rehearsal_root"], "when": ["rehearsal_root"], "set": "{rehearsal_root}"},
+    {"at": ["portfolio_root"], "when": ["rehearsal_root"], "set": "{mirror}"},
+    {"at": ["coordination_root"], "when": ["rehearsal_root"], "set": "{mirror}/releases-refresh-2026"},
     {"at": ["account_roles"], "set": "{world}/in/account-financing-declaration-{cutoff}.json"},
     {"at": ["account_financing"], "set": "{ref:{world}/in/account-financing-declaration-{cutoff}.json}"},
     {"at": ["base_decomposition_source_root"], "set": "{world}/in/base-current-{mmdd}/live_plus_backtest/base-source"},
