@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import stat
 import sys
 
 import pytest
@@ -10,7 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import release_provider_steps as steps  # noqa: E402
-from release_cache_setup import default_store  # noqa: E402
+from release_cache_setup import _remove_tree, default_store  # noqa: E402
 from release_cycle_recipe import RecipeError, _har_root  # noqa: E402
 
 
@@ -77,3 +79,15 @@ def test_retained_files_are_linked_and_the_cache_store_is_shared(
     (tmp_path / "qe/run/.run.json").write_text("{}")
     cycle = tmp_path / "qe/run/world/p1"
     assert default_store(cycle) == tmp_path / "qe/cache-store"
+
+
+def test_a_sealed_cache_file_is_removed_and_its_other_link_keeps_the_bytes(
+    tmp_path: Path,
+) -> None:
+    kept, tree = tmp_path / "kept", tmp_path / "cachebase"
+    kept.write_text("x")
+    tree.mkdir()
+    os.link(kept, tree / "entry")
+    os.chmod(kept, stat.S_IREAD)
+    _remove_tree(tree)
+    assert not tree.exists() and kept.read_text() == "x"
