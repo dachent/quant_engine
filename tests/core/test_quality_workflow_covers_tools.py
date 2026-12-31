@@ -24,6 +24,10 @@ TOOLS = REPOSITORY_ROOT / "tools"
 # A directory target was tried and rejected: mypy fails on module-path mapping for this
 # layout without --explicit-package-bases, so the list stays explicit and this test guards it.
 UNCHECKED_TOOLS: dict[str, str] = {
+    "audit_bridges_merge_windows.py": "carried audit-bridge transform, a top-level script kept byte for byte with the run it reproduces",
+    "audit_bridges_relabel.py": "carried audit-bridge transform, a top-level script kept byte for byte with the run it reproduces",
+    "audit_bridges_relabel_short.py": "carried audit-bridge transform, a top-level script kept byte for byte with the run it reproduces",
+    "audit_bridges_volatis_usd.py": "carried audit-bridge transform, a top-level script kept byte for byte with the run it reproduces",
     "capture_refresh.py": "imports capture_pipeline, which has the module-path conflict",
     "capture_pipeline.py": "module path found twice under different names",
     "capture_inventory.py": "imported by capture_refresh, same module-path conflict",

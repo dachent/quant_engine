@@ -43,6 +43,50 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def previous_defaults(
+    run: Mapping[str, Any], values: Mapping[str, str]
+) -> dict[str, str]:
+    """Where the previous cycle's run config says its own inputs are."""
+
+    found: dict[str, str] = {}
+    world = values["previous_world"]
+
+    def put(key: str, value: object) -> None:
+        if isinstance(value, str) and value:
+            found[key] = value.replace("\\", "/")
+
+    put("data_root", run.get("source_workspace"))
+    put("mode", run.get("mode"))
+    put("replica_workspace", run.get("replica_workspace"))
+    put("previous_release_inputs", run.get("release_inputs_root"))
+    put("previous_provenance_spec", run.get("provenance_spec"))
+    spec = str(run.get("base_decomposition_spec", ""))
+    if spec:  # <bundle>/spec/<mode>/base-decomposition-spec.json
+        put("previous_base_bundle", Path(spec).parents[2].as_posix())
+    bridges = str(run.get("model_vs_actual_input", ""))
+    if bridges:
+        path = Path(bridges.removeprefix("world:").split("@")[0])
+        path = path if path.is_absolute() else Path(world) / path
+        put("previous_mva_bridges", path.as_posix())
+        put(
+            "previous_mva_spec",
+            path.with_name(
+                path.name.replace("audit-bridges", "derive-spec")
+            ).as_posix(),
+        )
+    day = values["previous_tag"]
+    put(
+        "reference_targets",
+        f"{world}/l0/E{day[4:]}/targets-E{day}.csv",
+    )
+    put(
+        "previous_returns",
+        f"{world}/dataPortfolio/source-runs/f2-attribution-returns-{day}/attribution-returns.csv",
+    )
+    put("previous_capture_pins", run.get("capture_pins"))
+    return found
+
+
 def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     """Names a step may use: the dates that follow from the cutoff, then the config."""
 
@@ -69,6 +113,16 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         values.setdefault("previous_cutoff", before)
         values.setdefault("previous_tag", before.replace("-", ""))
         values.setdefault("previous_mmdd", before.replace("-", "")[4:])
+        for key, value in previous_defaults(run, values).items():
+            values.setdefault(key, value)
+    values.setdefault("python", Path(sys.executable).as_posix())
+    values.setdefault("repo_root", REPO.as_posix())
+    values.setdefault(
+        "evidence_root", f"{Path(values.get('world', '.')).parent.as_posix()}/ev"
+    )
+    values.setdefault("evaluated_on", values["today"])
+    values.setdefault("release_inputs_name", f"ri{values['mmdd']}")
+    values.setdefault("cycle", "cycle")
     if "repo_root" in values:
         for name, rev in (("commit", "HEAD"), ("tree", "HEAD^{tree}")):
             done = subprocess.run(
@@ -178,6 +232,8 @@ def edit(
     """``{"at": [path], "set"|"delete"|"append"|"replace": ...}`` in order."""
 
     for op in ops:
+        if not all(values.get(k) for k in op.get("when", ())):
+            continue
         node = document
         for key in op["at"][:-1]:
             node = _find(node, key)

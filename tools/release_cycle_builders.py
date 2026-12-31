@@ -11,9 +11,11 @@ import io
 import json
 import re
 from pathlib import Path
+import subprocess
+import sys
 from typing import Any
 
-from release_cycle_recipe import RecipeError, dumps, write_once, expand, render
+from release_cycle_recipe import REPO, RecipeError, dumps, expand, render, write_once
 
 INPUTS = "ops/mvp2-release/inputs/"
 
@@ -69,6 +71,37 @@ def statements(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
             target.write_text(text, encoding="utf-8")
 
 
+def statement_reserves(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    """Stage each statement spec and list the generations the ledger reserves against."""
+
+    out = Path(expand(step["out_dir"], values))
+    stage_root = Path(expand(step["stage_root"], values))
+    rows = []
+    for item in step["providers"]:
+        target = stage_root / item["root"]
+        spec = out / f"spec-{item['provider']}.json"
+        done = subprocess.run(
+            [sys.executable, str(REPO / step["tool"]), "stage", str(spec), str(target)],
+            capture_output=True,
+            text=True,
+        )
+        if done.returncode:
+            raise RecipeError(
+                f"{item['provider']} statement stage: {done.stderr[-600:]}"
+            )
+        ident = json.loads(done.stdout)["generation_id"]
+        generation = next((target / "generations" / ident).glob("*-generation.json"))
+        rows.append(
+            {
+                "path": str(generation),
+                "sha256": _sha(generation),
+                "size_bytes": generation.stat().st_size,
+                "role": item["role"],
+            }
+        )
+    write_once(Path(expand(step["to"], values)), json.dumps(rows, indent=1).encode())
+
+
 def attribution_spec(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     """Carried account series, then every member rebuilt from this cycle's captures.
 
@@ -97,6 +130,8 @@ def attribution_spec(step: Mapping[str, Any], values: Mapping[str, str]) -> None
             if not found:
                 raise RecipeError(f"the previous returns have none of {names}")
             row["replaces_from"] = {**pin, "series_id": found[0]}
+            if "first_date" in row:  # keep the spec's key order
+                row["first_date"] = row.pop("first_date")
         members.append(row)
     value = {
         "as_of_date": values["cutoff"],
@@ -286,6 +321,7 @@ def finality(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
 
 
 BUILDERS: dict[str, Callable[[Mapping[str, Any], Mapping[str, str]], None]] = {
+    "statement_reserves": statement_reserves,
     "statements": statements,
     "attribution_spec": attribution_spec,
     "release_inputs": release_inputs_cycle,

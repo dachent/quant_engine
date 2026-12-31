@@ -53,6 +53,15 @@
     {"provider": "composer", "prefix": "composer", "balance_page": "{newest:{evidence_root}/composer_balance/*}/portfolio.txt"}
    ]},
 
+  {"id": "statement-reserves", "phase": "inputs", "builtin": "statement_reserves", "when": ["statement_stage_root"],
+   "tool": "tools/statement_nav_generation.py", "out_dir": "{world}/in/statements-{mmdd}", "stage_root": "{statement_stage_root}", "to": "{out}/baseline/statement-reserves.json",
+   "providers": [
+    {"provider": "john_hancock", "root": "dataJohnHancock", "role": "RESERVE"},
+    {"provider": "composer", "root": "dataComposer", "role": "EXCLUDED_IMMATERIAL"}
+   ]},
+
+  {"id": "capture-pins", "phase": "inputs", "builtin": "copy", "when": ["previous_capture_pins"], "files": [["{previous_capture_pins}", "{out}/capture-pins.json"]]},
+
   {"id": "matrixport-spec", "phase": "inputs", "tool": "tools/matrixport_generation.py",
    "args": ["draft-spec", "{newest:{world}/dataMatrixport/output/*}", "{matrixport_captured_on}", "{out}/dataMatrixport/mx-spec-draft-{mmdd}.json"],
    "outputs": ["{out}/dataMatrixport/mx-spec-draft-{mmdd}.json"]},
@@ -265,6 +274,12 @@
     {"at": ["cycle_roots_file"], "set": "{world}/roots.json"},
     {"at": ["requested_as_of"], "set": "{cutoff}"},
     {"at": ["model_vs_actual_input"], "set": "{ref:{world}/dataPortfolio/source-runs/r6-{mva_tag}-model-vs-actual-audit-input/audit-bridges-{mva_tag}.json}"},
+    {"at": ["capture_pins"], "set": "{world}/capture-pins.json"},
+    {"at": ["prep_pin_root"], "set": "{world}"},
+    {"at": ["statement_reserves"], "set": "{world}/baseline/statement-reserves.json"},
+    {"at": ["quantbase_retired_capture"], "delete": true},
+    {"at": ["calendar_authority"], "when": ["calendar_authority"], "set": "{calendar_authority}"},
+    {"at": ["calendar_authority_sha256"], "when": ["calendar_authority"], "set": "{sha:{calendar_authority}}"},
     {"at": ["release_cutoffs"], "set": {"F3": "{cutoff}"}},
     {"at": ["evaluated_on"], "set": "{evaluated_on}"},
     {"at": ["pipeline_id"], "set": "refresh-{cutoff}"},

@@ -110,9 +110,17 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
    It writes the cycle manifest, the Quantbase rollback and position closes, the account financing
    declaration, the predecessor preparation and ledger specs, the P123 version evidence and the
    Schwab zero-financing capture, and refuses rather than decide anything (a Quantbase trade after
-   the cutoff, a nonzero margin balance, a window that does not end on the previous cutoff). Still
-   made as before: the base-current bundle, strategy targets and evidence, provenance and statement
-   specs, attribution template, release inputs. Then update every remaining hand-kept declaration and
+   the cutoff, a nonzero margin balance, a window that does not end on the previous cutoff).
+
+   The other hand-built inputs are steps of one recipe (`contracts/release-cycle-recipe-v1.json`), run in three phases:
+
+   ```powershell
+   python tools/release_driver.py cycle --config <cycle.json> --cutoff <D> --phase inputs
+   ```
+
+   `inputs` runs before the first driver pass, `ledger` after `run --through ledger`, `config` last; `--only <step ids>` repeats single steps. `cycle.json` holds `world`, `cycle`, `previous_run`, `downloads`, the capture-dependent values a step asks for by name, and the owner's declarations: statement and provenance certification wording (`provenance_certification`), re-issued security ids (`security_aliases`), `cash_residual`, `baseline_declarations`, the robuxio account and funded USD, the model-versus-actual epoch keys, and `owner_instruction`. A step names a missing key and stops.
+
+   Then update every remaining hand-kept declaration and
    run
 
    ```powershell

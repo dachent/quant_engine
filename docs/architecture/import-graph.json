@@ -1010,6 +1010,11 @@
     ],
     [
       "release_driver",
+      "release_cycle_recipe",
+      1
+    ],
+    [
+      "release_driver",
       "release_preflight",
       1
     ],
