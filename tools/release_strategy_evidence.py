@@ -17,7 +17,7 @@ from typing import Any
 
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
-from quant_engine.core import canonical_json_bytes
+from quant_engine.core import canonical_json_bytes, check_entry_interpreter
 
 import portfolio_target_series as t
 
@@ -30,7 +30,12 @@ def ser(o: Any) -> bytes:
     return json.dumps(o, indent=1, sort_keys=True, ensure_ascii=True).encode()
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
+    refused = check_entry_interpreter(
+        "the strategy evidence", "release-strategy-evidence"
+    )
+    if refused is not None:
+        return refused
     cfg = json.loads(Path((argv or sys.argv[1:])[0]).read_bytes())
 
     OUT = Path(cfg["out_dir"])
@@ -234,6 +239,8 @@ def main(argv: list[str] | None = None) -> None:
     print(ep, hashlib.sha256(b).hexdigest(), len(b))
     print("targets_sha256", hashlib.sha256(tp.read_bytes()).hexdigest())
 
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
