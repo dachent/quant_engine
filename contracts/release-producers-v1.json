@@ -97,15 +97,15 @@
   },
   {
    "path": "world/dataMatrixport/output/*",
-   "tool": "packages/matrixport"
+   "tool": "packages/matrixport/src/quant_engine/matrixport/cli.py"
   },
   {
    "path": "world/dataIBKR/source-runs/refresh-*",
-   "tool": "packages/ibkr"
+   "tool": "packages/ibkr/src/quant_engine/ibkr/flex.py"
   },
   {
    "path": "world/dataIBKR/source-runs/tws-*",
-   "tool": "packages/ibkr"
+   "tool": "packages/ibkr/src/quant_engine/ibkr/tws.py"
   },
   {
    "path": "world/dataSchwab/source-runs/*/ingest/*",

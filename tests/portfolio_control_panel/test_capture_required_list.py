@@ -260,7 +260,10 @@ def test_producers_are_download_stage_or_command() -> None:
     assert kind("world/in/pred-spec-1224.json") == "command"
     assert kind("world/oracle/n2/expected-baseline.json") == "unknown"
     for rule in rules[2]["producers"]:
-        assert (REPO / rule["tool"]).is_file()
+        if "tool" in rule:
+            assert (REPO / rule["tool"]).is_file()
+        else:
+            assert rule["external"]
 
 
 def test_identical_copies_count_once(tmp_path: Path) -> None:
