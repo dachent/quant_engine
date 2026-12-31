@@ -1406,6 +1406,9 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
         release_preflight, "main", lambda argv: calls.append(argv[0]) or 0
     )
     monkeypatch.setattr(release_second_pass, "second_pass", lambda *a: True)
+    monkeypatch.setattr(
+        driver, "rerun_prep_spec", lambda *a: calls.append("rerun") or 0
+    )
     monkeypatch.setattr(release_second_pass, "place", lambda *a: calls.append("place"))
     assert driver.drive(tmp_path / "c.json", "dry-run", None) == 0
     assert calls == [
@@ -1413,8 +1416,7 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
         "--confirm-same-config",
         "g0",
         "prep-spec",
-        "--confirm-same-config",
-        "--replace",
+        "rerun",
         "place",
         "g1",
         "dry-run",
