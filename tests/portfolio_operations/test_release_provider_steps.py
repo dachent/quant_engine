@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import release_provider_steps as steps  # noqa: E402
-from release_cycle_recipe import RecipeError  # noqa: E402
+from release_cycle_recipe import RecipeError, _har_root  # noqa: E402
 
 
 def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
@@ -48,3 +48,11 @@ def test_paths_move_only_under_the_old_world() -> None:
         "a": "D:\\new\\x",
         "b": ["C:\\older\\x"],
     }
+
+
+def test_the_har_root_follows_the_note_of_the_previous_world(tmp_path: Path) -> None:
+    values = {"previous_world": str(tmp_path), "world": "unused"}
+    assert _har_root(values) == (tmp_path / "p123-inputs/har-root").as_posix()
+    (tmp_path / "p123-inputs").mkdir()
+    (tmp_path / "p123-inputs/har-root.txt").write_text("C:/kept/har-root")
+    assert _har_root(values) == "C:/kept/har-root"

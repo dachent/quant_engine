@@ -208,6 +208,11 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     if len(decisions) != 1:
         raise RecipeError(f"{len(decisions)} identity decision files in {identity}")
     declared = _json(expand(step["declaration"], values))
+    harvest = Path(values["har_root"])
+    if not next(harvest.rglob("*.har"), None):
+        raise RecipeError(f"no retained Portfolio123 HAR under {harvest}")
+    # p123-inputs is carried whole, so the next cycle finds them through this note
+    write_once(world / "p123-inputs/har-root.txt", harvest.as_posix().encode())
     argv = ["plan"]
     argv += [str(world / "p123-inputs/legacy-root"), values["har_root"], str(root)]
     argv += ["--as-of-date", values["cutoff"]]

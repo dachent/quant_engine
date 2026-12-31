@@ -100,6 +100,17 @@ def _newest_statement(runs: Path) -> str:
     return f"source-runs/{runs.name}/{found[-1][1]}/statement.xml"
 
 
+def _har_root(values: Mapping[str, str]) -> str:
+    """The retained HARs hold session headers: read them where they are, never copy."""
+
+    before = values.get("previous_world", values["world"])
+    carried = Path(expand(before, values)) / "p123-inputs"
+    note = carried / "har-root.txt"
+    if note.is_file():
+        return note.read_text(encoding="utf-8").strip()
+    return (carried / "har-root").as_posix()
+
+
 def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     """Names a step may use: the dates that follow from the cutoff, then the config."""
 
@@ -148,7 +159,7 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     ):  # the planning pass: its ledger and baseline feed the later steps
         values.setdefault("plan", f"{values['world']}/plan")
     if "world" in values:
-        values.setdefault("har_root", f"{values['world']}/p123-inputs/har-root")
+        values.setdefault("har_root", _har_root(values))
         # absent, the statement-reserves step was skipped and the run config named a missing file
         values.setdefault(
             "statement_stage_root", f"{Path(values['world']).parent.as_posix()}/stage"
