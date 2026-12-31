@@ -31,15 +31,17 @@ def _run(*argv: str) -> str:
     return done.stdout
 
 
-def _plan_and_stage(tool: str, root: Path, argv: list[str]) -> None:
-    """Run ``plan``, then stage the one plan file it added."""
+def _plan_and_stage(tool: str, root: Path, argv: list[str]) -> tuple[str, str]:
+    """Run ``plan``, stage the one plan file it added; the plan path and generation id."""
 
     before = set(root.glob("cutovers/plans/*/plan.json"))
     _run(tool, *argv)
     added = set(root.glob("cutovers/plans/*/plan.json")) - before
     if len(added) != 1:
         raise RecipeError(f"{tool} added {len(added)} plans in {root}")
-    _run(tool, "stage", str(added.pop()))
+    plan = str(added.pop())
+    staged = json.loads(_run(tool, "stage", plan).strip().splitlines()[-1])
+    return plan, staged["generation_id"]
 
 
 def _carry(source: Path, target: Path) -> None:
@@ -158,7 +160,9 @@ def provider_quantbase(step: Mapping[str, Any], values: Mapping[str, str]) -> No
     argv += ["--expected-file-count", str(report["csv_file_count"])]
     argv += ["--expected-record-count", str(report["csv_record_count"])]
     argv += ["--native-manifest", str(converted / "native-manifest.json")]
-    _plan_and_stage(tool, root, argv)
+    # publish in this world only: the ledger and targets read the run's published artifacts
+    plan, generation = _plan_and_stage(tool, root, argv)
+    _run(tool, "publish", plan, generation)
 
 
 def identity_arguments(
