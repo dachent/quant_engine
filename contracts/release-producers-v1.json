@@ -193,7 +193,7 @@
   },
   {
    "path": "world/dataPortfolio/source-runs/*model-vs-actual*/audit-bridges-*",
-   "tool": "tools/audit_bridges_relabel_short.py"
+   "tool": "tools/portfolio_model_vs_actual_derive.py"
   },
   {
    "path": "ev/*/capture-manifest.json",
@@ -201,7 +201,11 @@
   },
   {
    "path": "world/p123-inputs/har-root/*",
-   "external": "p123_har_capture.py and p123_har_to_csv*.py, kept beside the files (2026-09-02 export, not in the repository); carried by the recipe step p123-inputs"
+   "external": "p123_har_capture.py and p123_har_to_csv*.py, kept beside the files (not in the repository); carried by the recipe step p123-inputs"
+  },
+  {
+   "path": "world/dataPortfolio/source-runs/*model-vs-actual*/derive-spec-*",
+   "tool": "tools/portfolio_model_vs_actual_spec.py"
   }
  ]
 }

@@ -263,10 +263,6 @@ _PATH_STAGES = {
     "tools/release_cycle_recipe.py": [],
     "tools/release_cycle_builders.py": [],
     "tools/release_strategy_evidence.py": [],
-    "tools/audit_bridges_volatis_usd.py": [],
-    "tools/audit_bridges_merge_windows.py": [],
-    "tools/audit_bridges_relabel.py": [],
-    "tools/audit_bridges_relabel_short.py": [],
     "tools/release_cache_setup.py": [],
     # operator-run commit-path canary; writes nothing the release binds, no delivery artifact
     "tools/release_canary.py": [],

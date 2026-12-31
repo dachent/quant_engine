@@ -116,6 +116,8 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         for key, value in previous_defaults(run, values).items():
             values.setdefault(key, value)
     values.setdefault("python", Path(sys.executable).as_posix())
+    # identities, dates and wording that no upstream file carries
+    values.setdefault("declarations", f"{values.get('data_root', '.')}/declarations")
     values.setdefault("repo_root", REPO.as_posix())
     values.setdefault(
         "evidence_root", f"{Path(values.get('world', '.')).parent.as_posix()}/ev"
@@ -335,10 +337,13 @@ def run_step(step: Mapping[str, Any], values: Mapping[str, str]) -> str:
     if done_mark.is_file() and all(glob.glob(o) for o in outputs):
         return "kept"
     args = [expand(a, values) for a in step["args"]]
+    given = {Path(a).as_posix() for a in args}
     for output in outputs:  # some tools do not make their output folder
         folder = Path(output).parent
         if "*" not in folder.as_posix():
-            folder.mkdir(parents=True, exist_ok=True)
+            # a tool handed the folder itself makes it, and may refuse one that exists
+            made = folder.parent if folder.as_posix() in given else folder
+            made.mkdir(parents=True, exist_ok=True)
     done = subprocess.run([sys.executable, str(REPO / step["tool"]), *args])
     if done.returncode:
         raise RecipeError(f"{step['id']}: {step['tool']} exit {done.returncode}")

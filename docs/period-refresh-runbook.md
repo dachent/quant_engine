@@ -120,6 +120,8 @@ Do these in order. Nothing is built until step 5 passes, and no source is visite
 
    `inputs` runs before the first driver pass, `ledger` after `run --through ledger`, `config` last; `--only <step ids>` repeats single steps. `cycle.json` holds `world`, `cycle`, `previous_run`, `downloads`, the capture-dependent values a step asks for by name, and the owner's declarations: statement and provenance certification wording (`provenance_certification`), re-issued security ids (`security_aliases`), `cash_residual`, `baseline_declarations`, the robuxio account and funded USD, the model-versus-actual epoch keys, and `owner_instruction`. A step names a missing key and stops.
 
+   Identities, dates and wording that no capture carries live in the data root, not in the repository (`declarations` in `cycle.json` overrides the folder): `declarations/release-cycle.json` (strategy books and model ids, inception dates, the cash-drag sources path) and `declarations/mva-labels.json` (model-versus-actual label wording; without it the labels stay long).
+
    Then update every remaining hand-kept declaration and
    run
 

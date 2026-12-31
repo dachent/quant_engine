@@ -531,3 +531,69 @@ def test_kill_extension_without_account_returns_refused(world: World) -> None:
     world.recipe["strategies"][1]["ops"][0]["end"] = "2026-09-02"
     with pytest.raises(derive.DeriveError, match="no account returns"):
         world.run()
+
+
+def test_dollar_chain_rows_come_from_the_base_window_and_the_port() -> None:
+    legs = ("timing", "execution", "fees_other", "commissions", "interest_fees")
+    base = {
+        "audit_gap_usd": -5.0,
+        "components": [{"component_id": k, "usd": -1.0} for k in legs],
+    }
+    ids = ("execution", "fees_other", "other", "timing", "interest_fees", "linking")
+    added = [{"component_id": k, "usd": None} for k in ids]
+    full = dict(base, components=copy.deepcopy(base["components"]) + added)
+    port = {
+        "nav_start": 100.0,
+        "nav_end": 90.0,
+        "Vd": {"0": 100.0, "1": 97.0, "2": 95.0, "3": 94.0, "4": 90.0},
+        "cutoff_exe": dict.fromkeys(
+            (
+                "model_signal_ln_pp",
+                "exec_ln_pp",
+                "dividends_not_in_NAV_ln_pp",
+                "cash_buffer_sizing_marking_ln_pp",
+                "infund_fee_sells_ln_pp",
+            ),
+            0.0,
+        )
+        | {
+            "R1_cash_buffer_sizing_ln_pp": 3.0,
+            "R2_nav_marking_vs_yahoo_close_ln_pp": 1.0,
+        },
+    }
+    derive._fill_dollars(base, full, port)
+    usd = {x["component_id"]: x["usd"] for x in full["components"][len(legs) :]}
+    assert usd == {
+        "execution": -3.0,
+        "fees_other": -2.0,
+        "other": -0.75,
+        "timing": -0.25,
+        "interest_fees": -4.0,
+        "linking": 0.0,
+    }
+    assert full["audit_gap_usd"] == -15.0
+
+
+def test_duplicate_rows_merge_and_declared_labels_apply() -> None:
+    row = {"component_id": "a", "pp": 1.0, "usd": None, "origin_tag": "O"}
+    row |= {"estimated": False, "label": "Cost (per ticket, long)"}
+    artifact = {
+        "strategies": [
+            {"windows": [{"components": [row, dict(row, pp=0.5, origin_tag="I")]}]}
+        ]
+    }
+    derive._merge_duplicates(artifact)
+    derive._relabel(
+        artifact["strategies"],
+        {
+            "replace": {},
+            "substrings": [],
+            "short": {},
+            "drop_parenthetical": {"longer_than": 8, "keep_prefixes": []},
+            "short2": {"Cost": "Fees"},
+        },
+    )
+    merged = artifact["strategies"][0]["windows"][0]["components"]
+    assert [(x["pp"], x["origin_tag"], x["label"]) for x in merged] == [
+        (1.5, "I", "Fees")
+    ]

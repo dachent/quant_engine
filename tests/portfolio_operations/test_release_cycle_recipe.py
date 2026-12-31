@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -127,3 +129,49 @@ class _Parser:
 
     def parse_args(self, argv: list[str]) -> None:
         self.seen.append(argv)
+
+
+# a date, a money figure or an account/entity number: such a value belongs to a declaration or a capture
+_TYPED = re.compile(
+    r"20\d\d-\d\d-\d\d|20\d{6}|\b\d+\.\d\d\b|\b\d{1,3}(,\d{3})+\b|\d{5,}"
+)
+
+
+def _values(node: object) -> list[object]:
+    if isinstance(node, dict):
+        return [v for item in node.values() for v in _values(item)]
+    if isinstance(node, list):
+        return [v for item in node for v in _values(item)]
+    return [node]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "contracts/release-cycle-recipe-v1.json",
+        "contracts/release-producers-v1.json",
+        "tools/release_cycle_recipe.py",
+        "tools/release_cycle_builders.py",
+        "tools/release_strategy_evidence.py",
+        "tools/release_prepare_cycle.py",
+    ],
+)
+def test_no_typed_date_money_or_account_literal(name: str) -> None:
+    text = (REPO / name).read_text(encoding="utf-8")
+    if name.endswith(".json"):
+        values = _values(json.loads(text))
+    else:
+        values = [
+            node.value
+            for node in ast.walk(ast.parse(text))
+            if isinstance(node, ast.Constant)
+        ]
+    typed = [
+        v
+        for v in values
+        if (isinstance(v, str) and _TYPED.search(v))
+        or (type(v) is int and abs(v) >= 10000)
+        or (type(v) is float and v != round(v, 1))
+    ]
+    # the one written money value: the builder refuses anything but a zero balance
+    assert [v for v in typed if v != "0.00"] == []

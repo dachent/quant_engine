@@ -9,9 +9,7 @@ from decimal import Decimal
 import hashlib
 import io
 import json
-import math
 from pathlib import Path
-import statistics
 import sys
 from typing import Any
 
@@ -159,14 +157,6 @@ def main(argv: list[str] | None = None) -> int:
     ]
     acct = [r for r in ref_rows if r["series_id"] == "AI Factor [P123]"]
     ov = t.overlap_reconciliation(acct, prows)
-    if cfg.get("legacy_tracking_error"):
-        # reproduction-only: the R3-era formula (population stdev x sqrt(252)); main now uses sample stdev x effective periods (#904 item 13)
-        _a = {r["date"]: float(r["return"]) for r in acct}
-        _p = {r["date"]: float(r["return"]) for r in prows}
-        _c = sorted(set(_a) & set(_p))
-        ov["annualized_tracking_error"] = format(
-            statistics.pstdev([_a[d] - _p[d] for d in _c]) * math.sqrt(252), ".12g"
-        )
     snap = t.portfolio123_snapshot(
         g / "tables/har_account_metadata.parquet", p["account_entity_id"]
     )

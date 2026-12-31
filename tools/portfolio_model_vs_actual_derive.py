@@ -19,6 +19,7 @@ import datetime as dt
 import hashlib
 import io
 import math
+import re
 import json
 from pathlib import Path
 import sys
@@ -351,6 +352,129 @@ def _epoch_components(
     return list(out.values())
 
 
+def _fill_dollars(
+    base: dict[str, Any], full: dict[str, Any], port: dict[str, Any]
+) -> None:
+    """USD for the extension rows of a dollar-chain strategy.
+
+    The chain values through the base window come from that window's own USD rows, anchored at both
+    ends (the ledger NAV the port starts from, and the base audit gap); the port gives the extension
+    as ordered log terms and the counterfactual terminal values.
+    """
+
+    usd = {x["component_id"]: x["usd"] for x in base["components"]}
+    legs = ("timing", "execution", "fees_other", "commissions", "interest_fees")
+    if any(usd.get(k) is None for k in legs):
+        raise DeriveError("dollar chain: the base window has no USD for every leg")
+    start, gap0 = port["nav_start"], base["audit_gap_usd"]
+    chain = [start - gap0, start - gap0 + usd["timing"], 0.0, 0.0, 0.0, start]
+    chain[4] = chain[5] - usd["interest_fees"]
+    chain[3] = chain[4] - usd["commissions"]
+    chain[2] = chain[3] - usd["fees_other"]
+    chain = [round(x, 2) for x in chain]
+    if abs(chain[2] - chain[1] - usd["execution"]) > 0.05:
+        raise DeriveError("dollar chain: the base window USD rows do not close")
+    exe = port["cutoff_exe"]
+    ln = [exe["model_signal_ln_pp"]]
+    for key in (
+        "exec_ln_pp",
+        "dividends_not_in_NAV_ln_pp",
+        "cash_buffer_sizing_marking_ln_pp",
+        "infund_fee_sells_ln_pp",
+    ):
+        ln.append(ln[-1] + exe[key])
+    grow = [math.exp(x / 100) for x in ln]
+    values = list(port["Vd"].values())
+    first = chain[0] * grow[0] + (values[0] - start * grow[0])
+    ends = [chain[k + 1] * grow[k] + (values[k] - start * grow[k]) for k in range(5)]
+    if abs(ends[4] - port["nav_end"]) >= 0.01:
+        raise DeriveError("dollar chain: the replay does not end at the ledger NAV")
+    inc = [
+        end - previous - (chain[k + 1] - chain[k])
+        for k, (previous, end) in enumerate(zip([first, *ends], ends))
+    ]
+    buffer_ln, mark_ln = (
+        exe["R1_cash_buffer_sizing_ln_pp"],
+        exe["R2_nav_marking_vs_yahoo_close_ln_pp"],
+    )
+    buffer = inc[3] * buffer_ln / (buffer_ln + mark_ln)
+    rows = {
+        "execution": inc[1],
+        "fees_other": inc[2],
+        "other": buffer,
+        "timing": inc[3] - buffer + inc[0],
+        "interest_fees": inc[4],
+        "linking": 0.0,
+    }
+    full["audit_gap_usd"] = round(gap0 + (ends[4] - first - (chain[5] - chain[0])), 2)
+    for x in full["components"]:
+        if x["usd"] is None:
+            x["usd"] = round(rows[x["component_id"]], 2)
+    total = round(sum(x["usd"] for x in full["components"]), 2)
+    if abs(full["audit_gap_usd"] - total) > 0.05:
+        raise DeriveError("dollar chain: the window does not close in USD")
+
+
+def _merge_duplicates(artifact: dict[str, Any]) -> None:
+    """One row per component id in a window (a chained window carries and adds the same ids).
+
+    Linking rows and ids mixing priced and unpriced rows keep their own rows.
+    """
+
+    rank = {"I": 0, "D": 1, "O": 2}
+    for s in artifact["strategies"]:
+        for w in s["windows"]:
+            kinds: dict[str, set[bool]] = {}
+            for x in w["components"]:
+                kinds.setdefault(x["component_id"], set()).add(x.get("usd") is None)
+            apart = {k for k, v in kinds.items() if len(v) > 1} | {"linking"}
+            kept: dict[str, dict[str, Any]] = {}
+            out = []
+            for x in w["components"]:
+                cid = x["component_id"]
+                if cid in apart or cid not in kept:
+                    kept[cid] = copy.deepcopy(x)
+                    out.append(kept[cid])
+                    continue
+                row = kept[cid]
+                row["pp"] = round(row["pp"] + x["pp"], 4)
+                if rank[x["origin_tag"]] < rank[row["origin_tag"]]:
+                    row["origin_tag"] = x["origin_tag"]
+                row["estimated"] = bool(row["estimated"] or x["estimated"])
+                if row.get("usd") is not None:
+                    row["usd"] = round(row["usd"] + x["usd"], 2)
+                if row.get("replacing_pull") is None:
+                    row["replacing_pull"] = x.get("replacing_pull")
+            w["components"] = out
+
+
+def _relabel(node: Any, rules: dict[str, Any]) -> None:
+    """Apply the declared label wording (panel payload budget) to every ``label`` string."""
+
+    if isinstance(node, list):
+        for item in node:
+            _relabel(item, rules)
+    if not isinstance(node, dict):
+        return
+    for key, value in node.items():
+        if key != "label" or not isinstance(value, str):
+            _relabel(value, rules)
+            continue
+        label = rules["replace"].get(value, value)
+        for old, new in rules["substrings"]:
+            label = label.replace(old, new)
+        label = rules["short"].get(label, label)
+        drop = rules["drop_parenthetical"]
+        match = re.match(r"^(.*?) \(.*\)$", label)
+        if (
+            match
+            and len(label) > drop["longer_than"]
+            and not label.startswith(tuple(drop["keep_prefixes"]))
+        ):
+            label = match[1]
+        node[key] = rules["short2"].get(label, label)
+
+
 def _op_extend_epoch(c: _Ctx, s: dict[str, Any], op: dict[str, Any]) -> None:
     src = c.inputs.json(op["input"])
     ref = c.inputs.ref(op["input"])
@@ -400,6 +524,8 @@ def _op_extend_epoch(c: _Ctx, s: dict[str, Any], op: dict[str, Any]) -> None:
         + copy.deepcopy(comps)
         + [_comp("linking", op["linking_label"], lk, ref, ["linking"], tag="D")],
     )
+    if "dollar_chains" in epoch:
+        _fill_dollars(old, full, epoch["dollar_chains"])
     s["windows"].append(new)
     s["windows"].append(full)
     s["primary_window_id"] = op["full_window"]
@@ -501,6 +627,9 @@ def derive(spec: dict[str, Any], root: Path) -> tuple[bytes, dict[str, Any]]:
     done = set(recipe.get("completed_pulls", []))
     new["pulls"] = [p for p in new["pulls"] if p["pull_id"] not in done]
     _clear_pull(new["strategies"], done)
+    _merge_duplicates(new)
+    if "labels_input" in recipe:
+        _relabel(new["strategies"], inputs.json(recipe["labels_input"]))
     check_closure(new)
     raw = json.dumps(new, indent=1).encode("utf-8")
     try:
