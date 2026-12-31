@@ -8,10 +8,10 @@ nothing the producer published:
 * the sleeve facts (``sleeve-account-facts``): the sleeve's daily NAV after allocated
   costs, the ``TRANSFER:INTERNAL:SLEEVE`` legs, the account's unallocated bucket;
 * the governed external flows and the other strategies' current values, passed in by the
-  caller (the baseline's own capital rows and governed events).
+  caller (published capital and governed events).
 
 What is independent: this file imports nothing from ``tools/`` or ``packages/`` and
-nothing from ``acceptance/derive_a`` or ``derive_b``; it reads no report or panel field
+and it reads no report or panel field
 of the producer (``account_live_*``, the epoch row's ``twr``, a trace's ``factor`` or
 cumulative fields) while deriving.  Published fields are read only afterwards, by
 ``compare_published``, to be compared with what was derived.
@@ -49,7 +49,6 @@ FLOW_CLASSES = frozenset(
 CLOSURE_TOLERANCE = Decimal("1e-9")
 LEG_TOLERANCE = Decimal("1e-6")
 USD_TOLERANCE = Decimal("0.01")
-HALF_CENT = Decimal("0.005")
 RATE_TOLERANCE = Decimal("1e-15")
 
 # The declared convention of a published window (R2.2 backlog item 5).  A window opens at
@@ -80,8 +79,6 @@ WINDOW_EMPTY = "WINDOW_EMPTY"
 MWR_NO_FLOWS = "MWR_NO_FLOWS"
 MWR_NO_ROOT = "MWR_NO_ROOT"
 MWR_ROOT_NOT_UNIQUE = "MWR_ROOT_NOT_UNIQUE"
-BASELINE_NO_EPOCH = "BASELINE_NO_EPOCH"
-BASELINE_ROW_MISSING = "BASELINE_ROW_MISSING"
 
 
 class Refusal(ValueError):
@@ -694,7 +691,6 @@ def compare_published(
     mwr: MwrFigures | None = None,
     other_weights: Mapping[str, Decimal] | None = None,
     other_values: Mapping[str, Decimal] | None = None,
-    oracle_capital: Mapping[str, Decimal] | None = None,
 ) -> list[Finding]:
     """Findings where the panel's row for a declared strategy is not the derived one.
 
@@ -868,16 +864,12 @@ def compare_published(
                     "perimeter",
                 )
             )
-        oracle = (oracle_capital or {}).get(other)
-        capital = oracle if oracle is not None else (other_values or {}).get(other)
+        capital = (other_values or {}).get(other)
         published_value = other_row.get("current_value_usd")
-        # the oracle states capitals rounded to the cent (half up): a published exact
-        # value stands when it rounds to the oracle's, i.e. is within half a cent of it
-        limit = HALF_CENT + Decimal("1e-9") if oracle is not None else USD_TOLERANCE
         if (
             capital is not None
             and published_value is not None
-            and not _close(published_value, capital, limit)
+            and not _close(published_value, capital, USD_TOLERANCE)
         ):
             found.append(
                 Finding(
@@ -885,12 +877,7 @@ def compare_published(
                     f"{place}.current_value_usd",
                     capital,
                     published_value,
-                    "an undeclared strategy's capital must not move"
-                    + (
-                        " (beyond the half-cent rounding of the oracle's capital)"
-                        if oracle is not None
-                        else ""
-                    ),
+                    "an undeclared strategy's capital must not move",
                 )
             )
     if mwr is not None:
@@ -934,264 +921,6 @@ def compare_published(
                         )
                     )
     return found
-
-
-# ------------------------------------------------------------- expected baseline
-
-TWR_METRIC = "twr.strategy"
-CAPITAL_METRIC = "capital.strategy.cutoff"
-WEIGHT_METRIC = "weight.strategy.cutoff"
-SYSTEMATIC_METRIC = "capital.portfolio.systematic.cutoff"
-EPOCH_IDS_METRIC = "universe.derived_epoch_ids"
-ACTIVE_IDS_METRIC = "universe.active_strategy_ids"
-RESTATED_FAMILIES = (TWR_METRIC, CAPITAL_METRIC, WEIGHT_METRIC, SYSTEMATIC_METRIC)
-_RATIO_QUANTUM = Decimal("1e-12")
-_CENT = Decimal("0.01")
-
-RowKey = tuple[str, str, str]
-
-
-def _key(row: Mapping[str, Any]) -> RowKey:
-    return (str(row["metric_id"]), str(row["entity"]), str(row.get("window") or ""))
-
-
-def _rows(document: Mapping[str, Any]) -> dict[RowKey, Mapping[str, Any]]:
-    return {_key(row): row for row in document.get("metrics", [])}
-
-
-@dataclass(frozen=True)
-class RowChange:
-    metric_id: str
-    entity: str
-    window: str
-    before: str
-    after: str
-    reason: str
-
-
-def restated_rows(
-    document: Mapping[str, Any], declared: Mapping[str, str]
-) -> list[RowChange]:
-    """The expected rows a baseline states differently once ``declared`` is in force.
-
-    Computed from the baseline's own derived-epoch rows: the declared strategy's
-    ``twr.strategy`` is its open sleeve epoch's ``twr.account``, its capital the epoch's
-    closing NAV, and the systematic total and every weight follow from those.  A weight
-    of any other strategy moves only because the perimeter does.
-    """
-
-    with localcontext() as context:
-        context.prec = PRECISION
-        rows = _rows(document)
-        epoch_ids = rows.get((EPOCH_IDS_METRIC, "portfolio", ""))
-        listed = epoch_ids.get("expected") if epoch_ids is not None else None
-        if not isinstance(listed, list):
-            raise Refusal(
-                BASELINE_NO_EPOCH, "the baseline carries no derived epoch identities"
-            )
-        changes: list[RowChange] = []
-        capital_before: dict[str, Decimal] = {}
-        capital_after: dict[str, Decimal] = {}
-        for key, row in rows.items():
-            if key[0] == CAPITAL_METRIC:
-                capital_before[key[1]] = _dec(row.get("expected"), "expected capital")
-        capital_after.update(capital_before)
-        for strategy_id in sorted(declared):
-            open_epochs = [
-                parts[0]
-                for parts in (str(item).split("|") for item in listed)
-                if len(parts) == 4 and parts[1] == strategy_id and parts[3] == "open"
-            ]
-            if len(open_epochs) != 1:
-                raise Refusal(
-                    BASELINE_NO_EPOCH,
-                    f"{strategy_id!r}: {len(open_epochs)} derived epochs open at the "
-                    "cutoff in the baseline",
-                )
-            account = open_epochs[0]
-            twr = rows.get(("twr.account", account, "ITD"))
-            closing = rows.get(("capital.epoch.closing", account, ""))
-            before_twr = rows.get((TWR_METRIC, strategy_id, "ITD"))
-            if twr is None or closing is None or before_twr is None:
-                raise Refusal(
-                    BASELINE_ROW_MISSING,
-                    f"{strategy_id!r}: the epoch {account} lacks its twr or closing row",
-                )
-            changes.append(
-                RowChange(
-                    TWR_METRIC,
-                    strategy_id,
-                    "ITD",
-                    str(before_twr.get("expected")),
-                    str(twr.get("expected")),
-                    "sleeve basis declared: the strategy return is its open sleeve "
-                    "epoch's return",
-                )
-            )
-            capital_after[strategy_id] = _dec(closing.get("expected"), "closing")
-            changes.append(
-                RowChange(
-                    CAPITAL_METRIC,
-                    strategy_id,
-                    "",
-                    str(capital_before.get(strategy_id)),
-                    str(closing.get("expected")),
-                    "sleeve basis declared: the strategy value is its sleeve NAV",
-                )
-            )
-        old_total = rows.get((SYSTEMATIC_METRIC, "portfolio", ""))
-        if old_total is None:
-            raise Refusal(BASELINE_ROW_MISSING, "no systematic capital row")
-        before_sum = _dec(old_total.get("expected"), "systematic")
-        perimeter = before_sum + sum(
-            (capital_after[s] - capital_before[s] for s in declared), Decimal(0)
-        )
-        changes.append(
-            RowChange(
-                SYSTEMATIC_METRIC,
-                "portfolio",
-                "",
-                str(old_total.get("expected")),
-                format(perimeter.quantize(_CENT), "f"),
-                "a declared strategy is valued as its sleeve: the perimeter moves by "
-                "the difference of the values",
-            )
-        )
-        for key, row in rows.items():
-            if key[0] != WEIGHT_METRIC:
-                continue
-            share = (capital_after[key[1]] / perimeter).quantize(_RATIO_QUANTUM)
-            reason = (
-                "sleeve basis declared: sleeve NAV over the restated perimeter"
-                if key[1] in declared
-                else "perimeter changed by a declared strategy's restatement"
-            )
-            changes.append(
-                RowChange(
-                    WEIGHT_METRIC,
-                    key[1],
-                    key[2],
-                    str(row.get("expected")),
-                    format(share, "f"),
-                    reason,
-                )
-            )
-        return changes
-
-
-def _tolerance(row: Mapping[str, Any]) -> Decimal:
-    try:
-        return Decimal(str(row.get("tolerance")))
-    except ArithmeticError:
-        return USD_TOLERANCE if row.get("unit") == "USD" else RATE_TOLERANCE
-
-
-def diff_expected(
-    before: Mapping[str, Any],
-    after: Mapping[str, Any],
-    declared: Mapping[str, str] | None,
-) -> list[Finding]:
-    """Findings where two expected baselines differ other than as the declaration says.
-
-    With no declaration the two must carry identical rows.  With one, only the rows of
-    ``restated_rows`` may differ, and each must equal its computed value; every other
-    row and every not-derivable row must be identical.
-    """
-
-    found: list[Finding] = []
-    old, new = _rows(before), _rows(after)
-    allowed: dict[RowKey, RowChange] = {}
-    if declared:
-        allowed = {
-            (c.metric_id, c.entity, c.window): c
-            for c in restated_rows(before, declared)
-        }
-    for key in sorted(set(old) | set(new)):
-        label = "|".join(key)
-        if key not in new:
-            found.append(
-                Finding(
-                    "ROW_REMOVED",
-                    label,
-                    old[key].get("expected"),
-                    None,
-                    "a row vanished",
-                )
-            )
-            continue
-        if key not in old:
-            found.append(
-                Finding(
-                    "ROW_ADDED", label, None, new[key].get("expected"), "a row appeared"
-                )
-            )
-            continue
-        change = allowed.get(key)
-        if change is None:
-            # nothing declared moves this row: every field of it must be identical
-            for name in sorted(set(old[key]) | set(new[key])):
-                if old[key].get(name) != new[key].get(name):
-                    found.append(
-                        Finding(
-                            "ROW_CHANGED_WITHOUT_REASON",
-                            f"{label}.{name}",
-                            old[key].get(name),
-                            new[key].get(name),
-                            "no declaration moves this row",
-                        )
-                    )
-            continue
-        limit = _tolerance(new[key])
-        if not _close(new[key].get("expected"), _dec(change.after, "computed"), limit):
-            found.append(
-                Finding(
-                    "ROW_NOT_THE_RESTATED_VALUE",
-                    label,
-                    change.after,
-                    new[key].get("expected"),
-                    f"the declaration moves this row to {change.after} ({change.reason})",
-                )
-            )
-        for name in ("unit", "window", "entity", "metric_id"):
-            if old[key].get(name) != new[key].get(name):
-                found.append(
-                    Finding(
-                        "ROW_SHAPE_CHANGED",
-                        f"{label}.{name}",
-                        old[key].get(name),
-                        new[key].get(name),
-                        "a restated row keeps its unit, window and identity",
-                    )
-                )
-    unavailable_before = sorted(_key(r) for r in before.get("not_derivable", []))
-    unavailable_after = sorted(_key(r) for r in after.get("not_derivable", []))
-    if unavailable_before != unavailable_after:
-        found.append(
-            Finding(
-                "NOT_DERIVABLE_CHANGED",
-                "not_derivable",
-                unavailable_before,
-                unavailable_after,
-                "the set of not-derivable rows differs",
-            )
-        )
-    return found
-
-
-def apply_restatement(
-    document: Mapping[str, Any], declared: Mapping[str, str]
-) -> dict[str, Any]:
-    """A copy of ``document`` with only the restated rows' expected values moved."""
-
-    result: dict[str, Any] = json.loads(json.dumps(document))
-    changes = {
-        (c.metric_id, c.entity, c.window): c for c in restated_rows(document, declared)
-    }
-    for row in result["metrics"]:
-        change = changes.get(_key(row))
-        if change is not None:
-            row["expected"] = change.after
-    return result
 
 
 # --------------------------------------------------------------------- non-diminish
@@ -1512,10 +1241,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     derive = sub.add_parser("derive", help="derive the sleeve figures of a declaration")
     derive.add_argument("--facts", type=Path, required=True)
     derive.add_argument("--declaration", type=Path, required=True)
-    diff = sub.add_parser("diff-baseline", help="diff two expected baselines")
-    diff.add_argument("before", type=Path)
-    diff.add_argument("after", type=Path)
-    diff.add_argument("--declaration", type=Path)
     keep = sub.add_parser("non-diminish", help="account-basis figures kept")
     keep.add_argument("before", type=Path)
     keep.add_argument("after", type=Path)
@@ -1554,8 +1279,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                         indent=1,
                     )
                 )
-        elif args.command == "diff-baseline":
-            findings = diff_expected(_load(args.before), _load(args.after), declared)
         else:
             assert declared is not None
             findings = check_non_diminish(

@@ -58,7 +58,6 @@ def _context(
         gen=document,  # type: ignore[arg-type]
         cutoff=date(2026, 2, 6),
         cutoff_source="test",
-        expected=expected,
         strategy_basis={synth.DECLARED: "SLEEVE_EPOCH"} if declared else None,
         sleeve_facts=_facts() if facts == "default" else facts,  # type: ignore[arg-type]
         facts_sources=synth.sources(),
@@ -389,25 +388,6 @@ def test_weights_follow_the_exact_capital_when_it_rounds_to_the_oracles_cent() -
     # a weight that does not follow the report's own capital is found, at 1e-15
     nudged = _panel(capitals, nudge={"synthetic-beta": "0.31"})
     assert _sleeve_findings(nudged, oracle) == ["PUBLISHED_OTHER_WEIGHT_DIFFERS"]
-
-
-def test_a_capital_beyond_half_a_cent_of_the_oracle_is_found() -> None:
-    capitals = {"synthetic-beta": "3000.0051", "synthetic-gamma": "5000.00"}
-    oracle = _oracle(**{"synthetic-beta": "3000.00", "synthetic-gamma": "5000.00"})
-    codes = _sleeve_findings(_panel(capitals), oracle)
-    assert "PUBLISHED_OTHER_CAPITAL_DIFFERS" in codes
-
-
-def test_the_rounding_bound_is_half_a_cent_of_capital_over_the_perimeter() -> None:
-    # |weight(exact) - weight(oracle cents)| <= n x 0.005 / perimeter, computed
-    figures = _figures()
-    exact = {"synthetic-beta": D("3000.0049"), "synthetic-gamma": D("4999.9951")}
-    cents = {"synthetic-beta": D("3000.00"), "synthetic-gamma": D("5000.00")}
-    _, with_exact = sleeve_basis.perimeter_and_weights([figures], exact)
-    perimeter, with_cents = sleeve_basis.perimeter_and_weights([figures], cents)
-    bound = len(cents) * sleeve_basis.HALF_CENT / perimeter
-    for name in cents:
-        assert abs(with_exact[name] - with_cents[name]) <= bound
 
 
 # --------------------------------------------------------------- the window comparison

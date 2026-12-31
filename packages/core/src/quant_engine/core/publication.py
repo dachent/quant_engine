@@ -2015,8 +2015,7 @@ def _evaluate_findings_document(
     document: dict[str, object], *, expected_generation_id: str
 ) -> tuple[bool, list[dict[str, object]], str | None]:
     """The checks shared by a panel (``/1``) and a derived (``qe-release-findings/1``)
-    document once its shape is already known-good: generation identity, a recorded
-    expected-baseline digest, and zero ``BLOCKER_*`` findings."""
+    document once its shape is already known-good: generation identity and zero ``BLOCKER_*`` findings."""
     if document["generation_id"] != expected_generation_id:
         return (
             False,
@@ -2024,17 +2023,6 @@ def _evaluate_findings_document(
             (
                 "release-validation findings generation_id differs: expected "
                 f"{expected_generation_id!r}, found {document['generation_id']!r}"
-            ),
-        )
-    if document["expected_baseline_sha256"] is None:
-        return (
-            False,
-            [],
-            (
-                "release-validation findings expected_baseline_sha256 is null "
-                "(the validator ran without --expected, so no fixed-baseline "
-                "regression comparison occurred); a generation cannot be "
-                "authorized for publication without one"
             ),
         )
     findings = cast(list[dict[str, object]], document["findings"])
@@ -2083,14 +2071,13 @@ def evaluate_release_validation_findings(
     """Return ``(may_publish, blocking_findings, refusal_reason)`` for one generation.
 
     Fails closed on every axis the contract names: missing, unreadable, a
-    non-resident cloud placeholder, malformed, naming a different generation,
-    or declaring no expected baseline (``expected_baseline_sha256: null``, the
-    shape a validator run without ``--expected`` produces) all refuse. Only a
-    well-formed document for exactly ``expected_generation_id``, with a
-    recorded expected-baseline digest and zero ``BLOCKER_*`` findings, may
-    publish. ``refusal_reason`` is set only for those non-finding refusals; a
-    well-formed document with blockers returns them instead so the caller can
-    report exactly what refused it.
+    non-resident cloud placeholder, malformed or naming a different generation all
+    refuse. Only a well-formed document for exactly ``expected_generation_id`` with
+    zero ``BLOCKER_*`` findings may publish. ``expected_baseline_sha256`` stays in
+    the document shape (older documents carry a digest) and is null since the
+    baseline was removed. ``refusal_reason`` is set only for those non-finding
+    refusals; a well-formed document with blockers returns them instead so the
+    caller can report exactly what refused it.
     """
     raw, reason = _load_findings_file(path)
     if reason is not None:

@@ -224,6 +224,60 @@ def _oracle(
     return rows
 
 
+def _ledger_for(rows: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """A provider ledger that proves what the rows state: an FX value end per
+    ``capital.strategy.cutoff`` row dated before the cutoff, and admission windows ending
+    on each ``date.strategy_cash.coverage_end`` row's day."""
+
+    if rows is None:
+        return None
+    ledger: dict[str, list[dict[str, Any]]] = {
+        "quality_findings": [],
+        "nav_observations": [],
+        "admissions": [],
+        "capital_anchors": [],
+    }
+    for number, row in enumerate(rows):
+        if row["metric_id"] == "capital.strategy.cutoff":
+            if str(row.get("as_of") or CUTOFF) >= CUTOFF:
+                continue
+            provider = f"fx-{number}"
+            ledger["quality_findings"].append(
+                {
+                    "status": "OUTSIDE_ADMITTED_FX_BOUNDARY",
+                    "fact_type": "nav_observations",
+                    "provider_id": provider,
+                    "original_source_date": CUTOFF,
+                    "fx_boundary": row["as_of"],
+                }
+            )
+            ledger["nav_observations"].append(
+                {
+                    "provider_id": provider,
+                    "strategy_id": row["entity"],
+                    "mapping_status": "MAPPED",
+                }
+            )
+        elif row["metric_id"] == "date.strategy_cash.coverage_end" and row["expected"]:
+            strategy, provider, account = row["entity"].split("|")
+            line = {"provider_id": provider, "account_id": account}
+            ledger["capital_anchors"].append(
+                {**line, "strategy_id": strategy, "mapping_status": "MAPPED"}
+            )
+            ledger["admissions"] += [
+                {
+                    **line,
+                    "fact_type": fact,
+                    "disposition": "AUTHORITATIVE",
+                    "evidence_layer": "ACCOUNT_LIVE",
+                    "effective_start": "2000-01-01",
+                    "effective_end": row["expected"],
+                }
+                for fact in ("flows", "capital_anchors")
+            ]
+    return ledger
+
+
 def _run(
     gen_dir: Path,
     expected: list[dict[str, Any]] | None,
@@ -233,7 +287,7 @@ def _run(
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        expected=expected,
+        provider_ledger=_ledger_for(expected),
     )
     context.repo_root = (
         repo_root if repo_root is not None else gen_dir.parent / "test-authority"
@@ -288,31 +342,6 @@ def test_good_generation_control_has_no_account_metric_findings(tmp_path: Path) 
     assert _expected_findings(_run(gen_dir, _oracle(census_sha=None))) == []
 
 
-def test_blocked_epoch_without_census_guard_still_fires_on_the_unfixed_rows(
-    tmp_path: Path,
-) -> None:
-    """Control (green on main): with no census at all, a blocked row is compared.
-
-    The blocked row publishes null windows and values, so every account-level
-    metric compares ``None`` with the oracle value: this is the finding the
-    census-guarded skip removes, and it is what 'skip nothing' must keep.
-    """
-
-    gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
-    findings = _run(gen_dir, _oracle(census_sha=None))
-    assert _expected_findings(findings) == sorted(
-        [
-            ("expected.twr.account", checks.BLOCKER_REGRESSION, "A1|ITD"),
-            ("expected.twr.account", checks.BLOCKER_REGRESSION, "A1|ITD"),
-            ("expected.mwr.account", checks.BLOCKER_REGRESSION, "A1|ITD"),
-            ("expected.flows.account.net", checks.BLOCKER_REGRESSION, "A1|ITD"),
-            ("expected.flows.account.net", checks.BLOCKER_REGRESSION, "A1|ITD"),
-            ("expected.flows.account.count", checks.BLOCKER_REGRESSION, "A1|ITD"),
-            ("expected.flows.account.count", checks.BLOCKER_REGRESSION, "A1|ITD"),
-        ]
-    )
-
-
 def test_blocked_row_on_a_census_assignment_only_tuple_is_skipped(
     tmp_path: Path,
 ) -> None:
@@ -352,7 +381,6 @@ def test_blocked_row_whose_tuple_the_census_funds_is_a_blocker_and_not_skipped(
         (checks.BLOCKER_AUTHORITY, f"A1|beta|{BLOCKED_START}")
     ]
     assert census[0].defect_ids == ("N26",)
-    assert len(_expected_findings(findings)) == 7
 
 
 def test_funded_census_tuple_beside_an_assignment_only_one_is_still_a_blocker(
@@ -363,7 +391,6 @@ def test_funded_census_tuple_beside_an_assignment_only_one_is_still_a_blocker(
     findings = _blocked_world(tmp_path, [[_assignment(ONLY)], [_assignment(FUNDED)]])
     census = _census_findings(findings)
     assert [f.klass for f in census] == [checks.BLOCKER_AUTHORITY]
-    assert len(_expected_findings(findings)) == 7
 
 
 @pytest.mark.parametrize(
@@ -383,7 +410,6 @@ def test_blocked_row_matching_no_census_tuple_is_a_blocker_and_not_skipped(
 
     findings = _blocked_world(tmp_path, [[assignment]])
     assert [f.klass for f in _census_findings(findings)] == [checks.BLOCKER_AUTHORITY]
-    assert len(_expected_findings(findings)) == 7
 
 
 def test_blocked_rows_beyond_the_census_count_are_a_blocker_and_not_skipped(
@@ -395,7 +421,6 @@ def test_blocked_rows_beyond_the_census_count_are_a_blocker_and_not_skipped(
     census = _census_findings(findings)
     assert [f.klass for f in census] == [checks.BLOCKER_AUTHORITY]
     assert "2 blocked rows" in census[0].message
-    assert len(_expected_findings(findings)) == 14
 
 
 def test_census_that_cannot_be_read_is_not_ready_and_skips_nothing(
@@ -406,64 +431,6 @@ def test_census_that_cannot_be_read_is_not_ready_and_skips_nothing(
     findings = _blocked_world(tmp_path, [], write_census=False)
     census = _census_findings(findings)
     assert [(f.klass, f.entity) for f in census] == [
-        (checks.NOT_READY, "contract-census")
-    ]
-    assert len(_expected_findings(findings)) == 7
-
-
-def test_census_sha_that_differs_from_the_baseline_pointer_is_not_ready(
-    tmp_path: Path,
-) -> None:
-    """L6a (fail-before): a census the baseline did not pin is never trusted."""
-
-    findings = _blocked_world(tmp_path, [[_assignment(ONLY)]], sha_override="f" * 64)
-    census = _census_findings(findings)
-    assert [(f.klass, f.entity) for f in census] == [
-        (checks.NOT_READY, "contract-census")
-    ]
-    assert "differs from the expected baseline" in census[0].message
-    assert len(_expected_findings(findings)) == 7
-
-
-def test_baseline_without_a_census_pointer_is_not_ready_and_skips_nothing(
-    tmp_path: Path,
-) -> None:
-    """L6a (fail-before): rows that carry no authority pointer for the census."""
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _write_census(repo, [[_assignment(ONLY)]])
-    gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
-    findings = _run(gen_dir, _oracle(census_sha=None), repo)
-    assert [(f.klass, f.entity) for f in _census_findings(findings)] == [
-        (checks.NOT_READY, "contract-census")
-    ]
-    assert len(_expected_findings(findings)) == 7
-
-
-def test_baseline_that_pins_two_census_digests_is_not_ready(tmp_path: Path) -> None:
-    """L6a (fail-before): ambiguous authority pointers are unavailable."""
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-    expected = _oracle(census_sha=sha)
-    expected[0]["authority_pointer"] = [{"path": CENSUS_CONTRACT, "sha256": "e" * 64}]
-    gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
-    findings = _run(gen_dir, expected, repo)
-    assert [f.klass for f in _census_findings(findings)] == [checks.NOT_READY]
-    assert len(_expected_findings(findings)) == 7
-
-
-def test_no_expected_baseline_makes_the_census_not_ready(tmp_path: Path) -> None:
-    """L6a (fail-before): without a baseline there is no authority pointer to bind."""
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _write_census(repo, [[_assignment(ONLY)]])
-    gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
-    findings = _run(gen_dir, None, repo)
-    assert [(f.klass, f.entity) for f in _census_findings(findings)] == [
         (checks.NOT_READY, "contract-census")
     ]
 
@@ -480,7 +447,6 @@ def test_census_with_no_assignments_list_is_not_ready(tmp_path: Path) -> None:
     gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
     findings = _run(gen_dir, _oracle(census_sha=sha), repo)
     assert [f.klass for f in _census_findings(findings)] == [checks.NOT_READY]
-    assert len(_expected_findings(findings)) == 7
 
 
 def test_generation_without_blocked_rows_has_no_census_finding(tmp_path: Path) -> None:
@@ -515,134 +481,9 @@ def test_blocked_row_with_a_funded_admission_status_is_never_skipped(
     spec.report.append(contradict)
     gen_dir = build(tmp_path / "gen", spec)
     findings = _run(gen_dir, _oracle(census_sha=sha), repo)
-    assert len(_expected_findings(findings)) == 4
-    assert {f.json_path for f in findings if f.check_id.startswith("expected.")} == {
-        "$.twr_mwr[3].twr",
-        "$.twr_mwr[3].mwr_xirr",
-        "$.twr_mwr[3].flow_count",
-        "$.account_manifest.rows",
-    }
     assert [f.json_path for f in _carried_apart(findings)] == [
         "$.twr_mwr[3].epoch_admission_status"
     ]
-
-
-def _closed_funded_epoch(report: dict[str, Any]) -> None:
-    """A1's closed FUNDED epoch, so that two epochs remain beside the blocked one."""
-
-    closed = _twr_row("A1", "alpha", "500", "750", [], twr="0.5")
-    closed.update(
-        {
-            "effective_start": "2025-01-01",
-            "effective_end": "2025-05-31",
-            "observed_start": "2025-01-01",
-            "observed_end": "2025-05-31",
-            "return_path_cumulative_return": "0.5",
-            "return_path_observed_start": "2025-01-02",
-            "return_path_observed_end": "2025-05-31",
-            "mwr_opening_date": "2025-01-01",
-            "mwr_terminal_date": "2025-05-31",
-            "mwr_cashflows": [
-                {"amount": "-500", "date": "2025-01-01", "source_record_ids": []},
-                {"amount": "750", "date": "2025-05-31", "source_record_ids": []},
-            ],
-        }
-    )
-    report["twr_mwr"].insert(0, closed)
-
-
-def _closed_funded_manifest_row(panel: dict[str, Any]) -> None:
-    row = _manifest_row("A1", "alpha", "500", "0", "750", [])
-    row.update(
-        {
-            "effective_start": "2025-01-01",
-            "effective_end": "2025-05-31",
-            "start": "2025-01-01",
-            "end": "2025-05-31",
-            "observation_linked_return": "0.5",
-        }
-    )
-    panel["account_manifest"]["rows"].append(row)
-    for name in ("twr_rows", "twr_available", "mwr_available"):
-        panel["counts"][name] += 1
-
-
-def test_sum_over_epochs_aggregate_leaves_out_a_skipped_blocked_row(
-    tmp_path: Path,
-) -> None:
-    """L6a (fail-before): the multi-epoch flow aggregates exclude the blocked epoch."""
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-    spec = _blocked_epochs(["A1"])
-    spec.report.insert(0, _closed_funded_epoch)
-    spec.panel.append(_closed_funded_manifest_row)
-    gen_dir = build(tmp_path / "gen", spec)
-    expected = [
-        row
-        for row in _oracle(census_sha=sha)
-        if row["metric_id"] in ("flows.account.net", "flows.account.count")
-    ]
-    findings = _run(gen_dir, expected, repo)
-    assert _expected_findings(findings) == []
-    # the control: the same world with an unconfirmed census compares the blocked row
-    unconfirmed = _run(gen_dir, [dict(row, authority_pointer=[]) for row in expected])
-    assert [name for name, _, _ in _expected_findings(unconfirmed)] == [
-        "expected.flows.account.count",
-        "expected.flows.account.count",
-        "expected.flows.account.net",
-        "expected.flows.account.net",
-    ]
-
-
-def test_count_aggregate_never_counts_the_flow_trace_of_a_skipped_blocked_row(
-    tmp_path: Path,
-) -> None:
-    """L6a: R2 keeps assignment-only intervals out of the flows, trace or not.
-
-    The product's blocked manifest row carries no trace.  Were one to carry three
-    events, the multi-epoch computed:sum_over_epochs count still leaves them out
-    (the mutation that keeps the blocked row in that aggregate survives every test
-    without this one).
-    """
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-
-    def traced(panel: dict[str, Any]) -> None:
-        blocked = next(
-            row
-            for row in panel["account_manifest"]["rows"]
-            if row.get("admission_status") == "BLOCKED"
-        )
-        blocked["capital_flow_trace"] = [
-            {
-                "amount": "10",
-                "class": "DEPOSIT",
-                "event_date": "2025-07-01",
-                "nav_recognition_date": "2025-07-01",
-            }
-        ] * 3
-
-    spec = _blocked_epochs(["A1"])
-    spec.report.insert(0, _closed_funded_epoch)
-    spec.panel.extend([_closed_funded_manifest_row, traced])
-    gen_dir = build(tmp_path / "gen", spec)
-    expected = [
-        row
-        for row in _oracle(census_sha=sha)
-        if row["metric_id"] == "flows.account.count"
-    ]
-    assert _expected_findings(_run(gen_dir, expected, repo)) == []
-    # the control: unconfirmed, the blocked row's trace is counted and compared
-    unconfirmed = _run(gen_dir, [dict(row, authority_pointer=[]) for row in expected])
-    assert (
-        "expected.flows.account.count",
-        checks.BLOCKER_REGRESSION,
-        "A1|ITD",
-    ) in _expected_findings(unconfirmed)
 
 
 # ----------------------------- L6a fix round 1: the skip is exact, never a coarser key
@@ -654,8 +495,6 @@ def test_count_aggregate_never_counts_the_flow_trace_of_a_skipped_blocked_row(
 # the whole key, is an account-level view like any other: it is still compared with
 # the oracle.  Skipping by (account, strategy, effective_start) alone hid its
 # contradiction with the oracle without a single finding (Kimi lane-eps-r0).
-
-FUNDED_NEXT_TO_BLOCKED_ROW = 4  # three good rows, the blocked row, then this one
 
 
 def _funded_beside_blocked_report(
@@ -711,17 +550,6 @@ def _funded_beside_blocked_world(
     return _run(gen_dir, _oracle(("A1",), census_sha=sha), repo)
 
 
-def _funded_twr_findings(findings: list[checks.Finding]) -> list[tuple[str, str, Any]]:
-    """The twr.account regressions that point at the funded row's own ``twr``."""
-
-    return [
-        (f.klass, f.json_path, f.observed["value"])
-        for f in findings
-        if f.check_id == "expected.twr.account"
-        and f.json_path == f"$.twr_mwr[{FUNDED_NEXT_TO_BLOCKED_ROW}].twr"
-    ]
-
-
 def test_funded_row_beside_a_confirmed_blocked_row_that_agrees_is_clean(
     tmp_path: Path,
 ) -> None:
@@ -730,72 +558,6 @@ def test_funded_row_beside_a_confirmed_blocked_row_that_agrees_is_clean(
     findings = _funded_beside_blocked_world(tmp_path, "0.1")
     assert _expected_findings(findings) == []
     assert _census_findings(findings) == []
-
-
-@pytest.mark.parametrize("funded_manifest_first", [False, True], ids=["m_b_f", "m_f_b"])
-def test_funded_row_sharing_account_strategy_and_start_is_still_compared(
-    tmp_path: Path, funded_manifest_first: bool
-) -> None:
-    """L6a fix 1a (fail-before): the funded row's twr contradiction is not hidden.
-
-    The funded epoch shares (account, strategy, effective_start) with the confirmed
-    blocked epoch and ends elsewhere.  Its published twr contradicts the oracle: the
-    regression fires on that row, whichever order the panel lists the two manifest
-    rows in.  Mutation MA-10 (the skip keyed by the three-part key again) turns this
-    red.
-    """
-
-    findings = _funded_beside_blocked_world(
-        tmp_path, "0.99", funded_manifest_first=funded_manifest_first
-    )
-    assert _funded_twr_findings(findings) == [
-        (
-            checks.BLOCKER_REGRESSION,
-            f"$.twr_mwr[{FUNDED_NEXT_TO_BLOCKED_ROW}].twr",
-            "0.99",
-        )
-    ]
-    assert _census_findings(findings) == []
-
-
-def test_only_the_funded_rows_contradiction_is_reported_beside_a_confirmed_blocked_row(
-    tmp_path: Path,
-) -> None:
-    """L6a fix 1a (fail-before): one finding, the funded row's; none for the blocked row."""
-
-    findings = _funded_beside_blocked_world(tmp_path, "0.99")
-    assert [
-        (f.check_id, f.klass, f.entity, f.json_path)
-        for f in findings
-        if f.check_id.startswith("expected.")
-    ] == [
-        (
-            "expected.twr.account",
-            checks.BLOCKER_REGRESSION,
-            "A1|ITD",
-            f"$.twr_mwr[{FUNDED_NEXT_TO_BLOCKED_ROW}].twr",
-        )
-    ]
-
-
-def test_funded_row_sharing_the_whole_key_with_a_blocked_row_is_still_compared(
-    tmp_path: Path,
-) -> None:
-    """L6a fix 1a (fail-before): the skip is of the blocked row, not of its key.
-
-    A row that is not itself a blocked admission is never skipped, even when it
-    repeats the blocked row's account, strategy, start and end.  Mutation MA-11 (the
-    four-part key without the blocked-row test) turns this red.
-    """
-
-    findings = _funded_beside_blocked_world(tmp_path, "0.99", effective_end=BLOCKED_END)
-    assert _funded_twr_findings(findings) == [
-        (
-            checks.BLOCKER_REGRESSION,
-            f"$.twr_mwr[{FUNDED_NEXT_TO_BLOCKED_ROW}].twr",
-            "0.99",
-        )
-    ]
 
 
 def _closed_funded_beside_blocked(spec: Spec) -> None:
@@ -845,71 +607,6 @@ def _closed_funded_beside_blocked(spec: Spec) -> None:
     spec.panel.append(panel)
 
 
-def test_multi_epoch_flow_aggregates_keep_a_funded_row_sharing_the_blocked_start(
-    tmp_path: Path,
-) -> None:
-    """L6a fix 1a (fail-before): the aggregates skip the blocked manifest row only.
-
-    A1's funded epochs hold one 10 deposit (net 10, one trace event), the oracle's
-    net flow and count over them.  The funded manifest row shares account, strategy
-    and start with the confirmed blocked one, so skipping the manifest by the
-    three-part key dropped the deposit from both aggregates (net 0, count 0).
-    """
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-    spec = _blocked_epochs(["A1"])
-    _closed_funded_beside_blocked(spec)
-    gen_dir = build(tmp_path / "gen", spec)
-    expected = [
-        {**row, "expected": "10" if row["metric_id"] == "flows.account.net" else "1"}
-        for row in _oracle(("A1",), census_sha=sha)
-        if row["metric_id"] in ("flows.account.net", "flows.account.count")
-    ]
-    assert _expected_findings(_run(gen_dir, expected, repo)) == []
-    # the control: unconfirmed, the blocked epoch's empty views enter the comparison
-    unconfirmed = _run(gen_dir, [dict(row, authority_pointer=[]) for row in expected])
-    assert _expected_findings(unconfirmed) != []
-
-
-def test_a_manifest_row_blocked_in_only_one_status_is_not_skipped(
-    tmp_path: Path,
-) -> None:
-    """L6a fix 1a (fail-before): the panel row is skipped only when it says blocked twice.
-
-    The report row is a confirmed blocked epoch, but its panel row has a funded
-    status: report and panel disagree about the epoch, and the multi-epoch net flow
-    shows it (the row has no net capital).  Skipping the panel row by the key alone
-    hid that.  Mutation MA-14 (either status will do) turns this red.
-    """
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-
-    def half_blocked(panel: dict[str, Any]) -> None:
-        for row in panel["account_manifest"]["rows"]:
-            if row.get("admission_status") == "BLOCKED":
-                row["status"] = "OK"
-
-    spec = _blocked_epochs(["A1"])
-    spec.report.insert(0, _closed_funded_epoch)
-    spec.panel.extend([_closed_funded_manifest_row, half_blocked])
-    gen_dir = build(tmp_path / "gen", spec)
-    expected = [
-        row
-        for row in _oracle(census_sha=sha)
-        if row["metric_id"] in ("flows.account.net", "flows.account.count")
-    ]
-    findings = _run(gen_dir, expected, repo)
-    assert (
-        "expected.flows.account.net",
-        checks.BLOCKER_REGRESSION,
-        "A1|ITD",
-    ) in _expected_findings(findings)
-
-
 # --------------- L6a fix round 1: the window recompute is not stopped by a blocked row
 #
 # When no view of an account covers the oracle's ITD window (a closed funded epoch
@@ -947,34 +644,6 @@ def _closed_funded_world(
     return _run(gen_dir, rows, repo)
 
 
-def test_a_closed_funded_epoch_beside_a_confirmed_blocked_row_is_compared(
-    tmp_path: Path,
-) -> None:
-    """L6a fix 1a (fail-before): Kimi's world, where the funded epoch is closed.
-
-    No single view is the oracle's ITD window, so TWR and MWR are recomputed from the
-    account's epochs with the confirmed blocked epoch left out, and the funded
-    epoch's contradictions are blockers, like the flow aggregates'.  Before the
-    window recompute skipped the blocked epoch they were NOT_READY, and on fc96fd6
-    the confirmed census hid all four.  Mutation MY-1 turns this red.
-    """
-
-    findings = _closed_funded_world(tmp_path)
-    found = [f for f in findings if f.check_id.startswith("expected.")]
-    assert sorted((f.check_id, f.klass) for f in found) == [
-        ("expected.flows.account.count", checks.BLOCKER_REGRESSION),
-        ("expected.flows.account.net", checks.BLOCKER_REGRESSION),
-        ("expected.mwr.account", checks.BLOCKER_REGRESSION),
-        ("expected.twr.account", checks.BLOCKER_REGRESSION),
-    ]
-    for finding in found:
-        if finding.check_id in ("expected.twr.account", "expected.mwr.account"):
-            assert finding.observed["view"].startswith("recomputed:")
-    # the chain is the closed funded epoch (row 4) and the current one (row 0)
-    twr = next(f for f in found if f.check_id == "expected.twr.account")
-    assert twr.observed["view"] == "recomputed:twr_mwr[4].twr x twr_mwr[0].twr"
-
-
 def test_a_confirmed_blocked_epoch_does_not_stop_the_twr_recompute(
     tmp_path: Path,
 ) -> None:
@@ -986,150 +655,6 @@ def test_a_confirmed_blocked_epoch_does_not_stop_the_twr_recompute(
 
     findings = _closed_funded_world(tmp_path, metric="twr.account", expected="0.65")
     assert _expected_findings(findings) == []
-
-
-def test_the_strategy_level_mwr_recompute_skips_a_confirmed_blocked_row(
-    tmp_path: Path,
-) -> None:
-    """N29 (reverses the L6a boundary): the strategy MWR leaves a confirmed blocked epoch out.
-
-    A strategy's MWR pools its funded epochs and the oracle excludes the assignment-only
-    epochs (R2), so the blocked epoch, which publishes no cash flows, no longer makes
-    the recompute decline (it did, l0-design 5.1, and the smoke9 tt-portfolio row stayed
-    NOT_READY).  The recomputed pooled value agrees with itself and a wrong oracle value
-    is a regression.  Mutation: the skip removed from ``mwr.strategy`` turns the first
-    assertion red.  The real six-row tt-portfolio shape is in
-    test_n36_n29_strategy_expected_views.py.
-    """
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-    gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
-    pointer = [{"path": CENSUS_CONTRACT, "sha256": sha}]
-
-    def row(value: str) -> dict[str, Any]:
-        return {
-            "metric_id": "mwr.strategy",
-            "entity": "beta",
-            "window": "ITD",
-            "as_of": CUTOFF,
-            "expected": value,
-            "authority_pointer": pointer,
-        }
-
-    context = checks.Context(
-        gen=load_generation(gen_dir),
-        cutoff=checks.to_date(CUTOFF) or checks.date.today(),
-        cutoff_source="test",
-        expected=[row("0.09")],
-    )
-    context.repo_root = repo
-    recomputed = checks.recompute_metric(
-        context, "mwr.strategy", "beta", (None, checks.to_date(CUTOFF)), None
-    )
-    assert len(recomputed) == 1
-    pooled = str(recomputed[0].value)
-    assert _expected_findings(_run(gen_dir, [row(pooled)], repo)) == []
-    assert _expected_findings(_run(gen_dir, [row("0.09")], repo)) == [
-        ("expected.mwr.strategy", checks.BLOCKER_REGRESSION, "beta|ITD")
-    ]
-
-
-def test_the_strategy_level_twr_recompute_does_not_skip_a_confirmed_blocked_row(
-    tmp_path: Path,
-) -> None:
-    """M5: the blocked-epoch skip is scoped to ``mwr.strategy`` exactly, not ``twr.strategy``.
-
-    ``twr.strategy`` reads only ``strategy_returns`` (the daily series) via
-    ``splice_window``, which has no dependency on ``twr_rows``/census state at all; the
-    only place ``epochs``/``skip_blocked`` can matter for ``twr.strategy`` is computing
-    the ITD boundary from ``min(epoch_starts)``.  An ordinary ``BLOCKED_ADMISSION`` row
-    always publishes a null ``observed_start`` (L6a), so it is excluded from
-    ``epoch_starts`` regardless of ``skip_blocked`` — the naively-suggested mutation
-    (``skip_blocked = True`` unconditionally) is a verified no-op against every existing
-    fixture, this test included, unless the blocked row itself carries a non-null
-    ``observed_start`` earlier than the real epoch's.  This fixture gives it one
-    (2025-01-01, before beta's real 2025-09-10 start) plus an extra daily return
-    (2025-03-01) that only enters the compound if that earlier date is honored as the
-    boundary, so a wrongly-applied skip changes the recomputed *value*, not just its
-    absence/presence.
-
-    Mutation: ``skip_blocked = metric_id != "twr.strategy"`` weakened to
-    ``skip_blocked = True`` turns this red (boundary jumps from 2025-01-01 to
-    2025-09-10, value from 0.155 to 0.1, verified directly against
-    ``recompute_metric`` on the real 70ff9a3 code vs. the mutated code before writing
-    this test).
-
-    The good fixture's ``strategy_summary`` carries beta's direct
-    ``account_live_cumulative_return`` view, which ``resolve_metric`` returns before
-    ``recompute_metric`` is ever reached; beta's entry is dropped here so the expected-
-    row check path actually exercises the recompute (and its ``skip_blocked`` guard).
-    """
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-    early_observed_start = "2025-01-01"
-    extra_return_day = "2025-03-01"
-
-    def report(document: dict[str, Any]) -> None:
-        document["strategy_summary"] = [
-            row for row in document["strategy_summary"] if row["strategy_id"] != "beta"
-        ]
-        row = _blocked_twr_row("A1")
-        row["observed_start"] = early_observed_start
-        row["observed_end"] = BLOCKED_END
-        document["twr_mwr"].append(row)
-        document["strategy_returns"].append(
-            {
-                "strategy_id": "beta",
-                "date": extra_return_day,
-                "return": "0.05",
-                "evidence_layer": "ACCOUNT_LIVE",
-            }
-        )
-
-    def panel(document: dict[str, Any]) -> None:
-        document["account_manifest"]["rows"].append(_blocked_manifest_row("A1"))
-        document["counts"]["twr_rows"] += 1
-
-    gen_dir = build(tmp_path / "gen", Spec(report=[report], panel=[panel]))
-    pointer = [{"path": CENSUS_CONTRACT, "sha256": sha}]
-
-    blocked_row = _blocked_twr_row("A1")
-    blocked_row["observed_start"] = early_observed_start
-    blocked_row["observed_end"] = BLOCKED_END
-
-    def row(value: str) -> dict[str, Any]:
-        return {
-            "metric_id": "twr.strategy",
-            "entity": "beta",
-            "window": "ITD",
-            "as_of": CUTOFF,
-            "expected": value,
-            "authority_pointer": pointer,
-        }
-
-    context = checks.Context(
-        gen=load_generation(gen_dir),
-        cutoff=checks.to_date(CUTOFF) or checks.date.today(),
-        cutoff_source="test",
-        expected=[row("0.1")],
-    )
-    context.repo_root = repo
-    assert checks.blocked_epochs(context).skips_report_row(blocked_row)
-    recomputed = checks.recompute_metric(
-        context, "twr.strategy", "beta", (None, checks.to_date(CUTOFF)), None
-    )
-    assert len(recomputed) == 1
-    assert recomputed[0].start == checks.to_date(early_observed_start)
-    value = str(recomputed[0].value)
-    assert value == "0.155"
-    assert _expected_findings(_run(gen_dir, [row(value)], repo)) == []
-    assert _expected_findings(_run(gen_dir, [row("0.1")], repo)) == [
-        ("expected.twr.strategy", checks.BLOCKER_REGRESSION, "beta|ITD")
-    ]
 
 
 def test_the_flow_recompute_never_counts_the_trace_of_a_skipped_blocked_row(
@@ -1389,56 +914,6 @@ def test_a_funded_epoch_keeps_its_flows_beside_a_blocked_one_in_either_manifest_
     findings = _recut_run(tmp_path, spec, FLOW_ORACLE)
     assert _row_findings(findings) == []
     assert _census_findings(findings) == []
-
-
-@MANIFEST_ORDERS
-@pytest.mark.parametrize("variant", list(RECUT_ENDS))
-def test_an_unconfirmed_blocked_epoch_is_compared_with_its_own_panel_row(
-    tmp_path: Path, funded_first: bool, variant: str
-) -> None:
-    """L6a fix 2 (fail-before): the blocked report row reads the blocked panel row.
-
-    Without the census the blocked epoch is an account view like any other: its report
-    row is compared with the oracle beside ITS OWN panel row (empty: no net, no trace),
-    never the funded row's, whichever of the two is listed last.
-    """
-
-    spec = _recut_spec(funded_first=funded_first, end=RECUT_ENDS[variant])
-    findings = _recut_run(tmp_path, spec, FLOW_ORACLE, confirmed=False)
-    blocked = 4 if funded_first else 3
-    paths = {f.json_path for f in findings if f.check_id.startswith("expected.flows")}
-    assert f"$.account_manifest.rows[{blocked}]" in paths
-    assert f"$.account_manifest.rows[{blocked}].capital_flow_trace" in paths
-
-
-@MANIFEST_ORDERS
-def test_the_funded_rows_own_panel_row_is_the_one_compared_with_the_oracle(
-    tmp_path: Path, funded_first: bool
-) -> None:
-    """L6a fix 2 (fail-before): the panel view of a funded row is its own row's.
-
-    The funded epoch's report twr and its own manifest row both contradict the oracle
-    (0.99 against 0.1): two regressions, the second at the funded manifest row's own
-    position.  Funded first, the report row used to read the blocked row (none, at the
-    blocked row's position).
-    """
-
-    spec = _recut_spec(
-        funded_first=funded_first,
-        end=None,
-        report=_recut_report(None, twr="0.99"),
-        manifest=_recut_manifest(None, linked="0.99"),
-    )
-    findings = _recut_run(tmp_path, spec, {"twr.account": "0.1"})
-    own = 3 if funded_first else 4
-    assert sorted(
-        (f.json_path, f.observed["value"])
-        for f in findings
-        if f.check_id == "expected.twr.account"
-    ) == [
-        (f"$.account_manifest.rows[{own}].observation_linked_return", "0.99"),
-        ("$.twr_mwr[4].twr", "0.99"),
-    ]
 
 
 @MANIFEST_ORDERS
@@ -1782,45 +1257,6 @@ def test_an_open_epoch_whose_nav_implies_an_unrecorded_flow_is_still_named(
         for f in findings
         if f.check_id == "returns.implied_unrecorded_flows"
     ] == [(f"A1|alpha|{START}", Decimal("50.00"))]
-
-
-@MANIFEST_ORDERS
-def test_an_open_epochs_current_value_is_compared_with_the_account_oracle(
-    tmp_path: Path, funded_first: bool
-) -> None:
-    """L6a fix 2 (fail-before): capital.account.cutoff reads every open manifest row.
-
-    The open alpha epoch's manifest row says 1150 where the oracle says 1100.  Funded
-    first, the blocked row replaced it and the contradiction went unseen.
-    """
-
-    def reprice(panel: dict[str, Any]) -> None:
-        _funded_alpha(panel["account_manifest"]["rows"])["current_value"] = "1150"
-
-    spec = _alpha_recut_spec(funded_first=funded_first)
-    spec.panel.append(reprice)
-    oracle = [
-        {
-            "metric_id": "capital.account.cutoff",
-            "entity": "A1",
-            "as_of": CUTOFF,
-            "expected": "1100",
-            "authority_pointer": [],
-        }
-    ]
-    findings = _run_spec(tmp_path, spec, oracle)
-    own = 0 if funded_first else 1
-    assert [
-        (f.klass, f.json_path, f.observed["value"])
-        for f in findings
-        if f.check_id == "expected.capital.account.cutoff"
-    ] == [
-        (
-            checks.BLOCKER_REGRESSION,
-            f"$.account_manifest.rows[{own}].current_value",
-            "1150",
-        )
-    ]
 
 
 @MANIFEST_ORDERS
@@ -3040,23 +2476,6 @@ def test_an_entry_whose_bounded_by_cannot_give_a_date_is_an_invariant_blocker(
     assert result["account"] == BLOCKERS
 
 
-def test_without_an_expected_baseline_nothing_is_reclassified(tmp_path: Path) -> None:
-    """L6c (fail-before): the oracle is the authority; the block is still checked."""
-
-    consistent = _l6c_run(tmp_path / "consistent", CONSISTENT, None)
-    assert consistent == {"account": BLOCKERS, "lens": BLOCKERS, "bound": []}
-    inconsistent = _bounds_block(
-        [_bound_strategy("alpha")],
-        [_bound_entry("account_summary", "A1", "as_of_date", day="2026-09-02")],
-        cutoff="2026-09-18",
-    )
-    result = _l6c_run(tmp_path / "inconsistent", inconsistent, None)
-    assert result["bound"] == [
-        (checks.BLOCKER_AUTHORITY, "alpha"),
-        (checks.BLOCKER_INVARIANT, "account_summary|A1"),
-    ]
-
-
 @pytest.mark.parametrize(
     "block",
     [
@@ -3454,7 +2873,6 @@ def _real_context() -> checks.Context:
         SimpleNamespace(report={}, panel={}),  # type: ignore[arg-type]
         date.fromisoformat(baseline["cutoff"]),
         "test",
-        expected=baseline["metrics"],
     )
 
 

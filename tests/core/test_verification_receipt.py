@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 import json
 import multiprocessing
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -1020,3 +1021,25 @@ def test_a_pdf_text_child_is_covered_by_the_hash_of_the_pdf_and_of_the_program(
         ["other", "-layout", "x.pdf", "-"],
     ):
         assert vr.file_reader_child(refused) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows device namespace")
+def test_device_namespace_paths_are_not_recorded_as_inputs(
+    world, monkeypatch: pytest.MonkeyPatch
+):
+    """A child's pipe name is new on every run: recorded, refresh mode can never match."""
+
+    runs: list[int] = []
+
+    def compute() -> dict[str, object]:
+        runs.append(1)
+        os.path.exists(rf"\\.\pipe\qe-test-{os.getpid()}-{len(runs)}")
+        with open(os.devnull, "rb"):
+            pass
+        return {"status": "PASS"}
+
+    _run(world, "device", compute)
+    monkeypatch.setenv(vr.MODE_ENV, "refresh")
+    _run(world, "device", compute)
+    (receipt,) = vr.receipt_directory(world["state"]).glob("device-*.json")
+    assert r"\\\\.\\" not in receipt.read_text(encoding="utf-8")

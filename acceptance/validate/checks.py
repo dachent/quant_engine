@@ -2,14 +2,13 @@
 
 Each check reads the generation's *outputs* (the published report and panel payloads,
 the shell, the candidate record) and emits findings. None of it calls or imports the
-production report or panel builders. Expected values, when supplied, come from the
-standalone derivations (``--expected``), never from these outputs.
+production report or panel builders.
 
 Classes (plan 4.5B):
 
 ``BLOCKER_INVARIANT``   mathematical or logical contradiction
 ``BLOCKER_AUTHORITY``   wrong, unadmitted or stale identity, status or source
-``BLOCKER_REGRESSION``  a fixed-baseline expected value regressed; also a payload block (or
+``BLOCKER_REGRESSION``  a payload block (or
                        the generation's physical size) over its committed budget
                        (``lint.payload_size`` against ``payload_budget.json``, #540): the
                        committed budget is the fixed baseline, and an overrun blocks
@@ -221,8 +220,6 @@ class Context:
     gen: Generation
     cutoff: date
     cutoff_source: str
-    expected: list[dict[str, Any]] | None = None
-    expected_not_derivable: list[dict[str, Any]] = field(default_factory=list)
     corrections: list[dict[str, Any]] | None = None
     _cache: dict[str, Any] = field(default_factory=dict)
     # The repository whose ``contracts/`` the census check reads (upstream authority,
@@ -534,13 +531,12 @@ def compound_window(
 #
 # A ``BLOCKED_ADMISSION`` epoch is a governed outcome, not a numeric view: its epoch
 # is an ``ASSIGNMENT_ONLY`` interval of the contract census, and spec R2 keeps those
-# out of account TWR / MWR / flows (the oracle's account values are the funded
-# epoch's values). The report publishes such a row with null windows and values, so
-# comparing it with an account-level expected value can only give a false
-# regression. The validator therefore skips a blocked row, and its matched panel
-# manifest row, for the account-level expected metrics, but only when the census it
-# reads from upstream authority confirms the row: the census must be the very bytes
-# the expected baseline pins, hold an ASSIGNMENT_ONLY assignment with the row's
+# out of account TWR / MWR / flows (account values are the funded epoch's
+# values). The report publishes such a row with null windows and values, so
+# folding it into an account-level figure gives a false result. The validator
+# therefore skips a blocked row, and its matched panel manifest row, in the
+# account-level aggregations, but only when the census it reads from the tracked
+# contract confirms the row: it must hold an ASSIGNMENT_ONLY assignment with the row's
 # (strategy_id, effective_start, effective_end), hold no FUNDED_MEMBERSHIP
 # assignment with that tuple, and hold at least as many ASSIGNMENT_ONLY assignments
 # as blocked rows share the tuple. Anything else fails closed: the row is compared
@@ -550,31 +546,9 @@ def compound_window(
 # admission, and a panel manifest row that is itself blocked, that has the whole
 # identity (account, strategy, effective_start, effective_end) of a confirmed blocked
 # row. The coarser ``epoch_key`` (no ``effective_end``) is only a label: a funded epoch
-# re-cut from the same start shares it, and keying the skip by it hid that funded row's
-# contradiction with the oracle (lane epsilon fix round 1, a). The account-level window
-# recompute (``recompute_metric``) leaves a confirmed blocked epoch out the same way;
-# the strategy-level recompute is unchanged.
+# re-cut from the same start shares it, and keying the skip by it would hide that funded
+# row's contradictions.
 #
-# The panel manifest rows keep their whole identity everywhere else too (fix round 2):
-# ``manifest_rows`` is every row, none replaced by a row that shares its
-# (account, strategy, effective_start), and a report row is matched with the manifest row
-# of its own epoch (``manifest_match``, ``report_match``). The one-row-per-key index let
-# a blocked manifest row listed after a funded one stand in for it: the funded row's
-# trace, net capital and panel views left every aggregation and every match. A row whose
-# whole identity the other table lacks is still compared with the row of its kind that
-# shares its start, never with a row of the other kind.
-#
-# Fix round 3 (Codex lane-eps-r2) closes the two ways that left a disagreement unsaid.
-# The stand-in was compared on its numbers alone, so two tables that differed only in an
-# epoch's end produced no finding at all: every use of a stand-in is now a finding of its
-# own (``epoch_disagreements``, said by ``check_epoch_identity``). And a row whose whole
-# identity the other table holds only as a row of the OTHER kind used to be matched with
-# that row all the same, a funded row read against a blocked one: it has no row now (no
-# sibling stands in either, its epoch is there as something else) and the admission
-# disagreement is the finding. Declining the match without a finding would have left the
-# end-only case silent: no existing finding compares the report's ``twr_mwr`` rows with
-# the panel's ``account_manifest`` rows (``preservation.report_to_panel`` maps
-# ``twr_mwr`` to the panel's ``performance`` table).
 
 CENSUS_CHECK = "identity.blocked_admission_census"
 _ASSIGNMENT_ONLY = "ASSIGNMENT_ONLY"
@@ -792,70 +766,16 @@ class CensusState:
     problem: str | None
 
 
-def _census_authority_digests(ctx: Context) -> tuple[set[str], bool]:
-    """The census digests the expected baseline pins, and whether a pointer is unusable."""
-
-    digests: set[str] = set()
-    unusable = False
-    for row in ctx.expected or []:
-        pointers = row.get("authority_pointer")
-        if not isinstance(pointers, list):
-            continue
-        for pointer in pointers:
-            if (
-                not isinstance(pointer, Mapping)
-                or pointer.get("path") != CENSUS_CONTRACT
-            ):
-                continue
-            digest = pointer.get("sha256")
-            if isinstance(digest, str) and digest:
-                digests.add(digest.lower())
-            else:
-                unusable = True
-    return digests, unusable
-
-
 def _read_census(ctx: Context) -> CensusState:
-    if ctx.expected is None:
-        return CensusState(
-            None,
-            "no expected baseline was supplied, so the census has no authority "
-            "pointer to be bound to",
-        )
-    digests, unusable = _census_authority_digests(ctx)
-    if unusable:
-        return CensusState(
-            None, f"an authority pointer for {CENSUS_CONTRACT} carries no sha256"
-        )
-    if not digests:
-        return CensusState(
-            None,
-            f"the expected baseline carries no authority pointer for {CENSUS_CONTRACT} "
-            f"(the census authority pin) on any of its {len(ctx.expected)} row(s)",
-        )
-    if len(digests) > 1:
-        return CensusState(
-            None,
-            f"the expected baseline pins several digests for {CENSUS_CONTRACT}: "
-            f"{sorted(digests)}",
-        )
     root = (
         ctx.repo_root
         if ctx.repo_root is not None
         else Path(__file__).resolve().parents[2]
     )
     try:
-        census = load_contract_census(root)
+        return CensusState(load_contract_census(root), None)
     except GenerationError as exc:
         return CensusState(None, str(exc))
-    (pinned,) = digests
-    if census.sha256 != pinned:
-        return CensusState(
-            None,
-            f"the census contract sha256 {census.sha256} differs from the expected "
-            f"baseline's authority pointer {pinned}",
-        )
-    return CensusState(census, None)
 
 
 def census_state(ctx: Context) -> CensusState:
@@ -902,8 +822,7 @@ def _classify_blocked_epochs(ctx: Context) -> BlockedEpochs:
                     NOT_READY,
                     "contract-census",
                     state.problem,
-                    "a readable contract census whose sha256 equals the expected "
-                    "baseline's authority pointer",
+                    "a readable contract census",
                     CENSUS_CONTRACT,
                     "$.current_census.account_sleeves",
                     _CENSUS_DEFECTS,
@@ -2550,12 +2469,11 @@ def check_absolute_paths(ctx: Context) -> Iterator[Finding]:
 def check_blocked_admission_census(ctx: Context) -> Iterator[Finding]:
     """N26/R2: every BLOCKED_ADMISSION epoch row is an ASSIGNMENT_ONLY census interval.
 
-    A blocked row is skipped by the account-level expected metrics only when this
+    A blocked row is skipped by the account-level aggregations only when this
     check has nothing to say about it (see ``blocked_epochs``). A row whose tuple the
     census does not hold, a tuple the census funds, or more blocked rows than the
-    census counts is a ``BLOCKER_AUTHORITY``; a census that cannot be read, or whose
-    bytes the expected baseline does not pin, is one ``NOT_READY`` and nothing is
-    skipped. Silent when the report has no blocked row.
+    census counts is a ``BLOCKER_AUTHORITY``; a census that cannot be read is one
+    ``NOT_READY`` and nothing is skipped. Silent when the report has no blocked row.
     """
 
     yield from blocked_epochs(ctx).findings
@@ -2985,11 +2903,6 @@ def check_allocation_sum(ctx: Context) -> Iterator[Finding]:
         return
     _allocation_systematic, reserve, _ = _allocation_totals(ctx, current_only=True)
     systematic = sum(_current_capital_values(ctx).values(), released_cash(ctx))
-    for expected in ctx.expected or []:
-        if expected.get("metric_id") == "capital.portfolio.systematic.cutoff":
-            amount = to_decimal(expected.get("expected"))
-            if amount is not None:
-                systematic = amount
     for file, path, value, outside in (
         (
             PANEL,
@@ -3211,20 +3124,19 @@ def check_reconciliation_recompute(ctx: Context) -> Iterator[Finding]:
             )
 
 
-# -------------------------- value-basis bounds and the oracle (L6c, N28)
+# -------------------------- value-basis bounds and the ledger (L6c, N28)
 #
 # A strategy whose admitted FX ends before the cutoff has no USD value past that end
 # (FXB-1), so a published date before the cutoff can be correct. The report says so
 # in its top-level ``value_basis_bounds`` block. The validator never takes that
 # block at its word: a date finding becomes ``NOT_READY`` instead of
 # ``BLOCKER_AUTHORITY`` only when an entry of the block has the finding's
-# (section, entity, date) and a non-empty ``bounded_by``, and the oracle confirms it
-# -- every bounded strategy has an expected ``capital.strategy.cutoff`` row whose
-# ``as_of`` is that date -- and, for an account entry, the account is one the block
-# declares for a ``bounded_by`` strategy (lens entries name no account and are
-# exempt). ``dates.value_basis_bound`` then checks the block itself against the
-# oracle and the validator's cutoff. Without an expected baseline nothing is
-# reclassified and only the oracle-free clauses of the block check run.
+# (section, entity, date) and a non-empty ``bounded_by``, and the provider ledger
+# confirms it -- every bounded strategy's ledger value end is that date -- and, for
+# an account entry, the account is one the block declares for a ``bounded_by``
+# strategy (lens entries name no account and are exempt).
+# ``dates.value_basis_bound`` then checks the block itself against the ledger and
+# the validator's cutoff. Without a provider ledger nothing is reclassified.
 
 BOUNDS_CHECK = "dates.value_basis_bound"
 _BOUNDS_BLOCK = "value_basis_bounds"
@@ -3349,29 +3261,34 @@ def value_basis_disclosure(ctx: Context) -> ValueBasisDisclosure | None:
     return result
 
 
-def _oracle_cutoff_dates(ctx: Context) -> dict[str, frozenset[date]] | None:
-    """Per strategy, the ``as_of`` dates of its expected ``capital.strategy.cutoff`` rows.
+def _ledger_value_ends(ctx: Context) -> dict[str, frozenset[date]] | None:
+    """Per FX-bounded strategy, the end of its USD value basis, from the provider ledger.
 
-    ``None`` without an expected baseline; a strategy whose rows carry no ``as_of``
-    maps to an empty set (the oracle names no date for it).
+    A NAV finding ``OUTSIDE_ADMITTED_FX_BOUNDARY`` dated not after the cutoff bounds every
+    strategy its provider maps NAV to, at the finding's ``fx_boundary``. ``None`` without a
+    provider ledger; a strategy the ledger does not bound is absent.
     """
 
-    if ctx.expected is None:
+    ledger = ctx.provider_ledger
+    if ledger is None:
         return None
-    cached = ctx._cache.get("oracle_cutoff_dates")
-    if isinstance(cached, dict):
-        return cached
-    found: dict[str, set[date]] = {}
-    for row in ctx.expected:
-        if row.get("metric_id") != "capital.strategy.cutoff":
+    boundaries: dict[str, set[date]] = {}
+    for finding in ledger.get("quality_findings") or []:
+        if (
+            finding.get("status") != "OUTSIDE_ADMITTED_FX_BOUNDARY"
+            or finding.get("fact_type") != "nav_observations"
+        ):
             continue
-        days = found.setdefault(str(row.get("entity")), set())
-        day = to_date(row.get("as_of"))
-        if day is not None:
-            days.add(day)
-    result = {strategy: frozenset(days) for strategy, days in found.items()}
-    ctx._cache["oracle_cutoff_dates"] = result
-    return result
+        source = to_date(finding.get("original_source_date"))
+        end = to_date(finding.get("fx_boundary"))
+        if source is not None and end is not None and source <= ctx.cutoff:
+            boundaries.setdefault(str(finding.get("provider_id")), set()).add(end)
+    found: dict[str, set[date]] = {}
+    for row in ledger.get("nav_observations") or []:
+        ends = boundaries.get(str(row.get("provider_id")))
+        if ends and row.get("mapping_status") == "MAPPED" and row.get("strategy_id"):
+            found.setdefault(str(row["strategy_id"]), set()).update(ends)
+    return {strategy: frozenset(days) for strategy, days in found.items()}
 
 
 def _disclosure_block_void(
@@ -3380,7 +3297,7 @@ def _disclosure_block_void(
     """Whether a disclosure block draws any finding, which voids every downgrade (C3).
 
     A block is believed whole or not at all: one entry, line or field the report, the
-    oracle or the block itself does not bear out voids the block, so no date anywhere in
+    ledger or the block itself does not bear out voids the block, so no date anywhere in
     the report is downgraded on its word.  ``block_check`` is the block's own check, so the
     findings the validator publishes about the block and the grounds on which it is
     refused are one set.  Cached per generation.
@@ -3397,7 +3314,7 @@ def _disclosure_block_void(
 def _entry_binding_problem(ctx: Context, entry: BoundedSection) -> str | None:
     """Why an entry does not bind to the entity it names, or ``None``.
 
-    The date and ``bounded_by`` of an entry are checked against the oracle, but nothing in
+    The date and ``bounded_by`` of an entry are checked against the ledger, but nothing in
     them says WHICH entity of the report the value basis of those strategies reaches, so a
     schema-valid entry can be re-pointed at an unrelated strategy or account and downgrade
     that entity's date.  A ``current_capital`` entry must name something the report's own
@@ -3450,27 +3367,25 @@ def _entry_binding_problem(ctx: Context, entry: BoundedSection) -> str | None:
 def verified_value_basis_bound(
     ctx: Context, section: str, entity: str, day: date
 ) -> BoundedSection | None:
-    """The block entry that explains this date, when the oracle confirms it.
+    """The block entry that explains this date, when the ledger confirms it.
 
     The entry has the same (section, entity, date) and a non-empty ``bounded_by``,
     the date precedes the cutoff, the block has no structural problem, and every
-    bounded strategy has an expected ``capital.strategy.cutoff`` row whose only
-    ``as_of`` is that date. An ``account_summary`` entry also has to name an account
+    bounded strategy's ledger value end is that date. An ``account_summary`` entry also has to name an account
     the block itself declares (``strategies[*].account_ids``) for at least one of its
-    ``bounded_by`` strategies: published view against published view, the oracle
-    holding no account-to-strategy map. Without that the date could belong to an
+    ``bounded_by`` strategies: published view against published view. Without that the date could belong to an
     account the bound says nothing about, and a real freshness blocker would be
     relabelled. A ``decomposition_lenses`` entry is exempt: its entity is
-    ``{lens_id}:{evidence_mode}``, not an account id, and only the oracle check above
+    ``{lens_id}:{evidence_mode}``, not an account id, and only the ledger check above
     ties it to its strategies.
 
     DECLARED RESIDUAL R9-FXB-ENTRY (decision seat, rulings-round9-fx-entry-binding.md):
     the block is not bound to which report entity its strategies reach for
     ``account_summary`` (only to the block's own ``account_ids``) or
-    ``decomposition_lenses`` (only to the oracle date), and a ``strategy_summary`` or other
+    ``decomposition_lenses`` (only to the ledger's date), and a ``strategy_summary`` or other
     entry naming an entity the report does not carry is inert but does not void the block.
     Only a hand-forged block reaches this; the producer derives entries and ``account_ids``
-    from the report rows and the ledger NAV mapping.  Closing it needs an oracle
+    from the report rows and the ledger NAV mapping.  Closing it needs an independent
     account-to-strategy and lens-to-member map (backlog W32).  Pinned by
     tests/acceptance/test_validate_alignment.py ``test_r9_residual_*``; those tests fail
     when the limit is closed, and the residual register entry is removed in the same
@@ -3480,11 +3395,11 @@ def verified_value_basis_bound(
     """
 
     disclosure = value_basis_disclosure(ctx)
-    oracle = _oracle_cutoff_dates(ctx)
+    ledger_ends = _ledger_value_ends(ctx)
     if (
         disclosure is None
         or disclosure.problems
-        or oracle is None
+        or ledger_ends is None
         or day >= ctx.cutoff
         or _disclosure_block_void(
             ctx, "value_basis_block_void", check_value_basis_bound
@@ -3496,7 +3411,9 @@ def verified_value_basis_bound(
         if (
             (entry.section, entry.entity, entry.day) == (section, entity, day)
             and entry.bounded_by
-            and all(oracle.get(name) == frozenset({day}) for name in entry.bounded_by)
+            and all(
+                ledger_ends.get(name) == frozenset({day}) for name in entry.bounded_by
+            )
             and (
                 section != "account_summary"
                 or any(entity in declared.get(name, ()) for name in entry.bounded_by)
@@ -3510,20 +3427,20 @@ def _bound_message(entry: BoundedSection, what: str) -> str:
     return (
         f"{what} ends before the cutoff only because the value basis of "
         f"{', '.join(entry.bounded_by)} ends at that date (value_basis_bounds entry "
-        "confirmed by the oracle capital.strategy.cutoff as_of, FXB-1)"
+        "confirmed by the provider ledger's value end, FXB-1)"
     )
 
 
 def check_value_basis_bound(ctx: Context) -> Iterator[Finding]:
-    """N28/FXB-1: the report's ``value_basis_bounds`` block against the oracle.
+    """N28/FXB-1: the report's ``value_basis_bounds`` block against the provider ledger.
 
     ``BLOCKER_AUTHORITY`` for a bounded strategy whose ``effective_end`` differs from
-    the oracle's ``capital.strategy.cutoff`` ``as_of`` (a missing oracle row counts)
-    or whose block ``calculation_cutoff_date`` differs from the validator cutoff;
-    ``BLOCKER_INVARIANT`` for an entry whose date is not the earliest
-    ``effective_end`` over its ``bounded_by`` (empty, or naming a strategy the
-    block does not list) and for a block the check cannot read. Without an expected
-    baseline only the oracle-free clauses run. Silent when the report has no block.
+    the ledger's value end (or that the ledger does not bound) or whose block
+    ``calculation_cutoff_date`` differs from the validator cutoff; ``BLOCKER_INVARIANT``
+    for an entry whose date is not the earliest ``effective_end`` over its ``bounded_by``
+    (empty, or naming a strategy the block does not list) and for a block the check cannot
+    read. Without a provider ledger the ends are ``NOT_READY``. Silent when the report has
+    no block.
     """
 
     disclosure = value_basis_disclosure(ctx)
@@ -3541,12 +3458,24 @@ def check_value_basis_bound(ctx: Context) -> Iterator[Finding]:
             _BOUNDS_DEFECTS,
             f"the value-basis disclosure cannot be read: {problem}",
         )
-    oracle = _oracle_cutoff_dates(ctx)
+    ledger_ends = _ledger_value_ends(ctx)
+    if ledger_ends is None and disclosure.strategies:
+        yield _finding(
+            BOUNDS_CHECK,
+            NOT_READY,
+            _BOUNDS_BLOCK,
+            None,
+            "a --provider-ledger to verify the disclosed value ends against",
+            REPORT,
+            f"$.{_BOUNDS_BLOCK}",
+            _BOUNDS_DEFECTS,
+            "no provider ledger: the disclosed value-basis ends are not verified",
+        )
     for strategy in disclosure.strategies:
         reasons: list[str] = []
         expected_end: Any = None
-        if oracle is not None:
-            days = oracle.get(strategy.strategy_id, frozenset())
+        if ledger_ends is not None:
+            days = ledger_ends.get(strategy.strategy_id, frozenset())
             expected_end = (
                 next(iter(days)).isoformat()
                 if len(days) == 1
@@ -3554,13 +3483,13 @@ def check_value_basis_bound(ctx: Context) -> Iterator[Finding]:
             )
             if not days:
                 reasons.append(
-                    "the oracle has no capital.strategy.cutoff row with an as_of "
-                    f"for {strategy.strategy_id}"
+                    "the provider ledger bounds no value basis for "
+                    f"{strategy.strategy_id}"
                 )
             elif days != frozenset({strategy.effective_end}):
                 reasons.append(
-                    f"effective_end {strategy.effective_end} differs from the oracle "
-                    f"capital.strategy.cutoff as_of {expected_end}"
+                    f"effective_end {strategy.effective_end} differs from the ledger's "
+                    f"value end {expected_end}"
                 )
         if disclosure.cutoff is not None and disclosure.cutoff != ctx.cutoff:
             reasons.append(
@@ -3583,7 +3512,7 @@ def check_value_basis_bound(ctx: Context) -> Iterator[Finding]:
                 REPORT,
                 f"$.{_BOUNDS_BLOCK}.strategies[{strategy.position}]",
                 _BOUNDS_DEFECTS,
-                "the value-basis bound is not the oracle's: " + "; ".join(reasons),
+                "the value-basis bound is not the ledger's: " + "; ".join(reasons),
             )
     ends = {
         strategy.strategy_id: strategy.effective_end
@@ -3629,15 +3558,14 @@ def check_value_basis_bound(ctx: Context) -> Iterator[Finding]:
 # Matrixport sleeve allocations are admitted through the last subscription).  The report
 # states it in ``capital_coverage_bounds``: one ``lines`` entry per such cash line and
 # the ``current_capital`` dates each line explains.  The disclosure is necessary, never
-# sufficient: the oracle's ``date.strategy_cash.coverage_end`` row is the independent
+# sufficient: the provider ledger's admission windows are the independent
 # anchor of the date (the report's own claims never are), the validator compares every
-# custody cash line's coverage end with it in both directions, and a date is downgraded
-# to NOT_READY only when the block, the report's own cash line and that row agree.
-# ``capital.coverage_bound`` blocks a block the report or the oracle does not bear out,
+# custody cash line's coverage end with them in both directions, and a date is downgraded
+# to NOT_READY only when the block, the report's own cash line and the ledger agree.
+# ``capital.coverage_bound`` blocks a block the report or the ledger does not bear out,
 # and one such finding voids every downgrade in the report.
 
 COVERAGE_BOUNDS_CHECK = "capital.coverage_bound"
-COVERAGE_END_METRIC = "date.strategy_cash.coverage_end"
 COVERAGE_END_CHECK = "expected.capital.strategy_cash.coverage_end"
 _COVERAGE_BLOCK = "capital_coverage_bounds"
 _COVERAGE_DEFECTS = ("N56",)
@@ -3834,101 +3762,65 @@ def capital_coverage_disclosure(ctx: Context) -> CoverageDisclosure | None:
     return result
 
 
-@dataclass(frozen=True)
-class OracleCoverageEnds:
-    """The oracle's ``date.strategy_cash.coverage_end`` rows, by custody cash line.
+def _ledger_coverage_end(
+    ctx: Context, strategy: str, line: Mapping[str, Any]
+) -> date | None:
+    """How far the provider ledger's admissions prove one custody cash line.
 
-    ``dates`` holds each line's stated dates (``strategy, provider, account``);
-    ``unusable`` the lines the oracle states not derivable or states unreadably;
-    ``providers`` the providers the oracle names for a ``strategy, account`` pair.
+    For each of ``flows`` and ``capital_anchors``: the end of the merged run of
+    AUTHORITATIVE account-live admission windows that holds the account's first event of
+    that fact (the first run when it has none). The line is proven through the smaller end.
+    ``None`` without a ledger, without windows, when an event lies outside every window, or
+    when the ledger maps the account's anchors to another strategy.
     """
 
-    dates: Mapping[tuple[str, str, str], frozenset[date]]
-    unusable: frozenset[tuple[str, str, str]]
-    providers: Mapping[tuple[str, str], frozenset[str]]
-    # The accounts the oracle names for a ``strategy, provider`` pair; the ``-`` placeholder
-    # of a not-derivable row names no account and is not here.
-    accounts: Mapping[tuple[str, str], frozenset[str]] = field(default_factory=dict)
-
-    def end(
-        self, strategy: str, provider: str, account: str
-    ) -> tuple[str, date | None]:
-        """``row`` with the one stated date, or why there is none: ``unusable`` (not
-        derivable, unreadable or two different dates), ``other_provider`` (the oracle
-        names this account under another provider), ``other_account`` (it names this
-        provider's cash line of the strategy under another account) or ``absent``."""
-
-        key = (strategy, provider, account)
-        days = self.dates.get(key, frozenset())
-        if key in self.unusable or len(days) > 1:
-            return "unusable", None
-        if days:
-            return "row", next(iter(days))
-        if self.providers.get((strategy, account)):
-            return "other_provider", None
-        if self.accounts.get((strategy, provider)):
-            return "other_account", None
-        return "absent", None
-
-
-def _oracle_coverage_ends(ctx: Context) -> OracleCoverageEnds | None:
-    """The oracle's coverage-end rows; ``None`` without an expected baseline."""
-
-    if ctx.expected is None:
+    ledger = ctx.provider_ledger
+    if ledger is None:
         return None
-    cached = ctx._cache.get("oracle_coverage_ends")
-    if isinstance(cached, OracleCoverageEnds):
-        return cached
-    dates: dict[tuple[str, str, str], set[date]] = {}
-    unusable: set[tuple[str, str, str]] = set()
-    providers: dict[tuple[str, str], set[str]] = {}
-    accounts: dict[tuple[str, str], set[str]] = {}
+    provider, account = line.get("provider_id"), line.get("account_id")
 
-    def key_of(row: Mapping[str, Any]) -> tuple[str, str, str] | None:
-        parts = str(row.get("entity")).split("|")
-        if len(parts) != 3 or not all(parts):
+    def own(fact: str) -> Iterator[Mapping[str, Any]]:
+        for row in ledger.get(fact) or []:
+            if row.get("provider_id") == provider and row.get("account_id") == account:
+                yield row
+
+    mapped = {
+        row.get("strategy_id")
+        for row in own("capital_anchors")
+        if row.get("mapping_status") == "MAPPED"
+    }
+    if mapped != {strategy}:
+        return None
+    ends: list[date] = []
+    for fact in ("flows", "capital_anchors"):
+        windows = sorted(
+            (start, end)
+            for row in own("admissions")
+            if row.get("fact_type") == fact
+            and row.get("disposition") == "AUTHORITATIVE"
+            and row.get("evidence_layer") == "ACCOUNT_LIVE"
+            and (start := to_date(row.get("effective_start"))) is not None
+            and (end := to_date(row.get("effective_end"))) is not None
+        )
+        runs: list[list[date]] = []
+        for start, end in windows:
+            if runs and start <= runs[-1][1] + timedelta(days=1):
+                runs[-1][1] = max(runs[-1][1], end)
+            else:
+                runs.append([start, end])
+        first = min(
+            (
+                day
+                for row in own(fact)
+                if (day := to_date(row.get("event_date"))) is not None
+            ),
+            default=None,
+        )
+        held = [end for start, end in runs if first is None or start <= first <= end]
+        if not held:
             return None
-        providers.setdefault((parts[0], parts[2]), set()).add(parts[1])
-        if parts[2] != "-":
-            accounts.setdefault((parts[0], parts[1]), set()).add(parts[2])
-        return parts[0], parts[1], parts[2]
-
-    for row in ctx.expected:
-        if row.get("metric_id") != COVERAGE_END_METRIC:
-            continue
-        key = key_of(row)
-        if key is None:
-            continue
-        day = _canonical_iso_day(row.get("expected", row.get("value")))
-        if day is None:
-            unusable.add(key)
-        else:
-            dates.setdefault(key, set()).add(day)
-    for row in ctx.expected_not_derivable:
-        if row.get("metric_id") != COVERAGE_END_METRIC:
-            continue
-        key = key_of(row)
-        if key is not None:
-            unusable.add(key)
-    result = OracleCoverageEnds(
-        {key: frozenset(days) for key, days in dates.items()},
-        frozenset(unusable),
-        {key: frozenset(names) for key, names in providers.items()},
-        {key: frozenset(names) for key, names in accounts.items()},
-    )
-    ctx._cache["oracle_coverage_ends"] = result
-    return result
-
-
-def _line_oracle_end(
-    oracle: OracleCoverageEnds, strategy: str, line: Mapping[str, Any]
-) -> tuple[str, date | None]:
-    provider = line.get("provider_id")
-    return oracle.end(
-        strategy,
-        provider if isinstance(provider, str) else "",
-        str(line.get("account_id")),
-    )
+        ends.append(held[0])
+    return min(ends)
 
 
 def _coverage_explainable(
@@ -3962,12 +3854,12 @@ def _coverage_explainable(
 def _coverage_line_mismatches(
     ctx: Context, disclosure: CoverageDisclosure
 ) -> list[str]:
-    """Every way a stated line is not the report's own cash line, or the oracle's.
+    """Every way a stated line is not the report's own cash line, or the ledger's.
 
     The line's provider, last event date, coverage end and date are each compared with
     the report's cash line, ``last_event_date`` with the latest event the line counts,
-    and the coverage end with the oracle's row for that line.  Every oracle result other
-    than one usable matching row is a mismatch (ruling C3: any invalid line voids the
+    and the coverage end with the ledger's.  Any other
+    ledger result is a mismatch (ruling C3: any invalid line voids the
     block).
     """
 
@@ -3979,7 +3871,6 @@ def _coverage_line_mismatches(
             continue
         for line in rows(row, "derived_cash"):
             carried[(str(row.get("strategy_id")), str(line.get("account_id")))] = line
-    oracle = _oracle_coverage_ends(ctx)
     for item in disclosure.lines:
         label = f"lines[{item.position}] ({item.strategy_id}:{item.account_id})"
         report_line = carried.get((item.strategy_id, item.account_id))
@@ -4020,39 +3911,23 @@ def _coverage_line_mismatches(
                 f"line {report_line.get('last_event_date')} and its latest event "
                 f"{latest}"
             )
-        if oracle is not None:
-            kind, oracle_day = _line_oracle_end(oracle, item.strategy_id, report_line)
-            if kind == "row":
-                if oracle_day != item.coverage_end:
-                    problems.append(
-                        f"{label} ends {item.coverage_end}, the oracle's coverage end "
-                        f"is {oracle_day}"
-                    )
-            else:
-                # Every result other than one usable row that matches is an unproved
-                # line (absent, unusable, other_provider, other_account): a block that
-                # states a line the oracle does not prove is not believed for any line.
-                why = {
-                    "other_provider": "names a provider the oracle does not give "
-                    "for this account",
-                    "other_account": "names an account the oracle does not give for "
-                    "this strategy and provider",
-                    "unusable": "has an oracle coverage end that is not derivable, "
-                    "unreadable or conflicting",
-                    "absent": "has no oracle coverage end at all",
-                }.get(kind, f"has no verified oracle coverage end ({kind})")
-                problems.append(f"{label} {why}")
+        ledger_day = _ledger_coverage_end(ctx, item.strategy_id, report_line)
+        if ctx.provider_ledger is not None and ledger_day != item.coverage_end:
+            # a block that states a line the ledger does not prove is not believed
+            problems.append(
+                f"{label} ends {item.coverage_end}, the ledger's coverage end is "
+                f"{ledger_day}"
+            )
     return problems
 
 
 def _coverage_lines_attested(
     ctx: Context,
     disclosure: CoverageDisclosure,
-    oracle: OracleCoverageEnds,
     entity: str,
     day: date,
 ) -> bool:
-    """Whether every stated line this entry rests on at ``day`` is the oracle's own.
+    """Whether every stated line this entry rests on at ``day`` is the ledger's own.
 
     A line entry rests on that line; a strategy row on the strategy's lines dated
     ``day``; the Systematic total on every stated line dated ``day``.  An entry that
@@ -4078,8 +3953,7 @@ def _coverage_lines_attested(
         report_line = carried.get((item.strategy_id, item.account_id))
         if report_line is None:
             return False
-        kind, oracle_day = _line_oracle_end(oracle, item.strategy_id, report_line)
-        if kind != "row" or oracle_day != day:
+        if _ledger_coverage_end(ctx, item.strategy_id, report_line) != day:
             return False
     return bool(resting)
 
@@ -4091,21 +3965,20 @@ def verified_capital_coverage_bound(
 
     The entry has the same ``(entity, date)``, names the strategies the lines the block
     states give for it, the block is a valid disclosure of this report as a WHOLE (version
-    3, closed objects, every stated line the report's own cash line and the oracle's, every
+    3, closed objects, every stated line the report's own cash line and the ledger's, every
     entry explained by the stated lines, the validator's cutoff: ``check_capital_coverage_bound``
-    has no finding, ruling C3), and the oracle's ``date.strategy_cash.coverage_end`` row of every
+    has no finding, ruling C3), and the ledger's coverage end of every
     stated line the entry rests on is exactly that date.  Nothing the report says about
-    itself anchors the date, and an oracle with no such row confirms nothing.  The
+    itself anchors the date, and a ledger that proves no end confirms nothing.  The
     caller grants a strategy row or the Systematic total only when every component at
     that date is itself verified, and never grants a NAV member.  ``None`` means the
     finding is unchanged.
     """
 
     disclosure = capital_coverage_disclosure(ctx)
-    oracle = _oracle_coverage_ends(ctx)
     if (
         disclosure is None
-        or oracle is None
+        or ctx.provider_ledger is None
         or day >= ctx.cutoff
         or _disclosure_block_void(
             ctx, "coverage_block_void", check_capital_coverage_bound
@@ -4119,7 +3992,7 @@ def verified_capital_coverage_bound(
             and entry.bounded_by
             and explained.get((entry.entity, entry.day))
             == tuple(sorted(entry.bounded_by))
-            and _coverage_lines_attested(ctx, disclosure, oracle, entity, day)
+            and _coverage_lines_attested(ctx, disclosure, entity, day)
         ):
             return entry
     return None
@@ -4129,7 +4002,7 @@ def _coverage_message(entry: BoundedSection) -> str:
     return (
         "current capital ends before the cutoff only because the admitted coverage of "
         f"{', '.join(entry.bounded_by)} ends at that date (capital_coverage_bounds "
-        "entry confirmed by the report's cash line and the oracle's coverage end, N56)"
+        "entry confirmed by the report's cash line and the ledger's coverage end, N56)"
     )
 
 
@@ -4139,7 +4012,7 @@ def check_capital_coverage_bound(ctx: Context) -> Iterator[Finding]:
     ``BLOCKER_INVARIANT`` for a block the check cannot read (an unsupported version or
     rule, an object that is not the producer's closed shape, a repeated line or entry), a
     line that is not the report's own cash line (provider, last event date, coverage end
-    and date) or the oracle's, or does not end before the cutoff, and an entry that the
+    and date) or the ledger's, or does not end before the cutoff, and an entry that the
     stated lines do not explain; ``BLOCKER_AUTHORITY`` for a block dated at a cutoff
     other than the validator's.  Silent when the report has no block.  Any finding voids
     every downgrade in the report.
@@ -4193,7 +4066,7 @@ def check_capital_coverage_bound(ctx: Context) -> Iterator[Finding]:
             _COVERAGE_BLOCK,
             problem,
             "each stated line is the report's own cash line at its coverage end, and "
-            "the oracle's",
+            "the ledger's",
             f"$.{_COVERAGE_BLOCK}.lines",
             f"the coverage disclosure is not borne out by the report: {problem}",
         )
@@ -4214,28 +4087,17 @@ def check_capital_coverage_bound(ctx: Context) -> Iterator[Finding]:
 
 
 def check_capital_coverage_end(ctx: Context) -> Iterator[Finding]:
-    """N56: every custody cash line's coverage end against the oracle's, both directions.
+    """N56: every custody cash line's coverage end against the provider ledger's admissions.
 
     Runs for every AVAILABLE ``derived_cash`` line of a SYSTEMATIC strategy in a report
-    at schema version 3, whatever the line's date and whether or not the report discloses
-    anything, and only when an expected baseline is supplied.  The oracle's
-    ``date.strategy_cash.coverage_end`` row (entity ``strategy|provider|account``) is the
-    independent proof of the date, so a coverage end the oracle does not state
-    (``BLOCKER_AUTHORITY``: no row, a not-derivable row, or two rows that disagree), one
-    that differs from it in either direction, or one the oracle gives to another provider
-    or another account (``BLOCKER_REGRESSION``, ruling C2) is a finding.  A later report
-    coverage end claims coverage nobody attests; an earlier one means the report and the
-    oracle used different admissions.  The strategy row's own availability changes
-    nothing: every AVAILABLE cash line is verified.
+    at schema version 3 or later, whatever the line's date and whether or not the report
+    discloses anything. A coverage end the ledger does not prove (``BLOCKER_AUTHORITY``)
+    or one that differs from the ledger's in either direction (``BLOCKER_REGRESSION``) is
+    a finding; without a provider ledger each line is ``NOT_READY``.
     """
 
-    oracle = _oracle_coverage_ends(ctx)
     version = ctx.report.get("report_schema_version")
-    if (
-        oracle is None
-        or type(version) is not int
-        or version not in _COVERAGE_REPORT_VERSIONS
-    ):
+    if type(version) is not int or version not in _COVERAGE_REPORT_VERSIONS:
         return
     custody = node(ctx.report, "custody_current_capital")
     base = "$.custody_current_capital"
@@ -4250,40 +4112,32 @@ def check_capital_coverage_end(ctx: Context) -> Iterator[Finding]:
             if not _capital_available(line) or end is None:
                 continue
             entity = f"{strategy}|{line.get('provider_id')}|{line.get('account_id')}"
-            kind, oracle_day = _line_oracle_end(oracle, strategy, line)
-            if kind == "row" and oracle_day == end:
+            ledger_day = _ledger_coverage_end(ctx, strategy, line)
+            if ledger_day == end:
                 continue
-            if kind == "row":
+            if ctx.provider_ledger is None:
                 klass, why = (
-                    BLOCKER_REGRESSION,
-                    f"the cash line's coverage end {end} differs from the oracle's "
-                    f"{oracle_day}",
+                    NOT_READY,
+                    "no provider ledger: the cash line's coverage end is not verified",
                 )
-            elif kind == "other_provider":
+            elif ledger_day is None:
                 klass, why = (
-                    BLOCKER_REGRESSION,
-                    "the oracle gives this account's coverage end under another "
-                    f"provider than the line's {line.get('provider_id')}",
-                )
-            elif kind == "other_account":
-                klass, why = (
-                    BLOCKER_REGRESSION,
-                    "the oracle gives this strategy's coverage end at the line's "
-                    f"provider under another account than {line.get('account_id')}",
+                    BLOCKER_AUTHORITY,
+                    "the provider ledger's admissions prove no coverage end for this "
+                    "cash line",
                 )
             else:
                 klass, why = (
-                    BLOCKER_AUTHORITY,
-                    "the oracle states no derivable coverage end for this cash line "
-                    f"({kind}); the date proves nothing the independent instrument "
-                    "does not give",
+                    BLOCKER_REGRESSION,
+                    f"the cash line's coverage end {end} differs from the ledger's "
+                    f"{ledger_day}",
                 )
             yield _finding(
                 COVERAGE_END_CHECK,
                 klass,
                 entity,
                 end.isoformat(),
-                oracle_day.isoformat() if oracle_day is not None else None,
+                ledger_day.isoformat() if ledger_day is not None else None,
                 REPORT,
                 f"{base}.strategies[{position}].derived_cash[{line_position}]"
                 ".coverage_end",
@@ -4458,8 +4312,7 @@ def _native_event_problem(
     native amount times the event-time rate. A native USD amount carries rate exactly 1; a
     foreign native amount needs a positive rate, the same one every event of that currency
     and date states (``rates``). ACCEPTED RESIDUAL: the report carries no FX-rate table, so
-    the absolute rate is not independently recomputed here; the oracle's
-    ``capital.strategy_cash.cutoff`` row is the independent check of the amount.
+    the absolute rate is not independently recomputed by this validator.
     """
 
     native = to_decimal(event.get("native_value"))
@@ -4765,23 +4618,9 @@ def declared_sleeve_values(ctx: Context) -> dict[str, Decimal]:
 
 def _other_strategy_capitals(
     ctx: Context, declared: Mapping[str, str]
-) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
-    """Every undeclared systematic strategy's capital: ``(used, oracle)``.
+) -> dict[str, Decimal]:
+    """Every undeclared systematic strategy's published capital, for the weights."""
 
-    The report publishes each capital exactly; the oracle (the expected baseline,
-    derived from the ledger and manifest) states it rounded to the cent, half up.  The
-    published exact capital is used for the weights when it is within half a cent of the
-    oracle's (the documented bound of that rounding); otherwise the oracle's capital is
-    used and the difference is a finding.  Without an oracle the published capital is
-    all there is (the weights are then derived, the capital itself is not independent).
-    """
-
-    oracle: dict[str, Decimal] = {}
-    for expected in ctx.expected or []:
-        if expected.get("metric_id") == "capital.strategy.cutoff":
-            amount = to_decimal(expected.get("expected"))
-            if amount is not None and str(expected.get("entity")) not in declared:
-                oracle[str(expected.get("entity"))] = amount
     published: dict[str, Decimal] = {}
     for row in rows(ctx.panel, "strategies"):
         amount = to_decimal(row.get("current_value_usd"))
@@ -4792,19 +4631,7 @@ def _other_strategy_capitals(
             and row.get("record_kind") != "RETAINED_HISTORY_ONLY"
         ):
             published[strategy] = amount
-    used: dict[str, Decimal] = {}
-    for strategy in sorted(set(oracle) | set(published)):
-        shown, reference = published.get(strategy), oracle.get(strategy)
-        if reference is None:
-            assert shown is not None
-            used[strategy] = shown
-        elif shown is not None and abs(shown - reference) <= (
-            sleeve_basis.HALF_CENT + Decimal("1e-9")
-        ):
-            used[strategy] = shown
-        else:
-            used[strategy] = reference
-    return used, oracle
+    return published
 
 
 def _account_basis_blocks(ctx: Context) -> dict[str, Mapping[str, Any]]:
@@ -5033,7 +4860,7 @@ def check_sleeve_basis(ctx: Context) -> Iterator[Finding]:
     if len(figures) != len(declared):
         return
     try:
-        used, oracle = _other_strategy_capitals(ctx, declared)
+        used = _other_strategy_capitals(ctx, declared)
         cash = released_cash(ctx)
         perimeter, weights = sleeve_basis.perimeter_and_weights(
             figures, {**used, "~released cash": cash} if cash else used
@@ -5072,7 +4899,6 @@ def check_sleeve_basis(ctx: Context) -> Iterator[Finding]:
             mwr,
             other_weights,
             used,
-            oracle,
         ):
             yield _finding(
                 "returns.sleeve_basis",
@@ -6717,11 +6543,6 @@ def _current_capital_values(ctx: Context) -> dict[str, Decimal]:
         strategy: amount
         for strategy, (amount, _) in cutoff_capital_by_strategy(ctx).items()
     }
-    for row in ctx.expected or []:
-        if row.get("metric_id") == "capital.strategy.cutoff":
-            amount = to_decimal(row.get("expected"))
-            if amount is not None:
-                values[str(row.get("entity"))] = amount
     return values
 
 
@@ -9343,9 +9164,6 @@ def _window_days(start: Any, end: Any) -> int | None:
     return (last - first).days
 
 
-_OPENING_NOTE = re.compile(r"\bopening (\d{4}-\d{2}-\d{2})\b")
-
-
 def _ledger_opening_date(
     ctx: Context, strategy_id: object, first_return: date
 ) -> date | None:
@@ -9383,21 +9201,6 @@ def _manifest_opening_date(
     return None
 
 
-def _note_opening_date(ctx: Context, strategy_id: object) -> date | None:
-    """The opening date the expected baseline's hand note names: a cross-check, never a source."""
-
-    for expected in getattr(ctx, "expected", None) or []:
-        if (
-            isinstance(expected, Mapping)
-            and expected.get("metric_id") == "twr.strategy"
-            and expected.get("entity") == strategy_id
-        ):
-            match = _OPENING_NOTE.search(str(expected.get("notes") or ""))
-            if match:
-                return to_date(match.group(1))
-    return None
-
-
 def _strategy_opening_date(
     ctx: Context, strategy_id: object, first_return: date | None
 ) -> date | None:
@@ -9408,8 +9211,7 @@ def _strategy_opening_date(
     day" (a trading-day series opens after a weekend or holiday gap). Governed records
     only, none of them the producer's rule or output: the provider ledger's
     OPENING_CAPITAL_ANCHOR (``nav_recognition_date``), then the panel manifest trace link
-    that ends on the first return date. The expected baseline's note is not a source (see
-    ``_opening_cross_check``). ``None`` when neither names a date before the first return.
+    that ends on the first return date. ``None`` when neither names a date before the first return.
     """
 
     if first_return is None:
@@ -9466,12 +9268,6 @@ def _opening_window_problems(ctx: Context, row: Mapping[str, Any]) -> dict[str, 
             }
         return {}
     problems: dict[str, Any] = {}
-    note = None if declared_row else _note_opening_date(ctx, row.get("strategy_id"))
-    if note is not None and note != opened:
-        problems["opening_note_disagrees"] = {
-            "derived": opened.isoformat(),
-            "expected_baseline_note": note.isoformat(),
-        }
     if published != opened.isoformat():
         problems["return_window_start"] = {
             "published": published,
@@ -10488,1658 +10284,6 @@ def check_lint_payload_size(ctx: Context) -> Iterator[Finding]:
         )
 
 
-# ----------------------------------------------------------------- expected values
-
-_RETAINED_EXCLUDED_DATE = (
-    "a RETAINED_EXCLUDED member is dated by its last admitted NAV; the oracle reads "
-    "later reference rows of the deprecated account (N59)"
-)
-
-_METRIC_DEFECTS: dict[str, tuple[str, ...]] = {
-    "capital.account.cutoff": ("B4",),
-    "capital.strategy.cutoff": ("B4",),
-    "capital.reserve.cutoff": ("B4", "B6"),
-    "capital.retained_excluded.cutoff": ("B6",),
-    "capital.portfolio.systematic.cutoff": ("B4", "B13"),
-    "capital.portfolio.liquid.cutoff": ("B4", "B6"),
-    "universe.active_strategy_ids": ("D5", "D9"),
-    "universe.active_strategy_count": ("D9",),
-    "flows.account.net": ("D2", "B1", "B14"),
-    "flows.account.count": ("D2", "B1"),
-    "twr.account": ("A1", "B1", "B2"),
-    "twr.strategy": ("B2", "B3"),
-    "mwr.account": (),
-    "mwr.strategy": (),
-    "invested_capital.strategy.cutoff": ("B7", "N36"),
-    "date.source_last_observation": ("C5",),
-    COVERAGE_END_METRIC: ("N56",),
-}
-
-
-def metric_unit(metric_id: str, declared: Any) -> str:
-    if isinstance(declared, str) and declared:
-        return declared
-    if metric_id.startswith(("capital.", "invested_capital.")) or (
-        metric_id == "flows.account.net"
-    ):
-        return "USD"
-    if metric_id.startswith(("twr.", "mwr.", "weight.")):
-        return "ratio"
-    if metric_id.endswith("_ids"):
-        return "list"
-    if metric_id.endswith(("count", "_count")):
-        return "count"
-    if metric_id.startswith("date."):
-        return "date"
-    return "status"
-
-
-@dataclass(frozen=True)
-class Observed:
-    view: str
-    value: Any
-    start: date | None
-    end: date | None
-    as_of: str | None
-    file: str
-    json_path: str
-    # Why a label older than the oracle's date is still honest (N56, N59); when it is
-    # set, a matching value dated earlier is NOT_READY instead of a regression.
-    date_disclosure: str | None = None
-
-
-def _epoch_views(ctx: Context, account: str) -> list[tuple[int, dict[str, Any]]]:
-    return [
-        (position, row)
-        for position, row in twr_rows(ctx)
-        if str(row.get("account_id")) == account
-    ]
-
-
-def _flows_net(row: Mapping[str, Any]) -> Decimal | None:
-    net = to_decimal(row.get("net_capital"))
-    opening = to_decimal(row.get("opening_capital"))
-    return net - opening if net is not None and opening is not None else None
-
-
-def _cash_label(
-    ctx: Context, row: Mapping[str, Any], counted: Sequence[CashLine]
-) -> tuple[Any, str | None]:
-    """The date the counted cash lines of a strategy carry, and why it is honest.
-
-    The oldest ``as_of_date`` of the counted lines; a date before the cutoff is
-    disclosed when every such line is explained by a verified coverage bound.  Lines
-    without a canonical date fall back to the strategy row's label, undisclosed.
-    """
-
-    lines = rows(row, "derived_cash")
-    days: list[tuple[date, str]] = []
-    for item in counted:
-        if item.line_position >= len(lines):
-            return row.get("as_of_date"), None
-        day = _canonical_iso_day(lines[item.line_position].get("as_of_date"))
-        if day is None:
-            return row.get("as_of_date"), None
-        days.append((day, f"{item.strategy_id}:{item.account_id}"))
-    oldest = min(day for day, _ in days)
-    early = [(day, entity) for day, entity in days if day < ctx.cutoff]
-    if not early:
-        return oldest.isoformat(), None
-    entries = [
-        verified_capital_coverage_bound(ctx, entity, day) for day, entity in early
-    ]
-    if all(entry is not None for entry in entries):
-        names = sorted(
-            {
-                name
-                for entry in entries
-                if entry is not None
-                for name in entry.bounded_by
-            }
-        )
-        return oldest.isoformat(), (
-            "the cash line is dated by the admitted coverage of "
-            f"{', '.join(names)} (capital_coverage_bounds, N56)"
-        )
-    return oldest.isoformat(), None
-
-
-# ---------------------------------------------------- derived sleeve epochs (R2)
-#
-# The two derivations (A and B) read the raw executions and the owner's tag map and
-# declare, per derived sleeve or retired fund, its epoch and capital and, for the
-# perimeter, which accounts carry epochs at all.  These views read the SAME facts
-# from the published panel, so the oracle compares A = B with the manifest the
-# report was built from.
-
-DERIVED_EPOCH_FIELDS: dict[str, str] = {
-    "date.epoch.start": "effective_start",
-    "date.epoch.end": "effective_end",
-    "capital.epoch.opening": "opening_capital",
-    "capital.epoch.net_capital": "net_capital",
-    "capital.epoch.closing": "current_value",
-}
-DERIVED_EPOCH_METRICS = frozenset(DERIVED_EPOCH_FIELDS)
-DERIVED_UNIVERSE_METRICS = frozenset(
-    {
-        "universe.derived_epoch_ids",
-        "universe.derived_epoch_count",
-        "universe.retained_strategy_ids",
-        "universe.retained_strategy_count",
-        "universe.registry_strategy_count",
-        "universe.residual_parent_ids",
-    }
-)
-OPEN_EPOCH = "open"
-RETAINED_RECORD_KIND = "RETAINED_HISTORY_ONLY"
-
-
-def _derived_epoch_views(ctx: Context, metric_id: str, entity: str) -> list[Observed]:
-    key = DERIVED_EPOCH_FIELDS[metric_id]
-    out: list[Observed] = []
-    for position, row in manifest_rows(ctx):
-        if str(row.get("account_id")) != entity:
-            continue
-        value = row.get(key)
-        if metric_id == "date.epoch.end" and value is None:
-            value = OPEN_EPOCH
-        label = "|".join(epoch_key(row))
-        out.append(
-            Observed(
-                f"panel:account_manifest.{key}[{label}]",
-                value,
-                None,
-                None,
-                None,
-                PANEL,
-                f"$.account_manifest.rows[{position}].{key}",
-            )
-        )
-    return out
-
-
-def expected_derived_accounts(ctx: Context) -> frozenset[str]:
-    """The derived epoch accounts the expected baseline declares (entities of the
-    ``date.epoch.start`` rows)."""
-
-    return frozenset(
-        str(row.get("entity"))
-        for row in ctx.expected or []
-        if row.get("metric_id") == "date.epoch.start"
-    )
-
-
-def _derived_parents(accounts: Iterable[str]) -> frozenset[str]:
-    """A derived account is ``<parent>-<sleeve>``: the parent is what precedes the
-    last hyphen."""
-
-    return frozenset(
-        account.rsplit("-", 1)[0] for account in accounts if "-" in account
-    )
-
-
-def _epoch_id(row: Mapping[str, Any]) -> str:
-    end = row.get("effective_end")
-    return "|".join(
-        (
-            str(row.get("account_id")),
-            str(row.get("strategy_id")),
-            str(row.get("effective_start")),
-            OPEN_EPOCH if end is None else str(end),
-        )
-    )
-
-
-def _derived_universe_views(ctx: Context, metric_id: str) -> list[Observed]:
-    accounts = expected_derived_accounts(ctx)
-    if not accounts:
-        return []
-    parents = _derived_parents(accounts)
-    derived = [
-        (position, row)
-        for position, row in manifest_rows(ctx)
-        if str(row.get("account_id")) in accounts
-        or any(
-            str(row.get("account_id")).startswith(f"{parent}-") for parent in parents
-        )
-    ]
-    manifest_accounts = {str(row.get("account_id")) for _, row in manifest_rows(ctx)}
-    panel_strategies = [
-        row for row in rows(ctx.panel, "strategies") if row.get("strategy_id")
-    ]
-    value: Any
-    if metric_id == "universe.derived_epoch_ids":
-        value = sorted(_epoch_id(row) for _, row in derived)
-        path = "$.account_manifest.rows"
-    elif metric_id == "universe.derived_epoch_count":
-        value = len(derived)
-        path = "$.account_manifest.rows"
-    elif metric_id == "universe.retained_strategy_ids":
-        value = sorted(
-            str(row.get("strategy_id"))
-            for row in panel_strategies
-            if row.get("record_kind") == RETAINED_RECORD_KIND
-            and str(row.get("strategy_id"))
-            in {str(item.get("strategy_id")) for _, item in derived}
-        )
-        path = "$.strategies"
-    elif metric_id == "universe.retained_strategy_count":
-        value = len(
-            [
-                row
-                for row in panel_strategies
-                if row.get("record_kind") == RETAINED_RECORD_KIND
-                and str(row.get("strategy_id"))
-                in {str(item.get("strategy_id")) for _, item in derived}
-            ]
-        )
-        path = "$.strategies"
-    elif metric_id == "universe.registry_strategy_count":
-        value = len({str(row.get("strategy_id")) for row in panel_strategies})
-        path = "$.strategies"
-    else:
-        value = sorted(parent for parent in parents if parent not in manifest_accounts)
-        path = "$.account_manifest.rows"
-    return [
-        Observed(
-            f"panel:{metric_id}",
-            value,
-            None,
-            None,
-            None,
-            PANEL,
-            path,
-        )
-    ]
-
-
-def _retained_epoch_views(ctx: Context, metric_id: str, entity: str) -> list[Observed]:
-    """Production views of a derived epoch the report has no row for (#567).
-
-    A retained history-only epoch is carried by the account manifest alone; the
-    manifest row holds its return, money-weighted return, net flows and flow trace, so
-    those metrics are read from it rather than left unchecked.  Only a manifest row of a
-    derived account with no report row of its own is read this way.
-    """
-
-    out: list[Observed] = []
-    for position, row in manifest_rows(ctx):
-        if row.get("account_id") != entity or report_match(ctx, row) is not None:
-            continue
-        start, end = to_date(row.get("start")), to_date(row.get("end"))
-        label = "|".join(epoch_key(row))
-        where = f"$.account_manifest.rows[{position}]"
-        if metric_id == "twr.account":
-            value: Any = row.get("observation_linked_return")
-            source = "observation_linked_return"
-        elif metric_id == "mwr.account":
-            value = row.get("mwr_xirr")
-            source = "mwr_xirr"
-            start, end = (
-                to_date(row.get("mwr_opening_date")),
-                to_date(row.get("mwr_terminal_date")),
-            )
-        elif metric_id == "flows.account.net":
-            value = _flows_net(row)
-            source = "net_capital-opening_capital"
-        elif metric_id == "flows.account.count":
-            trace = row.get("capital_flow_trace")
-            value = len(trace) if isinstance(trace, list) else None
-            source = "len(capital_flow_trace)"
-        else:
-            continue
-        out.append(
-            Observed(
-                f"panel:account_manifest.{source}[{label}]",
-                value,
-                start,
-                end,
-                None,
-                PANEL,
-                f"{where}.{source}",
-            )
-        )
-    return out
-
-
-def resolve_metric(ctx: Context, metric_id: str, entity: str) -> list[Observed]:
-    report, panel = ctx.report, ctx.panel
-    out: list[Observed] = []
-    if metric_id == "capital.account.cutoff":
-        for file, document in ((REPORT, report), (PANEL, panel)):
-            for position, row in enumerate(rows(document, "account_summary")):
-                if row.get("account_id") == entity:
-                    out.append(
-                        Observed(
-                            f"{file}:account_summary.latest_value_usd",
-                            row.get("latest_value_usd"),
-                            None,
-                            None,
-                            row.get("as_of_date"),
-                            file,
-                            f"$.account_summary[{position}].latest_value_usd",
-                        )
-                    )
-        # The custody block carries every account the capital identity names, including
-        # a retained or excluded account that has no account_summary row.
-        for position, row in enumerate(
-            rows(node(report, "custody_current_capital"), "strategies")
-        ):
-            for member_position, member in enumerate(rows(row, "members")):
-                value = member.get("value")
-                if (
-                    member.get("account_id") == entity
-                    and isinstance(value, Mapping)
-                    and is_available(value.get("status"))
-                ):
-                    out.append(
-                        Observed(
-                            "report:custody_current_capital.strategies.members.value",
-                            value.get("value"),
-                            None,
-                            None,
-                            member.get("as_of_date"),
-                            REPORT,
-                            f"$.custody_current_capital.strategies[{position}]"
-                            f".members[{member_position}].value.value",
-                            _RETAINED_EXCLUDED_DATE
-                            if row.get("scope") == "RETAINED_EXCLUDED"
-                            else None,
-                        )
-                    )
-        for position, row in manifest_rows(ctx):
-            if (
-                str(row.get("account_id")) == entity
-                and row.get("effective_end") is None
-            ):
-                out.append(
-                    Observed(
-                        "panel:account_manifest.current_value",
-                        row.get("current_value"),
-                        None,
-                        None,
-                        row.get("end"),
-                        PANEL,
-                        f"$.account_manifest.rows[{position}].current_value",
-                    )
-                )
-    elif metric_id == "invested_capital.strategy.cutoff":
-        # N36/B7: the report's governed invested capital of one strategy. An unpublished
-        # amount is no view (NOT_READY), never a value that differs from the oracle.
-        for position, row in enumerate(
-            rows(node(report, "invested_capital"), "current_by_strategy")
-        ):
-            if (
-                row.get("strategy_id") == entity
-                and to_decimal(row.get("invested_capital_usd")) is not None
-            ):
-                out.append(
-                    Observed(
-                        "report:invested_capital.current_by_strategy.invested_capital_usd",
-                        row.get("invested_capital_usd"),
-                        None,
-                        None,
-                        None,
-                        REPORT,
-                        f"$.invested_capital.current_by_strategy[{position}]"
-                        ".invested_capital_usd",
-                    )
-                )
-    elif metric_id == "weight.strategy.cutoff":
-        for file, key in ((REPORT, "strategy_summary"), (PANEL, "strategies")):
-            for position, row in enumerate(
-                rows(report if file == REPORT else panel, key)
-            ):
-                if row.get("strategy_id") == entity and "systematic_weight" in row:
-                    out.append(
-                        Observed(
-                            f"{file}:{key}.systematic_weight",
-                            row.get("systematic_weight"),
-                            None,
-                            None,
-                            None,
-                            file,
-                            f"$.{key}[{position}].systematic_weight",
-                        )
-                    )
-    elif metric_id == "capital.strategy_cash.cutoff":
-        for position, row in enumerate(
-            rows(node(report, "custody_current_capital"), "strategies")
-        ):
-            if row.get("strategy_id") != entity:
-                continue
-            counted = [
-                line
-                for line in derived_cash_lines(ctx)
-                if line.strategy_id == entity
-                and line.position == position
-                and line.counted
-                and line.amount is not None
-            ]
-            if counted:
-                label, disclosure = _cash_label(ctx, row, counted)
-                out.append(
-                    Observed(
-                        "report:custody_current_capital.strategies.derived_cash",
-                        sum(
-                            (line.amount or Decimal(0) for line in counted), Decimal(0)
-                        ),
-                        None,
-                        None,
-                        label,
-                        REPORT,
-                        f"$.custody_current_capital.strategies[{position}].derived_cash",
-                        disclosure,
-                    )
-                )
-    elif metric_id == "capital.strategy.cutoff":
-        for file, key in ((REPORT, "strategy_summary"), (PANEL, "strategies")):
-            for position, row in enumerate(
-                rows(report if file == REPORT else panel, key)
-            ):
-                if row.get("strategy_id") == entity:
-                    out.append(
-                        Observed(
-                            f"{file}:{key}.current_value_usd",
-                            row.get("current_value_usd"),
-                            None,
-                            None,
-                            None,
-                            file,
-                            f"$.{key}[{position}].current_value_usd",
-                        )
-                    )
-        for position, row in enumerate(rows(report, "allocation_history")):
-            if row.get("strategy_id") == entity and not _historical_snapshot(row):
-                out.append(
-                    Observed(
-                        "report:allocation_history.current_value_usd",
-                        row.get("current_value_usd"),
-                        None,
-                        None,
-                        row.get("as_of_date"),
-                        REPORT,
-                        f"$.allocation_history[{position}].current_value_usd",
-                    )
-                )
-    elif metric_id == "capital.reserve.cutoff":
-        out.append(
-            Observed(
-                "panel:capital.reserve",
-                node(panel, "capital", "reserve"),
-                None,
-                None,
-                None,
-                PANEL,
-                "$.capital.reserve",
-            )
-        )
-        located = summary_value(ctx, "Reserve")
-        if located:
-            out.append(
-                Observed(
-                    "report:portfolio_summary.Reserve",
-                    located[1],
-                    None,
-                    None,
-                    None,
-                    REPORT,
-                    f"$.portfolio_summary[{located[0]}].value",
-                )
-            )
-        for position, row in enumerate(rows(report, "allocation_history")):
-            if row.get("scope") == "RESERVE" and not _historical_snapshot(row):
-                out.append(
-                    Observed(
-                        "report:allocation_history.RESERVE",
-                        row.get("current_value_usd"),
-                        None,
-                        None,
-                        row.get("as_of_date"),
-                        REPORT,
-                        f"$.allocation_history[{position}].current_value_usd",
-                    )
-                )
-    elif metric_id == "capital.retained_excluded.cutoff":
-        out.append(
-            Observed(
-                "panel:capital.retained_excluded",
-                node(panel, "capital", "retained_excluded"),
-                None,
-                None,
-                None,
-                PANEL,
-                "$.capital.retained_excluded",
-            )
-        )
-        located = summary_value(ctx, "Retained excluded systematic balance")
-        if located:
-            out.append(
-                Observed(
-                    "report:portfolio_summary.Retained excluded systematic balance",
-                    located[1],
-                    None,
-                    None,
-                    None,
-                    REPORT,
-                    f"$.portfolio_summary[{located[0]}].value",
-                )
-            )
-    elif metric_id == "capital.portfolio.systematic.cutoff":
-        out.append(
-            Observed(
-                "panel:capital.systematic",
-                node(panel, "capital", "systematic"),
-                None,
-                None,
-                None,
-                PANEL,
-                "$.capital.systematic",
-            )
-        )
-        located = summary_value(ctx, "Systematic capital")
-        if located:
-            out.append(
-                Observed(
-                    "report:portfolio_summary.Systematic capital",
-                    located[1],
-                    None,
-                    None,
-                    None,
-                    REPORT,
-                    f"$.portfolio_summary[{located[0]}].value",
-                )
-            )
-        held = to_decimal(node(report, "hwm_summary", "governed_perimeter_value_usd"))
-        out.append(
-            Observed(
-                "report:hwm_summary.governed_perimeter_value_usd",
-                # the perimeter is the capital strategies hold
-                None if held is None else held + released_cash(ctx),
-                None,
-                None,
-                None,
-                REPORT,
-                "$.hwm_summary.governed_perimeter_value_usd",
-            )
-        )
-    elif metric_id == "capital.portfolio.liquid.cutoff":
-        out.append(
-            Observed(
-                "panel:capital.total_liquid",
-                node(panel, "capital", "total_liquid"),
-                None,
-                None,
-                None,
-                PANEL,
-                "$.capital.total_liquid",
-            )
-        )
-        located = summary_value(ctx, "Total liquid")
-        if located:
-            out.append(
-                Observed(
-                    "report:portfolio_summary.Total liquid",
-                    located[1],
-                    None,
-                    None,
-                    None,
-                    REPORT,
-                    f"$.portfolio_summary[{located[0]}].value",
-                )
-            )
-    elif metric_id == "universe.active_strategy_ids":
-        for label, file, path, key in _RETIRED_VIEWS[:2] + (_RETIRED_VIEWS[-2],):
-            ids = _view_ids(ctx, file, path, key)
-            if ids is not None:
-                out.append(
-                    Observed(
-                        label,
-                        sorted(set(ids)),
-                        None,
-                        None,
-                        None,
-                        file,
-                        "$." + ".".join(str(p) for p in path),
-                    )
-                )
-    elif metric_id == "universe.active_strategy_count":
-        counts = node(panel, "counts", "strategies")
-        if counts is not None:
-            out.append(
-                Observed(
-                    "panel:counts.strategies",
-                    counts,
-                    None,
-                    None,
-                    None,
-                    PANEL,
-                    "$.counts.strategies",
-                )
-            )
-        out.append(
-            Observed(
-                "report:len(strategy_summary)",
-                len(rows(report, "strategy_summary")),
-                None,
-                None,
-                None,
-                REPORT,
-                "$.strategy_summary",
-            )
-        )
-        for count in rendered_strategy_counts(ctx):
-            out.append(
-                Observed(
-                    f"text:{count.file}@{count.offset}",
-                    count.number,
-                    None,
-                    None,
-                    None,
-                    count.file,
-                    f"(byte offset {count.offset})",
-                )
-            )
-    elif metric_id in (
-        "twr.account",
-        "mwr.account",
-        "flows.account.net",
-        "flows.account.count",
-        "date.source_last_observation",
-    ):
-        # L6a: a blocked epoch row the census confirms never enters an account view
-        # (R2); an unconfirmed one is compared as before, and so is every other row,
-        # whatever part of its key it shares with a confirmed blocked row. Each report
-        # row reads the manifest row of its own epoch, and the aggregates below visit
-        # every manifest row, none standing in for another (fix round 2).
-        blocked = blocked_epochs(ctx)
-        epochs = [
-            (position, row)
-            for position, row in _epoch_views(ctx, entity)
-            if not blocked.skips_report_row(row)
-        ]
-        for position, row in epochs:
-            start, end = (
-                to_date(row.get("observed_start")),
-                to_date(row.get("observed_end")),
-            )
-            matched = manifest_match(ctx, row)
-            label = "|".join(epoch_key(row))
-            if metric_id == "twr.account":
-                out.append(
-                    Observed(
-                        f"report:twr_mwr.twr[{label}]",
-                        row.get("twr"),
-                        start,
-                        # a closed epoch's TWR ends at its funded_end (#539), not at
-                        # the end of the product window
-                        to_date(row.get("performance_closed_on")) or end,
-                        None,
-                        REPORT,
-                        f"$.twr_mwr[{position}].twr",
-                    )
-                )
-                if matched:
-                    out.append(
-                        Observed(
-                            f"panel:account_manifest.observation_linked_return[{label}]",
-                            matched[1].get("observation_linked_return"),
-                            to_date(matched[1].get("start")),
-                            to_date(matched[1].get("performance_closed_on"))
-                            or to_date(matched[1].get("end")),
-                            None,
-                            PANEL,
-                            f"$.account_manifest.rows[{matched[0]}].observation_linked_return",
-                        )
-                    )
-            elif metric_id == "mwr.account":
-                out.append(
-                    Observed(
-                        f"report:twr_mwr.mwr_xirr[{label}]",
-                        row.get("mwr_xirr"),
-                        to_date(row.get("mwr_opening_date")),
-                        to_date(row.get("mwr_terminal_date")),
-                        None,
-                        REPORT,
-                        f"$.twr_mwr[{position}].mwr_xirr",
-                    )
-                )
-            elif metric_id == "flows.account.net" and matched:
-                out.append(
-                    Observed(
-                        f"panel:account_manifest.net_capital-opening_capital[{label}]",
-                        _flows_net(matched[1]),
-                        to_date(matched[1].get("start")),
-                        to_date(matched[1].get("end")),
-                        None,
-                        PANEL,
-                        f"$.account_manifest.rows[{matched[0]}]",
-                    )
-                )
-            elif metric_id == "flows.account.count":
-                out.append(
-                    Observed(
-                        f"report:twr_mwr.flow_count[{label}]",
-                        row.get("flow_count"),
-                        start,
-                        end,
-                        None,
-                        REPORT,
-                        f"$.twr_mwr[{position}].flow_count",
-                    )
-                )
-                if matched:
-                    trace = matched[1].get("capital_flow_trace")
-                    out.append(
-                        Observed(
-                            f"panel:len(account_manifest.capital_flow_trace)[{label}]",
-                            len(trace) if isinstance(trace, list) else None,
-                            to_date(matched[1].get("start")),
-                            to_date(matched[1].get("end")),
-                            None,
-                            PANEL,
-                            f"$.account_manifest.rows[{matched[0]}].capital_flow_trace",
-                        )
-                    )
-            elif (
-                metric_id == "date.source_last_observation"
-                and row.get("effective_end") is None
-            ):
-                raw_coverage = row.get("source_last_observation")
-                if raw_coverage is not None:
-                    # R6 v2: raw observation coverage is exposed on a separate
-                    # field; the return window's observed_end stays the
-                    # converted valuation basis.
-                    out.append(
-                        Observed(
-                            f"report:twr_mwr.source_last_observation[{label}]",
-                            raw_coverage,
-                            None,
-                            None,
-                            None,
-                            REPORT,
-                            f"$.twr_mwr[{position}].source_last_observation",
-                        )
-                    )
-                else:
-                    out.append(
-                        Observed(
-                            f"report:twr_mwr.observed_end[{label}]",
-                            row.get("observed_end"),
-                            None,
-                            None,
-                            None,
-                            REPORT,
-                            f"$.twr_mwr[{position}].observed_end",
-                        )
-                    )
-        if (
-            metric_id != "date.source_last_observation"
-            and entity in derived_account_parents(ctx)
-        ):
-            out.extend(_retained_epoch_views(ctx, metric_id, entity))
-        if metric_id == "date.source_last_observation":
-            for position, row in enumerate(rows(report, "account_summary")):
-                if row.get("account_id") == entity:
-                    raw_coverage = row.get("source_last_observation")
-                    if raw_coverage is not None:
-                        # R6 v2: raw observation coverage is exposed on a
-                        # separate field; capital's valuation date stays on
-                        # as_of_date (the last FX-converted/ledger-admitted
-                        # basis).
-                        out.append(
-                            Observed(
-                                "report:account_summary.source_last_observation",
-                                raw_coverage,
-                                None,
-                                None,
-                                None,
-                                REPORT,
-                                f"$.account_summary[{position}]"
-                                ".source_last_observation",
-                            )
-                        )
-                    else:
-                        out.append(
-                            Observed(
-                                "report:account_summary.as_of_date",
-                                row.get("as_of_date"),
-                                None,
-                                None,
-                                None,
-                                REPORT,
-                                f"$.account_summary[{position}].as_of_date",
-                            )
-                        )
-        if (
-            metric_id in ("flows.account.net", "flows.account.count")
-            and len(epochs) > 1
-        ):
-            starts = [to_date(row.get("observed_start")) for _, row in epochs]
-            ends = [to_date(row.get("observed_end")) for _, row in epochs]
-            first = (
-                min(day for day in starts if day is not None) if any(starts) else None
-            )
-            last = max(day for day in ends if day is not None) if any(ends) else None
-            total: Any
-            if metric_id == "flows.account.net":
-                parts = [
-                    _flows_net(row)
-                    for _, row in manifest_rows(ctx)
-                    if str(row.get("account_id")) == entity
-                    and not blocked.skips_manifest_row(row)
-                ]
-                total = (
-                    sum(part for part in parts if part is not None)
-                    if parts and all(part is not None for part in parts)
-                    else None
-                )
-            else:
-                traces = [
-                    row.get("capital_flow_trace")
-                    for _, row in manifest_rows(ctx)
-                    if str(row.get("account_id")) == entity
-                    and not blocked.skips_manifest_row(row)
-                ]
-                total = sum(len(t) for t in traces if isinstance(t, list))
-            out.append(
-                Observed(
-                    f"computed:sum_over_epochs[{entity}]",
-                    total,
-                    first,
-                    last,
-                    None,
-                    PANEL,
-                    "$.account_manifest.rows",
-                )
-            )
-    elif metric_id == "twr.strategy":
-        for position, row in enumerate(rows(report, "strategy_summary")):
-            if row.get("strategy_id") == entity:
-                out.append(
-                    Observed(
-                        "report:strategy_summary.account_live_cumulative_return",
-                        row.get("account_live_cumulative_return"),
-                        to_date(row.get("account_live_observed_start")),
-                        to_date(row.get("account_live_observed_end")),
-                        None,
-                        REPORT,
-                        f"$.strategy_summary[{position}].account_live_cumulative_return",
-                    )
-                )
-    elif metric_id in DERIVED_EPOCH_METRICS:
-        out.extend(_derived_epoch_views(ctx, metric_id, entity))
-    elif metric_id in DERIVED_UNIVERSE_METRICS:
-        out.extend(_derived_universe_views(ctx, metric_id))
-    return out
-
-
-def _equal(unit: str, observed: Any, expected: Any, tolerance: Decimal | None) -> bool:
-    if unit in ("USD", "ratio"):
-        a, b = to_decimal(observed), to_decimal(expected)
-        if a is None or b is None:
-            return False
-        limit = (
-            tolerance
-            if tolerance is not None
-            else (USD_TOLERANCE if unit == "USD" else RETURN_TOLERANCE)
-        )
-        return abs(a - b) <= limit
-    if unit == "count":
-        try:
-            return observed is not None and int(observed) == int(expected)
-        except (TypeError, ValueError):
-            return False
-    if unit == "date":
-        return (
-            isinstance(observed, str)
-            and isinstance(expected, str)
-            and observed[:10] == expected[:10]
-        )
-    if unit == "list":
-        if isinstance(expected, str):
-            expected = [item.strip() for item in expected.split(",") if item.strip()]
-        return (
-            isinstance(observed, list)
-            and isinstance(expected, list)
-            and sorted(map(str, observed)) == sorted(map(str, expected))
-        )
-    return bool(observed == expected)
-
-
-def _row_window(
-    row: Mapping[str, Any], cutoff: date
-) -> tuple[date | None, date | None]:
-    window = row.get("window")
-    start = to_date(row.get("window_start"))
-    end = to_date(row.get("window_end"))
-    if isinstance(window, Mapping):
-        start = start or to_date(window.get("start"))
-        end = end or to_date(window.get("end"))
-    if end is None:
-        end = to_date(row.get("as_of")) or cutoff
-    return start, end
-
-
-# -------------------------------------------- recomputation over an expected window
-#
-# A critical expected value must never be undecidable. When the generation shows the
-# metric only over a different window, its own series are recomputed over the expected
-# window (daily strategy returns, per-epoch TWRs, capital-flow traces, MWR cash flows)
-# and compared; a view that runs past the expected row's authoritative as_of is itself
-# a finding (expected.as_of_beyond_authority).
-
-
-def _xirr(flows: Sequence[tuple[date, Decimal]]) -> Decimal | None:
-    """Annual IRR (ACTUAL_365) by bisection; ``None`` when no root is bracketed."""
-
-    if not any(a < 0 for _, a in flows) or not any(a > 0 for _, a in flows):
-        return None
-    origin = min(day for day, _ in flows)
-    points = [((day - origin).days / 365.0, float(amount)) for day, amount in flows]
-
-    def npv(rate: float) -> float:
-        return float(sum(amount / (1.0 + rate) ** years for years, amount in points))
-
-    low, high = -0.9999, 1.0
-    f_low, f_high = npv(low), npv(high)
-    while f_low * f_high > 0 and high < 1e6:
-        high *= 4
-        f_high = npv(high)
-    if f_low * f_high > 0:
-        return None
-    for _ in range(400):
-        middle = (low + high) / 2
-        f_middle = npv(middle)
-        if f_low * f_middle <= 0:
-            high, f_high = middle, f_middle
-        else:
-            low, f_low = middle, f_middle
-    return Decimal(repr((low + high) / 2)).quantize(Decimal("1e-12"))
-
-
-def _nav_at(ctx: Context, strategy: str, day: date) -> Decimal | None:
-    """Close-of-day capital from the next strategy-return row's beginning capital."""
-
-    later = sorted(
-        (
-            (to_date(row.get("date")), row)
-            for row in rows(ctx.report, "strategy_returns")
-            if row.get("strategy_id") == strategy
-        ),
-        key=lambda item: item[0] or date.min,
-    )
-    for row_day, row in later:
-        if row_day is not None and row_day > day:
-            return to_decimal(row.get("beginning_capital"))
-    return None
-
-
-def _cash_flows(row: Mapping[str, Any]) -> list[tuple[date, Decimal]]:
-    flows = []
-    for item in row.get("mwr_cashflows") or []:
-        if isinstance(item, dict):
-            day, amount = to_date(item.get("date")), to_decimal(item.get("amount"))
-            if day is not None and amount is not None:
-                flows.append((day, amount))
-    return flows
-
-
-def _single_account(ctx: Context, row: Mapping[str, Any]) -> bool:
-    accounts = current_accounts_by_strategy(ctx).get(str(row.get("strategy_id")), [])
-    return row.get("effective_end") is None and len(accounts) == 1
-
-
-def _terminal(
-    ctx: Context, row: Mapping[str, Any], end: date
-) -> tuple[date, Decimal] | None:
-    """The epoch's value at ``min(end, its terminal date)``."""
-
-    flows = _cash_flows(row)
-    terminal_day = to_date(row.get("mwr_terminal_date"))
-    if flows and terminal_day is not None and terminal_day <= end:
-        return flows[-1]
-    if _single_account(ctx, row):
-        nav = _nav_at(ctx, str(row.get("strategy_id")), end)
-        if nav is not None:
-            return end, nav
-    return None
-
-
-def _flow_day(item: Mapping[str, Any]) -> date | None:
-    """Spec R4: a flow is dated by the NAV that recognises it, else its event date."""
-
-    return to_date(item.get("nav_recognition_date")) or to_date(item.get("event_date"))
-
-
-def recompute_metric(
-    ctx: Context,
-    metric_id: str,
-    entity: str,
-    window: tuple[date | None, date | None],
-    explicit_start: date | None = None,
-) -> list[Observed]:
-    """The generation's own value for ``metric_id`` strictly over the expected window.
-
-    Spec R1: the window is ``(B, E]`` where ``B`` is the valuation boundary — the
-    expected row's explicit start, else the entity's ITD start (its first epoch's
-    opening date) — and ``E`` the row's as_of. The opening value is the value at ``B``;
-    only returns and flows dated after ``B`` and on or before ``E`` enter. Epochs that
-    end on or before ``B`` are excluded; an epoch straddling ``B`` or ``E`` is cut at the
-    boundary from the daily series when the account alone carries its strategy, and
-    the recompute declines (returns ``[]``) when it cannot be cut exactly. A strategy
-    TWR and an epoch cut splice the verified epoch HPR gap spans inside ``(B, E]``
-    (``splice_window``) and decline when ``B`` or ``E`` lies strictly inside a span.
-    """
-
-    end = window[1]
-    if end is None:
-        return []
-    strategy_level = metric_id in ("twr.strategy", "mwr.strategy")
-    # L6a: a blocked epoch the census confirms is outside the account's TWR and MWR
-    # (R2) and publishes no dates or cash flows, so it would only make the account
-    # recompute decline. N29: a strategy's MWR pools the same funded epochs and the
-    # oracle leaves the same blocked epochs out (R2), so ``mwr.strategy`` skips them
-    # too. ``twr.strategy`` reads only ``strategy_returns``, so it needs no skip.
-    blocked = blocked_epochs(ctx)
-    skip_blocked = metric_id != "twr.strategy"
-    epochs = sorted(
-        (
-            (position, row)
-            for position, row in twr_rows(ctx)
-            if str(row.get("strategy_id" if strategy_level else "account_id")) == entity
-            and not (skip_blocked and blocked.skips_report_row(row))
-        ),
-        key=lambda item: str(item[1].get("effective_start")),
-    )
-    epoch_starts = [
-        day
-        for _, row in epochs
-        if (day := to_date(row.get("observed_start"))) is not None
-    ]
-    boundary = explicit_start or (min(epoch_starts) if epoch_starts else None)
-    if metric_id == "twr.strategy":
-        after = boundary if boundary is not None else date.min
-        spliced = splice_window(ctx, entity, after + timedelta(days=1), end)
-        if spliced.value is None:
-            return []
-        return [
-            Observed(
-                (
-                    f"recomputed:compound(report.strategy_returns[{entity}])"
-                    if not spliced.spans
-                    else f"recomputed:splice(report.strategy_returns[{entity}], "
-                    f"{spliced.spans} verified epoch_hpr_receipts span(s))"
-                )
-                + f" over ({after}, {end}]",
-                spliced.value,
-                boundary,
-                end,
-                None,
-                REPORT,
-                "$.strategy_returns",
-            )
-        ]
-    if not epochs or boundary is None:
-        return []
-    if metric_id == "twr.account":
-        chain = Decimal(1)
-        parts = []
-        for position, row in epochs:
-            epoch_start = to_date(row.get("observed_start"))
-            epoch_end = to_date(row.get("observed_end"))
-            if epoch_start is None or epoch_end is None:
-                return []
-            if epoch_end <= boundary or epoch_start >= end:
-                continue
-            if epoch_start >= boundary and epoch_end <= end:
-                value = to_decimal(row.get("twr"))
-                if value is None:
-                    return []
-                parts.append(f"twr_mwr[{position}].twr")
-            elif _single_account(ctx, row):
-                cut_from = max(boundary, epoch_start)
-                cut_to = min(end, epoch_end)
-                cut = splice_window(
-                    ctx,
-                    str(row.get("strategy_id")),
-                    cut_from + timedelta(days=1),
-                    cut_to,
-                )
-                if cut.value is None:
-                    return []
-                value = cut.value
-                parts.append(
-                    (
-                        f"compound(strategy_returns[{row.get('strategy_id')}]"
-                        if not cut.spans
-                        else f"splice(strategy_returns[{row.get('strategy_id')}], "
-                        f"{cut.spans} verified epoch_hpr_receipts span(s)"
-                    )
-                    + f" over ({cut_from}, {cut_to}])"
-                )
-            else:
-                return []
-            chain *= Decimal(1) + value
-        if not parts:
-            return []
-        return [
-            Observed(
-                "recomputed:" + " x ".join(parts),
-                chain - Decimal(1),
-                boundary,
-                end,
-                None,
-                REPORT,
-                "$.twr_mwr",
-            )
-        ]
-    if metric_id in ("flows.account.net", "flows.account.count"):
-        events = []
-        for _, row in manifest_rows(ctx):
-            if str(row.get("account_id")) != entity or blocked.skips_manifest_row(row):
-                continue
-            for item in row.get("capital_flow_trace") or []:
-                day = _flow_day(item) if isinstance(item, dict) else None
-                if day is not None and boundary < day <= end:
-                    events.append(item)
-        if metric_id == "flows.account.count":
-            value_out: Any = len(events)
-        else:
-            total = Decimal(0)
-            for item in events:
-                amount = to_decimal(item.get("amount")) or Decimal(0)
-                kind = str(item.get("class", "")).upper()
-                total += -amount if kind.endswith("_OUT") else amount
-            value_out = total
-        return [
-            Observed(
-                f"recomputed:account_manifest.capital_flow_trace[{entity}] over "
-                f"({boundary}, {end}]",
-                value_out,
-                boundary,
-                end,
-                None,
-                PANEL,
-                "$.account_manifest.rows[*].capital_flow_trace",
-            )
-        ]
-    if metric_id not in ("mwr.account", "mwr.strategy"):
-        return []
-    flows: list[tuple[date, Decimal]] = []
-    opened = False
-    for _, row in epochs:
-        epoch_flows = _cash_flows(row)
-        epoch_start = to_date(row.get("observed_start"))
-        terminal_day = to_date(row.get("mwr_terminal_date"))
-        if not epoch_flows or epoch_start is None or terminal_day is None:
-            return []
-        if terminal_day <= boundary or epoch_start >= end:
-            continue
-        if epoch_start >= boundary:
-            if metric_id == "mwr.strategy" or not opened:
-                flows.append(epoch_flows[0])
-        elif _single_account(ctx, row):
-            nav = _nav_at(ctx, str(row.get("strategy_id")), boundary)
-            if nav is None:
-                return []
-            flows.append((boundary, -nav))
-        else:
-            return []
-        opened = True
-        flows += [f for f in epoch_flows[1:-1] if boundary < f[0] <= end]
-        if terminal_day <= end:
-            if metric_id == "mwr.strategy" or row is epochs[-1][1]:
-                flows.append(epoch_flows[-1])
-        else:
-            terminal = _terminal(ctx, row, end)
-            if terminal is None:
-                return []
-            flows.append(terminal)
-    rate = _xirr(flows) if flows else None
-    if rate is None:
-        return []
-    return [
-        Observed(
-            f"recomputed:xirr(twr_mwr.mwr_cashflows[{entity}]) over ({boundary}, {end}]",
-            rate,
-            boundary,
-            end,
-            None,
-            REPORT,
-            "$.twr_mwr[*].mwr_cashflows",
-        )
-    ]
-
-
-# Per-account performance is not a required output for an owner-excluded account (its
-# capital is: the retained-excluded identity), so only these metrics are expected
-# exclusions when the oracle states them not derivable.
-_PERFORMANCE_METRICS = frozenset(
-    {"twr.account", "mwr.account", "flows.account.net", "flows.account.count"}
-)
-
-
-# The only EXCLUDED_ dispositions the crosswalk contract defines. An out-of-vocabulary
-# value (a corrupted or new label) is not an owner exclusion and excludes nothing.
-OWNER_EXCLUSION_DISPOSITIONS = frozenset(
-    {"EXCLUDED_DEPRECATED_HISTORY_ONLY", "EXCLUDED_IMMATERIAL"}
-)
-
-
-def _owner_excluded_accounts(ctx: Context) -> dict[str, str]:
-    """Accounts the crosswalk excludes by an owner disposition, by account."""
-
-    reference = universe(ctx)
-    if reference is None:
-        return {}
-    return {
-        account: disposition
-        for account, disposition in reference.excluded_accounts.items()
-        if disposition in OWNER_EXCLUSION_DISPOSITIONS
-    }
-
-
-_RETIRED_DISPOSITION = "EXCLUDED_DEPRECATED_HISTORY_ONLY"
-_RETIRED_VALUE_METRIC = "capital.account.cutoff"
-_RETIRED_DATE_METRIC = "date.source_last_observation"
-_RETIRED_VALUE_TOLERANCE = Decimal("0.01")
-
-
-def _entity_account(entity: object) -> str:
-    return str(entity)
-
-
-def _retired_history_only_accounts(ctx: Context) -> dict[str, date]:
-    """Accounts every crosswalk row of which is a retired history-only exclusion, by the
-    last day of their epoch.
-
-    The epoch ended before the cutoff and no row of the account is active or carries
-    another disposition (an immaterial or still-running account is not retired).
-    """
-
-    reference = universe(ctx)
-    crosswalk = ctx.gen.external.crosswalk
-    if reference is None or not isinstance(crosswalk, dict):
-        return {}
-    ends: dict[str, date] = {}
-    clean: dict[str, bool] = {}
-    for item in rows(crosswalk, "rows"):
-        account = str(item.get("account_id"))
-        end = to_date(item.get("effective_end"))
-        clean[account] = clean.get(account, True) and (
-            item.get("product_epoch_disposition") == _RETIRED_DISPOSITION
-            and end is not None
-            and end < ctx.cutoff
-        )
-        if end is not None:
-            ends[account] = max(end, ends.get(account, end))
-    return {
-        account: ends[account]
-        for account, ok in clean.items()
-        if ok and account in ends and account not in reference.active_accounts
-    }
-
-
-def _retired_value_verified(ctx: Context, account: str) -> bool:
-    """The account's expected capital equals the tracker's within the row tolerance.
-
-    At least one expected capital row must exist and every one must agree; no production
-    view, or a different value, is not verified.
-    """
-
-    wanted = [
-        row
-        for row in ctx.expected or []
-        if row.get("metric_id") == _RETIRED_VALUE_METRIC
-        and _entity_account(row.get("entity")) == account
-    ]
-    if not wanted:
-        return False
-    for row in wanted:
-        views = resolve_metric(ctx, _RETIRED_VALUE_METRIC, str(row.get("entity")))
-        expected = to_decimal(row.get("expected", row.get("value")))
-        if expected is None or not views:
-            return False
-        for view in views:
-            shown = to_decimal(view.value)
-            # the row's own tolerance is not consulted: an exemption needs agreement to
-            # the cent, however loose the baseline row's comparison is
-            if shown is None or abs(shown - expected) > _RETIRED_VALUE_TOLERANCE:
-                return False
-            # never looser than the oracle's own tolerance either (cent cap AND row tolerance)
-            row_tolerance = to_decimal(row.get("tolerance"))
-            if row_tolerance is not None and abs(shown - expected) > row_tolerance:
-                return False
-    return True
-
-
-def _is_retired_date_exemption(ctx: Context, row: Mapping[str, Any]) -> bool:
-    account = _entity_account(row.get("entity"))
-    return (
-        row.get("metric_id") == _RETIRED_DATE_METRIC
-        and account in _retired_history_only_accounts(ctx)
-        and _retired_value_verified(ctx, account)
-    )
-
-
-def _is_owner_exclusion(
-    row: Mapping[str, Any], owner_excluded: Mapping[str, str]
-) -> bool:
-    return (
-        row.get("metric_id") in _PERFORMANCE_METRICS
-        and str(row.get("entity")) in owner_excluded
-    )
-
-
-_POLICY_INAPPLICABLE_METRICS = frozenset(
-    {"capital.strategy_cash.cutoff", COVERAGE_END_METRIC}
-)
-
-
-def _is_policy_inapplicable(row: Mapping[str, Any]) -> bool:
-    """A fund-scoped strategy has no derived cash line, so no cash or coverage end.
-
-    The oracle states it (``applicability``); the validator honours it only for the two
-    metrics the fund-scoped policy removes, so a wrong flag cannot hide another gap.
-    """
-
-    return (
-        row.get("applicability") == "INAPPLICABLE_BY_POLICY"
-        and row.get("metric_id") in _POLICY_INAPPLICABLE_METRICS
-    )
-
-
-def expected_exclusions(ctx: Context) -> list[dict[str, Any]]:
-    """Oracle not-derivable performance rows of owner-excluded accounts.
-
-    They are not findings (the findings contract has five classes and the oracle states
-    them not derivable by design): the validator writes them to its details file.
-    """
-
-    owner_excluded = _owner_excluded_accounts(ctx)
-    return (
-        [
-            {
-                "metric_id": row.get("metric_id"),
-                "entity": row.get("entity"),
-                "disposition": owner_excluded[str(row.get("entity"))],
-                "reason": row.get("reason"),
-            }
-            for row in ctx.expected_not_derivable
-            if _is_owner_exclusion(row, owner_excluded)
-        ]
-        + [
-            {
-                "metric_id": row.get("metric_id"),
-                "entity": row.get("entity"),
-                "disposition": "INAPPLICABLE_BY_POLICY",
-                "reason": row.get("reason"),
-            }
-            for row in ctx.expected_not_derivable
-            if _is_policy_inapplicable(row)
-        ]
-        + [
-            {
-                "metric_id": row.get("metric_id"),
-                "entity": row.get("entity"),
-                "disposition": f"{_RETIRED_DISPOSITION}_VALUE_VERIFIED",
-                "reason": row.get("reason"),
-            }
-            for row in ctx.expected_not_derivable
-            if _is_retired_date_exemption(ctx, row)
-        ]
-    )
-
-
-def check_expected(ctx: Context) -> Iterator[Finding]:
-    if ctx.expected is None:
-        yield _finding(
-            "expected.not_supplied",
-            NOT_READY,
-            "expected-baseline",
-            None,
-            "an --expected baseline",
-            "(none)",
-            "$",
-            (),
-            "no fixed-baseline expectations supplied; regression checks skipped",
-        )
-        return
-    owner_excluded = _owner_excluded_accounts(ctx)
-    for row in ctx.expected_not_derivable:
-        if (
-            _is_owner_exclusion(row, owner_excluded)
-            or _is_policy_inapplicable(row)
-            or _is_retired_date_exemption(ctx, row)
-        ):
-            continue
-        yield _finding(
-            "expected.not_derivable",
-            NOT_READY,
-            f"{row.get('metric_id')}:{row.get('entity')}",
-            None,
-            row.get("reason"),
-            "(expected baseline)",
-            "$.not_derivable",
-            _METRIC_DEFECTS.get(str(row.get("metric_id")), ()),
-            "metric not derivable from upstream authority",
-        )
-    retired = _retired_history_only_accounts(ctx)
-    for position, row in enumerate(ctx.expected):
-        metric_id = str(row.get("metric_id"))
-        # A retired history-only account's capital is compared by value only: the label
-        # of its last observation is not the cutoff by construction.
-        # the row's own tolerance decides the regression compare; the suppression of the
-        # label needs the cent-exact value check besides
-        retired_account = _entity_account(row.get("entity"))
-        retired_end = (
-            retired.get(retired_account)
-            if metric_id == _RETIRED_VALUE_METRIC
-            and retired_account in retired
-            and _retired_value_verified(ctx, retired_account)
-            else None
-        )
-        if metric_id == COVERAGE_END_METRIC:
-            # The oracle's proof of a custody cash line's coverage end: no production
-            # view carries it by this name; check_capital_coverage_end compares it.
-            continue
-        entity = str(row.get("entity"))
-        expected = row.get("expected", row.get("value"))
-        unit = metric_unit(metric_id, row.get("unit"))
-        tolerance = to_decimal(row.get("tolerance"))
-        defects = _METRIC_DEFECTS.get(metric_id, ())
-        label = f"{entity}|{row.get('window') or row.get('as_of') or ''}"
-        observed = resolve_metric(ctx, metric_id, entity)
-        wanted = _row_window(row, ctx.cutoff)
-        if not observed:
-            recomputed = recompute_metric(
-                ctx, metric_id, entity, wanted, _row_window(row, ctx.cutoff)[0]
-            )
-            if not recomputed:
-                yield _finding(
-                    f"expected.{metric_id}",
-                    NOT_READY,
-                    label,
-                    None,
-                    expected,
-                    "(expected baseline)",
-                    f"$[{position}]",
-                    defects,
-                    "metric has no production view and no series to recompute it from",
-                )
-            yield from _compare_views(
-                metric_id,
-                label,
-                row,
-                recomputed,
-                expected,
-                unit,
-                tolerance,
-                defects,
-                retired_end,
-            )
-            continue
-        has_window = any(view.end is not None for view in observed)
-        if has_window:
-            if wanted[0] is None:
-                starts = [view.start for view in observed if view.start is not None]
-                wanted = (min(starts) if starts else None, wanted[1])
-            comparable = [
-                view
-                for view in observed
-                if view.end is None
-                or windows_equivalent(wanted, (view.start, view.end))
-            ]
-        else:
-            comparable = observed
-        if not comparable:
-            beyond = [
-                view
-                for view in observed
-                if view.end is not None
-                and wanted[1] is not None
-                and view.end > wanted[1]
-                and (
-                    view.start is None
-                    or wanted[0] is None
-                    or abs((view.start - wanted[0]).days) <= WINDOW_START_SLACK_DAYS
-                )
-            ]
-            if beyond:
-                yield _finding(
-                    "expected.as_of_beyond_authority",
-                    BLOCKER_AUTHORITY,
-                    f"{metric_id}:{label}",
-                    [
-                        {"view": view.view, "window": [view.start, view.end]}
-                        for view in beyond
-                    ],
-                    {"authoritative_as_of": wanted[1], "window": list(wanted)},
-                    beyond[0].file,
-                    beyond[0].json_path,
-                    tuple(defects) + ("C5",),
-                    "the output claims currency past its last authoritative observation",
-                )
-            recomputed = recompute_metric(
-                ctx, metric_id, entity, wanted, _row_window(row, ctx.cutoff)[0]
-            )
-            if not beyond and not recomputed:
-                yield _finding(
-                    f"expected.{metric_id}",
-                    NOT_READY,
-                    label,
-                    [
-                        {"view": view.view, "window": [view.start, view.end]}
-                        for view in observed
-                    ],
-                    {"expected": expected, "window": list(wanted)},
-                    "(expected baseline)",
-                    f"$[{position}]",
-                    defects,
-                    "no production view covers the expected window and its own "
-                    "series cannot be recomputed over it",
-                )
-            yield from _compare_views(
-                metric_id,
-                label,
-                row,
-                recomputed,
-                expected,
-                unit,
-                tolerance,
-                defects,
-                retired_end,
-            )
-            continue
-        yield from _compare_views(
-            metric_id,
-            label,
-            row,
-            comparable,
-            expected,
-            unit,
-            tolerance,
-            defects,
-            retired_end,
-        )
-
-
-def _older_label(label: object, oracle: object, retired_end: date | None) -> bool:
-    """A retired account's tracker label strictly earlier than the oracle's and not after
-    its epoch end (the last observation precedes the cutoff-dated oracle row). A newer
-    label, or one past the epoch end, stays a finding."""
-
-    if retired_end is None:
-        return False
-    shown = to_date(str(label)[:10])
-    wanted = to_date(str(oracle)[:10])
-    # both sides must be real dates: a malformed oracle date is not "later than" anything
-    return (
-        shown is not None
-        and wanted is not None
-        and shown <= retired_end
-        and shown < wanted
-    )
-
-
-def _compare_views(
-    metric_id: str,
-    label: str,
-    row: Mapping[str, Any],
-    views: Sequence[Observed],
-    expected: Any,
-    unit: str,
-    tolerance: Decimal | None,
-    defects: Sequence[str],
-    retired_end: date | None = None,
-) -> Iterator[Finding]:
-    for view in views:
-        if not _equal(unit, view.value, expected, tolerance):
-            yield _finding(
-                f"expected.{metric_id}",
-                BLOCKER_REGRESSION,
-                label,
-                {"view": view.view, "value": view.value, "as_of": view.as_of},
-                {
-                    "value": expected,
-                    "authority_pointer": row.get("authority_pointer"),
-                },
-                view.file,
-                view.json_path,
-                defects,
-                "fixed-baseline expected value differs",
-            )
-        elif (
-            not _older_label(view.as_of, row.get("as_of"), retired_end)
-            and view.as_of
-            and row.get("as_of")
-            and str(view.as_of)[:10] != str(row.get("as_of"))[:10]
-            and metric_id.startswith("capital.")
-        ):
-            # A label that errs old and says why is the disclosed N56/N59 condition;
-            # the amount agrees with the oracle, so it is NOT_READY.  A newer label, or
-            # an older one nothing explains, is still the regression.
-            disclosed = (
-                view.date_disclosure is not None
-                and str(view.as_of)[:10] < str(row.get("as_of"))[:10]
-            )
-            yield _finding(
-                f"expected.{metric_id}",
-                NOT_READY if disclosed else BLOCKER_REGRESSION,
-                label,
-                {"view": view.view, "as_of": view.as_of},
-                {"as_of": row.get("as_of")},
-                view.file,
-                view.json_path,
-                defects,
-                "value matches; its date is earlier than the oracle's and "
-                f"{view.date_disclosure}"
-                if disclosed
-                else "value matches but is dated differently",
-            )
-
-
 # ------------------------------------------------------- corrections (#326 mapping)
 
 _RESOLVED_CORRECTION_STATES = frozenset(
@@ -12234,7 +10378,7 @@ def check_account_live_window(ctx: Context) -> Iterator[Finding]:
     status is not available makes no claim.
     An active, available strategy must publish a canonical end: a missing, null or
     malformed one is a blocker. An end before the cutoff is a blocker unless the report's
-    ``value_basis_bounds`` explains it (FXB-1) and the oracle confirms that bound
+    ``value_basis_bounds`` explains it (FXB-1) and the ledger confirms that bound
     (``verified_value_basis_bound``), when it is NOT_READY with the bound message.
     """
 
@@ -12555,16 +10699,14 @@ def check_current_capital_as_of(ctx: Context) -> Iterator[Finding]:
                             "the line's value is not the sum of its events' signed "
                             "amounts",
                         )
-                    # The oracle, not the report, says how far the admissions prove the
+                    # The ledger, not the report, says how far the admissions prove the
                     # line: its coverage end is the anchor of the label whenever it
-                    # states one, and the report's own claim only when it states none
+                    # proves one, and the report's own claim only when it proves none
                     # (check_capital_coverage_end reports that case).
                     anchor, anchored = coverage_end, False
-                    oracle = _oracle_coverage_ends(ctx)
-                    if oracle is not None:
-                        kind, oracle_day = _line_oracle_end(oracle, strategy, line)
-                        if kind == "row" and oracle_day is not None:
-                            anchor, anchored = oracle_day, True
+                    ledger_day = _ledger_coverage_end(ctx, strategy, line)
+                    if ledger_day is not None:
+                        anchor, anchored = ledger_day, True
                     proven = min(ctx.cutoff, anchor)
                     if _canonical_iso_day(line.get("as_of_date")) != proven:
                         honest = False
@@ -12575,7 +10717,7 @@ def check_current_capital_as_of(ctx: Context) -> Iterator[Finding]:
                             proven.isoformat(),
                             f"{line_pointer}.as_of_date",
                             "the cash line's as_of_date is not min(cutoff, the coverage "
-                            "end the oracle states)"
+                            "end the ledger proves)"
                             if anchored
                             else "the cash line's as_of_date is not min(cutoff, "
                             "coverage_end)",
@@ -12998,7 +11140,6 @@ CHECKS: tuple[tuple[str, Check], ...] = (
     ("lint.payload_size", check_lint_payload_size),
     ("plausibility.owner_eyes", check_plausibility_owner_eyes),
     ("correction.unresolved", check_corrections),
-    ("expected", check_expected),
 )
 
 

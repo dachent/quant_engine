@@ -1,8 +1,5 @@
 {
   "DYNAMIC": {
-    "acceptance/derive_a/__main__.py": {
-      "sys.path": 1
-    },
     "ops/mvp2-release/scripts/build_base_source_root.py": {
       "sys.path": 1
     },

@@ -176,7 +176,7 @@ def test_the_parser_takes_the_basis_inputs_on_ceremony_and_lanes() -> None:
     for name in ("ceremony", "lanes"):
         argv = [
             name, "--real-spec", "r", "--replica-spec", "p", "--out-dir", "o",
-            "--replica-panel-dir", "d", "--expected", "e", "--cutoff", "2026-09-17",
+            "--replica-panel-dir", "d", "--cutoff", "2026-09-17",
             "--crosswalk", "c", "--harness-code-commit", "h", "--rehearsal-root", "x",
             "--clean-room", "z",
             *[v for a, f in BASIS.items() for v in (f, f"{a}.json")],
@@ -398,7 +398,7 @@ def test_real_lane_command_runs_lane_a_alone_with_the_basis_inputs() -> None:
     # the driver runs it beside `ceremony` in a parallel group: it needs no replica argument
     argv = [
         "real-lane", "--real-spec", "r", "--out-dir", "o", "--real-panel-dir", "q",
-        "--expected", "e", "--cutoff", "2026-09-17", "--crosswalk", "c",
+        "--cutoff", "2026-09-17", "--crosswalk", "c",
         *[v for a, f in BASIS.items() for v in (f, f"{a}.json")],
     ]  # fmt: skip
     parsed = rr._parser().parse_args(argv)

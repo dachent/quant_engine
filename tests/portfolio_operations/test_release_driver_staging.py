@@ -417,16 +417,6 @@ def test_optional_groups_are_omitted_when_the_run_does_not_configure_them(
     assert printed.index("--root a=/tmp/a") < printed.index("--root b=C:/Dev/scratch")
 
 
-def test_the_offline_plan_binds_no_release_inputs_and_shows_where_they_are(
-    pass26: Path,
-) -> None:
-    code, printed = _plan(pass26, "--only", "lane-real")
-    assert code == 0
-    assert "/in/release-inputs/acceptance/expected-baseline.json" in printed.replace(
-        "\\", "/"
-    )
-
-
 # -- driver mechanics the stages use ------------------------------------------------------
 
 
@@ -783,12 +773,13 @@ def test_a_stage_refuses_a_release_inputs_set_lacking_a_file_it_reads(
 ) -> None:
     from quant_engine.core.release_inputs import build_manifest
 
+    listed = "ops/mvp2-release/inputs/listed.json"
     root = tmp_path / "ri"
-    baseline = root / driver.BASELINE_INPUT
+    baseline = root / listed
     baseline.parent.mkdir(parents=True)
     baseline.write_text("{}\n", encoding="utf-8")
     config = json.loads(world["config"].read_text(encoding="utf-8"))
-    _, pin = build_manifest(root, [driver.BASELINE_INPUT], cutoff="2026-09-17")
+    _, pin = build_manifest(root, [listed], cutoff="2026-09-17")
     config.update(
         release_inputs_root=str(root),
         release_inputs_manifest_sha256=pin,
@@ -798,9 +789,7 @@ def test_a_stage_refuses_a_release_inputs_set_lacking_a_file_it_reads(
     stage = {"id": "prep-spec", "release_inputs": ["ops/mvp2-release/inputs/x.json"]}
     with pytest.raises(driver.Refusal, match="prep-spec: .*lacks .*inputs/x.json"):
         driver.check_release_inputs(run, stage)
-    driver.check_release_inputs(
-        run, {"id": "ok", "release_inputs": [driver.BASELINE_INPUT]}
-    )
+    driver.check_release_inputs(run, {"id": "ok", "release_inputs": [listed]})
 
 
 def test_the_shipped_staging_stages_name_the_release_inputs_they_read() -> None:

@@ -15,17 +15,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from test_validate_alignment import (
-    CENSUS_CONTRACT,
-    ONLY,
-    _assignment,
-    _blocked_epochs,
-    _census_findings,
-    _expected_findings,
-    _oracle,
-    _run,
-    _write_census,
-)
 from test_validate_generation import (
     CUTOFF,
     Spec,
@@ -53,8 +42,6 @@ def _generation_findings(
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        expected=expected,
-        expected_not_derivable=not_derivable or [],
         repo_root=(gen_dir.parent / "test-authority"),
     )
     return checks.run_checks(context)
@@ -125,32 +112,6 @@ def test_a_retired_account_is_still_a_blocker_unless_it_is_a_labelled_reserve(
 # ----------------------------------------------------------------------------- census
 
 
-def test_census_without_the_pin_says_so_precisely_and_with_the_pin_it_skips(
-    tmp_path: Path,
-) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    sha = _write_census(repo, [[_assignment(ONLY)]])
-    gen_dir = build(tmp_path / "gen", _blocked_epochs(["A1"]))
-
-    unpinned = _oracle(census_sha=None)
-    findings = _run(gen_dir, unpinned, repo)
-    census = _census_findings(findings)
-    assert [(f.klass, f.entity) for f in census] == [
-        (checks.NOT_READY, "contract-census")
-    ]
-    assert census[0].observed == (
-        f"the expected baseline carries no authority pointer for {CENSUS_CONTRACT} "
-        f"(the census authority pin) on any of its {len(unpinned)} row(s)"
-    )
-    assert len(_expected_findings(findings)) == 7
-
-    pinned = _oracle(census_sha=sha)
-    findings = _run(gen_dir, pinned, repo)
-    assert _census_findings(findings) == []
-    assert _expected_findings(findings) == []
-
-
 def _labelled(account: str, role: str | None):
     return _append(
         ("fact_coverage_matrix",),
@@ -214,16 +175,3 @@ def test_a_policy_inapplicable_fund_row_is_not_a_finding(tmp_path: Path) -> None
         _generation_findings(gen_dir, expected=[], not_derivable=rows), NOT_DERIVABLE
     )
     assert found == []
-
-
-def test_an_unflagged_or_wrongly_flagged_row_is_still_a_finding(tmp_path: Path) -> None:
-    gen_dir = build(tmp_path, Spec())
-    rows = [
-        _fund_row("capital.strategy_cash.cutoff", None),
-        _fund_row("capital.strategy.cutoff"),  # flag on a metric the policy keeps
-        _fund_row("date.strategy_cash.coverage_end", "SOMETHING_ELSE"),
-    ]
-    found = _only(
-        _generation_findings(gen_dir, expected=[], not_derivable=rows), NOT_DERIVABLE
-    )
-    assert len(found) == 3

@@ -314,7 +314,6 @@ def _check_reuse_receipt(
 # Tracked files that carry cutoff-dependent data. Until they live in the governed root (read by
 # path and sha through a loader) any change to one moves the tool identity every cycle.
 DATA_INPUT_PATTERNS: Final = (
-    "acceptance/expected-baseline*.json",
     "acceptance/baselines/*",
     "ops/mvp2-release/inputs/*",
     "contracts/portfolio-financial-mvp-source-v1.json",

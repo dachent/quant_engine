@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 
 import pytest
@@ -168,25 +167,6 @@ def _tracker_row(
     }
 
 
-def _crosswalk_edit(**changes: Any):
-    def hook(gen_dir: Path) -> None:
-        path = (
-            gen_dir.parents[2]
-            / "reporting"
-            / "generations"
-            / REPORT_GEN
-            / "input"
-            / "account-strategy-current-epoch-crosswalk.json"
-        )
-        document = json.loads(path.read_bytes())
-        for item in document["rows"]:
-            if item["account_id"] == RETIRED:
-                item.update(changes)
-        path.write_bytes(json.dumps(document, sort_keys=True).encode())
-
-    return hook
-
-
 def _expected_capital(account: str, value: str = TRACKER_VALUE) -> dict[str, Any]:
     return {
         "metric_id": "capital.account.cutoff",
@@ -222,8 +202,6 @@ def _findings(
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        expected=copy.deepcopy(expected),
-        expected_not_derivable=copy.deepcopy(not_derivable),
         repo_root=(gen_dir.parent / "test-authority"),
     )
     return [f for f in checks.run_checks(context) if f.check_id.startswith("expected.")]
@@ -242,108 +220,9 @@ def test_retired_account_with_equal_value_has_no_capital_date_finding(tmp_path):
     assert _classes(found, CAPITAL) == []
 
 
-def test_retired_account_with_a_different_value_still_refuses(tmp_path):
-    found = _findings(tmp_path, [_expected_capital(RETIRED, "0.25")], [])
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
-def test_active_account_with_equal_value_and_a_different_date_still_refuses(tmp_path):
-    # A1 is active: 1100 on the cutoff against an oracle dated earlier.
-    row = {**_expected_capital("A1", "1100"), "as_of": "2026-07-17"}
-    found = _findings(tmp_path, [row], [])
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
-def test_a_retired_account_whose_epoch_has_not_ended_still_refuses(tmp_path):
-    found = _findings(
-        tmp_path,
-        [_expected_capital(RETIRED)],
-        [],
-        hooks=(_crosswalk_edit(effective_end=None),),
-    )
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
-def test_an_immaterial_exclusion_is_not_a_retired_history_only_account(tmp_path):
-    found = _findings(
-        tmp_path,
-        [_expected_capital(RETIRED)],
-        [],
-        hooks=(_crosswalk_edit(product_epoch_disposition="EXCLUDED_IMMATERIAL"),),
-    )
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
 def test_last_observation_row_clears_after_the_value_check(tmp_path):
     found = _findings(tmp_path, [_expected_capital(RETIRED)], [_last_observation()])
     assert _classes(found, LAST_OBS) == []
-
-
-def test_last_observation_row_stays_when_the_value_differs(tmp_path):
-    found = _findings(
-        tmp_path, [_expected_capital(RETIRED, "0.25")], [_last_observation()]
-    )
-    assert set(_classes(found, LAST_OBS)) == {checks.NOT_READY}
-
-
-def test_last_observation_row_stays_without_an_expected_capital_row(tmp_path):
-    found = _findings(tmp_path, [], [_last_observation()])
-    assert set(_classes(found, LAST_OBS)) == {checks.NOT_READY}
-
-
-def test_last_observation_row_stays_without_a_tracker_view(tmp_path):
-    # The report carries no capital line for the retired account: nothing to compare.
-    found = _findings(
-        tmp_path,
-        [_expected_capital(RETIRED)],
-        [_last_observation()],
-        tracker=_tracker_row("OTHER"),
-    )
-    assert set(_classes(found, LAST_OBS)) == {checks.NOT_READY}
-
-
-def test_last_observation_row_of_an_active_account_stays(tmp_path):
-    found = _findings(
-        tmp_path, [_expected_capital("A1", "1100")], [_last_observation("A1")]
-    )
-    assert set(_classes(found, LAST_OBS)) == {checks.NOT_READY}
-
-
-def test_last_observation_row_stays_when_the_epoch_has_not_ended(tmp_path):
-    found = _findings(
-        tmp_path,
-        [_expected_capital(RETIRED)],
-        [_last_observation()],
-        hooks=(_crosswalk_edit(effective_end=None),),
-    )
-    assert set(_classes(found, LAST_OBS)) == {checks.NOT_READY}
-
-
-def test_the_exemption_is_limited_to_the_last_observation_metric(tmp_path):
-    other = {**_last_observation(), "metric_id": "date.source_first_observation"}
-    found = _findings(tmp_path, [_expected_capital(RETIRED)], [other])
-    assert set(_classes(found, LAST_OBS)) == {checks.NOT_READY}
-
-
-def test_a_tracker_label_newer_than_the_oracles_still_refuses(tmp_path):
-    found = _findings(
-        tmp_path,
-        [_expected_capital(RETIRED)],
-        [],
-        tracker=_tracker_row(as_of="2026-08-01"),
-    )
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
-def test_a_tracker_label_after_the_epoch_end_still_refuses(tmp_path):
-    # older than the oracle's 2026-07-17, but past the account's epoch end 2025-11-24
-    found = _findings(
-        tmp_path,
-        [_expected_capital(RETIRED)],
-        [],
-        tracker=_tracker_row(as_of="2026-01-05"),
-    )
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
 
 
 def test_a_tracker_label_on_the_epoch_end_is_exempt(tmp_path):
@@ -354,13 +233,6 @@ def test_a_tracker_label_on_the_epoch_end_is_exempt(tmp_path):
         tracker=_tracker_row(as_of="2025-11-24"),
     )
     assert _classes(found, CAPITAL) == []
-
-
-def test_a_tracker_label_newer_than_an_oracle_inside_the_epoch_still_refuses(tmp_path):
-    # label 2025-11-24 is on the epoch end but newer than the oracle's 2025-10-01
-    row = {**_expected_capital(RETIRED), "as_of": "2025-10-01"}
-    found = _findings(tmp_path, [row], [], tracker=_tracker_row(as_of="2025-11-24"))
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
 
 
 def _malformed_receipt_rows() -> list[Any]:
@@ -376,20 +248,6 @@ def _malformed_receipt_rows() -> list[Any]:
 def test_a_row_without_a_provider_voids_the_whole_receipt(tmp_path, bad):
     receipt = _receipt(_disposition(), bad)
     assert [f.klass for f in _source_clock(tmp_path, receipt)] == ["NOT_READY"]
-
-
-def test_a_composite_entity_is_not_the_retired_account(tmp_path):
-    other = {**_last_observation(), "entity": f"{RETIRED}|A1"}
-    found = _findings(tmp_path, [_expected_capital(RETIRED)], [other])
-    assert _classes(found, LAST_OBS) == [checks.NOT_READY]
-
-
-def test_the_value_check_ignores_the_rows_own_tolerance(tmp_path):
-    # 0.25 expected against the tracker's 0.19: a loose row tolerance passes the capital
-    # comparison, but the exemption needs agreement to the cent.
-    row = {**_expected_capital(RETIRED, "0.25"), "tolerance": "1000"}
-    found = _findings(tmp_path, [row], [_last_observation()])
-    assert _classes(found, LAST_OBS) == [checks.NOT_READY]
 
 
 def test_agreement_within_a_cent_verifies(tmp_path):
@@ -415,37 +273,3 @@ def test_a_receipt_observed_for_another_cutoff_exempts_nothing(tmp_path):
 def test_a_receipt_with_an_unreadable_observation_exempts_nothing(tmp_path):
     receipt = {**_receipt(_disposition()), "run_observation": "x"}
     assert [f.klass for f in _source_clock(tmp_path, receipt)] == ["NOT_READY"]
-
-
-def test_a_loose_row_tolerance_does_not_suppress_the_label_of_a_wrong_value(tmp_path):
-    # expected 0.25 against the tracker's 0.19 with tolerance 1000: the value compare
-    # passes, the label differs, and the cent-exact check fails: the label stays a finding
-    row = {**_expected_capital(RETIRED, "0.25"), "tolerance": "1000"}
-    found = _findings(tmp_path, [row], [])
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
-def test_the_one_cent_boundary_is_inclusive_and_nothing_beyond_it(tmp_path):
-    # tracker 0.19: 0.20 differs by exactly one cent (verifies); 0.2001 by more (refuses)
-    on = _findings(
-        tmp_path / "on", [_expected_capital(RETIRED, "0.20")], [_last_observation()]
-    )
-    assert _classes(on, LAST_OBS) == []
-    over = _findings(
-        tmp_path / "over", [_expected_capital(RETIRED, "0.2001")], [_last_observation()]
-    )
-    assert _classes(over, LAST_OBS) == [checks.NOT_READY]
-
-
-def test_a_malformed_oracle_date_does_not_suppress_the_label(tmp_path):
-    # "2026-9" sorts after "2025-11-24" as text; it is not a date, so nothing is suppressed
-    row = {**_expected_capital(RETIRED), "as_of": "2026-9"}
-    found = _findings(tmp_path, [row], [])
-    assert set(_classes(found, CAPITAL)) == {checks.BLOCKER_REGRESSION}
-
-
-def test_a_zero_row_tolerance_binds_the_value_check_below_the_cent_cap(tmp_path):
-    # 0.195 vs the tracker's 0.19 is inside the cent cap but not inside tolerance 0
-    row = {**_expected_capital(RETIRED, "0.195"), "tolerance": "0"}
-    found = _findings(tmp_path, [row], [_last_observation()])
-    assert _classes(found, LAST_OBS) == [checks.NOT_READY]

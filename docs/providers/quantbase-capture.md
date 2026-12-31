@@ -239,11 +239,8 @@ Downstream consumers of the snapshot files (traced by code) and the refusal. The
 closure: `tools/build_quantbase_fund_facts.py:699-707` (`_provider_cash`), used at
 `:1394`, compared with activity-derived cash at `:1262-1270` (refusal when the
 residual differs from the declaration) and published as `provider_settled_cash` at
-`:1320` (shown in `tools/sleeve_disclosures.py:820`); the same closure is in
-`acceptance/derive_a/sleeves.py:1010-1019` and `acceptance/derive_b/derive.py:6088-6096`.
-The `accounts.csv` fund `value` becomes `QuantbaseSleeve.snapshot_value`
-(`acceptance/derive_a/sources.py:562-577`) and is only a note in
-`acceptance/derive_a/derive.py:1311-1321`. No consumer of `user_profile`,
+`:1320` (shown in `tools/sleeve_disclosures.py:820`).
+No consumer of `user_profile`,
 `partner_status`, dashboard holdings or wins, `ssg_all_funds_stats` or
 `projections_all_live_funds` exists in `tools`, `packages`, `acceptance`, `apps` or
 `ops/mvp2-release`. NAV comes only from the dated series

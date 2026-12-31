@@ -177,7 +177,6 @@ def test_the_line_is_excluded_from_the_verified_total_and_reported(
         ("capital.derived_cash_evidence", checks.BLOCKER_INVARIANT)
     ]
     assert checks.derived_cash_by_strategy(context) == {}
-    assert checks.resolve_metric(context, "capital.strategy_cash.cutoff", "beta") == []
 
 
 def test_a_complete_line_is_counted_and_clean(tmp_path: Path) -> None:

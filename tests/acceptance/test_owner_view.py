@@ -610,31 +610,6 @@ def test_the_shared_register_has_no_owner_view_errors() -> None:
     assert any("owner_view" in e for e in REAL_REGISTER)
 
 
-def _classes(*findings: dict[str, Any]) -> list[str]:
-    view = ov.build_owner_view(doc(*findings), register=REAL_REGISTER, today=TODAY)
-    return [i["class"] for i in view["items"]]
-
-
-def test_register_seeds_composer_is_real_and_fund_scoped_cash_is_accepted_with_a_record() -> (
-    None
-):
-    composer = finding(
-        "expected.not_derivable",
-        entity="capital.account.cutoff:account-9cb2832ca2366f08",
-        defects=("B4",),
-    )
-    cash = finding(
-        "expected.not_derivable",
-        entity="capital.strategy_cash.cutoff:robuxio-crypto",
-    )
-    assert _classes(composer) == [ov.REAL_DATA_GAP]
-    view = ov.build_owner_view(doc(cash), register=REAL_REGISTER, today=TODAY)
-    assert (
-        view["items"][0]["class"] == ov.ACCEPTED_BY_DESIGN
-        and view["items"][0]["owner_record"]
-    )
-
-
 def test_register_seeds_split_the_dead_slot_from_the_real_per_strategy_gap() -> None:
     f = finding(
         "completeness.required_outputs",
@@ -668,7 +643,10 @@ def test_r3_shaped_findings_are_all_classified_by_the_shared_register() -> None:
         for i in view["items"]
         if i["class"] == ov.UNCLASSIFIED
     }
-    assert unclassified == UPSTREAM_FIXED, unclassified
+    # the R3 shape still holds rows of the removed expected-baseline checks
+    assert {
+        u for u in unclassified if not u[0].startswith("expected.")
+    } == UPSTREAM_FIXED
     assert view["source_findings"] == 34
 
 

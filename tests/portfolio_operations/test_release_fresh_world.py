@@ -131,7 +131,7 @@ def test_the_configuration_is_repointed_and_pins_recomputed_from_their_files(
     assert cfg["release_inputs_root"] == ri.as_posix()
     assert cfg["disclosure_inputs"] == ri.as_posix() + "/ops/x.json"
     assert cfg["release_inputs_manifest_sha256"] == pin
-    assert cfg["expected_baseline_sha256"] == _sha(b"baseline")
+    assert "expected_baseline_sha256" not in cfg
     assert cfg["provenance_spec_sha256"] == _sha(b"prov")
     assert (cfg["candidate_commit"], cfg["code_commit"]) == ("c" * 40, "d" * 40)
     assert cfg["prep_pin_root_key"] == "world"

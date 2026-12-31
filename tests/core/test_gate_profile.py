@@ -757,22 +757,22 @@ def test_seal_approval_cli_writes_a_loadable_owner_record(tmp_path: Path) -> Non
 
 def test_fallback_names_the_changed_tracked_data_and_code_paths(tmp_path: Path) -> None:
     repo = tmp_path / "r"
-    (repo / "acceptance").mkdir(parents=True)
+    (repo / "acceptance" / "baselines").mkdir(parents=True)
     (repo / "tools").mkdir()
-    (repo / "acceptance" / "expected-baseline.json").write_bytes(b'{"cutoff":"a"}\n')
+    (repo / "acceptance" / "baselines" / "a.json").write_bytes(b'{"cutoff":"a"}\n')
     (repo / "tools" / "a.py").write_bytes(b"x = 1\n")
     _git(repo, "init", "-q")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "one")
     first = gp.tool_identity(repo)
-    (repo / "acceptance" / "expected-baseline.json").write_bytes(b'{"cutoff":"b"}\n')
+    (repo / "acceptance" / "baselines" / "a.json").write_bytes(b'{"cutoff":"b"}\n')
     (repo / "tools" / "a.py").write_bytes(b"x = 2\n")
     _git(repo, "commit", "-q", "-am", "two")
     receipt = tmp_path / "reuse.json"
     receipt.write_bytes(canonical_json_bytes(gp.seal({"tool_identity": first})))
     reasons = gp._path_reasons(repo, receipt)
     assert reasons == [
-        "FULL: tracked data input changed: acceptance/expected-baseline.json",
+        "FULL: tracked data input changed: acceptance/baselines/a.json",
         "FULL: tool code or contract changed: tools/a.py",
     ]
     assert gp._path_reasons(repo, None) == []

@@ -23,8 +23,6 @@
     "recipe": "{cycle}/pipeline-recipe.json",
     "prod_spec": "{cycle}/production/production-spec.json",
     "tools": "{repo_root}/tools",
-    "expected_baseline": "{repo_root}/acceptance/expected-baseline.json",
-    "expected_baseline_arg": "acceptance/expected-baseline.json",
     "mvp2": "{repo_root}/ops/mvp2-release/scripts",
     "contract": "{repo_root}/contracts/portfolio-financial-mvp-source-v1.json",
     "source_matrix": "{repo_root}/generated/financial-mvp/source-matrix.json",
@@ -826,16 +824,6 @@
         "panel_current": "{portfolio_root}/control-panel/CURRENT.json",
         "workspace": "{source_workspace}"
       },
-      "expected_baseline": {
-        "file": "{expected_baseline}",
-        "cutoff": "{requested_as_of}"
-      },
-      "pinned_inputs": [
-        [
-          "{expected_baseline}",
-          "{expected_baseline_sha256}"
-        ]
-      ],
       "bound_ids": [
         [
           "{selected_inputs}",
@@ -1324,8 +1312,6 @@
         "--candidate",
         "--release-pointer",
         "{coordination_root}/CURRENT_RELEASE.json",
-        "--expected",
-        "{expected_baseline_arg}",
         "--cutoff",
         "{requested_as_of}",
         "--crosswalk",
@@ -1840,8 +1826,6 @@
         "{python}",
         "{tools}/validate_generation.py",
         "{panel_root}/generations/{panel_gid}",
-        "--expected",
-        "{expected_baseline_arg}",
         "--cutoff",
         "{requested_as_of}",
         "--crosswalk",
@@ -2080,8 +2064,6 @@
         "{lane_replica}",
         "--replica-panel-dir",
         "{replica_workspace}/dataPortfolio/control-panel/generations/{panel_gid}",
-        "--expected",
-        "{expected_baseline_arg}",
         "--cutoff",
         "{requested_as_of}",
         "--crosswalk",
@@ -2154,8 +2136,6 @@
         "{laneout}",
         "--real-panel-dir",
         "{panel_root}/generations/{panel_gid}",
-        "--expected",
-        "{expected_baseline_arg}",
         "--cutoff",
         "{requested_as_of}",
         "--crosswalk",
@@ -2216,8 +2196,6 @@
         "{lane_replica}",
         "--replica-panel-dir",
         "{replica_workspace}/dataPortfolio/control-panel/generations/{panel_gid}",
-        "--expected",
-        "{expected_baseline_arg}",
         "--cutoff",
         "{requested_as_of}",
         "--crosswalk",
@@ -2422,8 +2400,6 @@
         "{python}",
         "{tools}/validate_generation.py",
         "{panel_root}/generations/{panel_gid}",
-        "--expected",
-        "{expected_baseline_arg}",
         "--cutoff",
         "{requested_as_of}",
         "--crosswalk",

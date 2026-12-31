@@ -56,7 +56,6 @@ def render(validation_dir: Path, targets_log: Path | None) -> str:
     parts += [
         f"- Panel generation: {findings.get('generation_id')}",
         f"- Validator commit: {findings.get('validator_commit')}",
-        f"- Expected baseline sha256: {findings.get('expected_baseline_sha256')}",
         f"- Panel findings: {json.dumps(findings.get('summary'), sort_keys=True)}",
     ]
     if targets_log is not None:

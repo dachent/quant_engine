@@ -28,14 +28,7 @@ SANCTIONED = {"tests/conftest.py"}
 # Pre-existing permanent registrations: file -> "function|key" -> count. Do not add entries
 # or raise counts.
 ALLOWED_PERMANENT_SWAPS: dict[str, dict[str, int]] = {
-    "tests/acceptance/test_derive_b_combined.py": {
-        "load_module|spec.name": 1,
-    },
-    "tests/acceptance/test_derive_b_sleeves.py": {
-        "load_module|spec.name": 1,
-    },
     "tests/acceptance/test_validate_generation.py": {
-        "_load_provider_ledger_tests|spec.name": 1,
         "_load_report_producer_fixture|spec.name": 1,
     },
     "tests/core/mvp2_financial_fixture.py": {

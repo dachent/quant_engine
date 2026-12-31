@@ -331,7 +331,7 @@
    ]
   },
   {
-   "source_id": "p123_model_live",
+   "source_id": "p123_model_live", "produces": ["p123_investment_resource.json"],
    "provider": "PORTFOLIO123",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -449,7 +449,7 @@
    ]
   },
   {
-   "source_id": "vtma_volatis_robuxio_models", "produces": ["*.csv"],
+   "source_id": "vtma_volatis_robuxio_models", "produces": ["*.csv", "RUNBOOK_QUANTBASE.md"],
    "provider": "QUANTBASE",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -505,7 +505,7 @@
    ]
   },
   {
-   "source_id": "grizzlybulls_signals",
+   "source_id": "grizzlybulls_signals", "produces": ["live.csv", "blended.csv"],
    "provider": "GRIZZLYBULLS",
    "transport": "BROWSER_SIGNED_IN",
    "credential_ref": null,
@@ -532,7 +532,7 @@
    ]
   },
   {
-   "source_id": "yahoo_market_data", "produces": ["yahoo-*.json"],
+   "source_id": "yahoo_market_data", "produces": ["yahoo-*.json", "config.json", "MANIFEST.json", "coverage.json", "history.csv"],
    "provider": "MARKET_DATA",
    "transport": "PUBLIC_HTTP",
    "credential_ref": null,

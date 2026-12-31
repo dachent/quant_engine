@@ -45,7 +45,7 @@ A full release does not repeat the provisional ceremony: it replaces the replica
 | cycle-seeds, cycle-resolve, provenance-spec, provenance | pin the cycle's inputs and the code identity, resolve the provider generations | 12 |
 | ledger-spec, ledger | build the provider ledger from the captured sources | 166 |
 | implementation-reconciliation, implementation-return-attribution | reconcile the implementation sleeves against provider data | 70 |
-| baseline-spec, baseline, attribution-spec | independent expected baseline and the attribution spec | 31 |
+| baseline-spec, baseline, attribution-spec | baseline and the attribution spec | 31 |
 | selected-build, selected-inputs, pre-chain | choose and verify the exact input files | 141 |
 | calendar-seed, calendar-authority | the calendar of observation days the run is allowed to use | 103 |
 | prep-spec | the preparation spec the attended run consumes | 132 |

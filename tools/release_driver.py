@@ -77,7 +77,6 @@ SCHEMA_DEFAULT = GRAPH_DEFAULT.with_name("release-stages.schema.json")
 DEFAULT_RECEIPT_MODE = "persist"  # one full pass per input set; see run_stage
 STATE_NAME = "release-driver-state.json"
 TIMING_NAME = "release-driver-timing.log"
-BASELINE_INPUT = "acceptance/expected-baseline.json"
 COMMIT_SCHEME = "git-commit-v1"
 TREE_SCHEME = "git-tree-v2"
 FULL_CEREMONY = "full"
@@ -100,7 +99,6 @@ _ALWAYS_BOUND_CONFIG = frozenset(
         "release_inputs_root",
         "release_inputs_manifest_sha256",
         "requested_as_of",
-        "expected_baseline_sha256",
     }
 )
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -246,7 +244,7 @@ class Run:
         ]
 
     def _bind_release_inputs(self) -> None:
-        """Take the expected baseline from a pinned release-inputs root outside Git.
+        """Verify the pinned release-inputs root outside Git and bind it to the cutoff.
 
         Only when the run config names ``release_inputs_root``; otherwise the graph's repo
         defaults apply unchanged. Missing, unpinned, tampered or wrong-cutoff inputs refuse.
@@ -260,39 +258,27 @@ class Run:
             raise Refusal("release_inputs_root needs release_inputs_manifest_sha256")
         try:
             inputs = self.release_inputs = load_release_inputs(root, pin)
-            baseline = inputs.path(BASELINE_INPUT)
         except ReleaseInputsError as exc:
+            # an offline plan may name a root that is not mounted (no such directory; a
+            # present but damaged root still refuses): it binds no bytes
             if not self.offline or Path(root).exists():
                 raise Refusal(f"release inputs: {exc}") from exc
-            # an offline plan may name a root that is not mounted (no such directory; a present but
-            # damaged root still refuses): it shows where the baseline would
-            # lie and binds no bytes
-            shown = str(Path(root) / BASELINE_INPUT)
-            self.values["expected_baseline"] = shown
-            self.values["expected_baseline_arg"] = shown
             return
         requested = self.values.get("requested_as_of")
         if requested is not None and inputs.cutoff != requested:
             raise Refusal(
                 f"release inputs are for cutoff {inputs.cutoff}, the run's is {requested}"
             )
-        wanted = self.values.setdefault(
-            "expected_baseline_sha256", inputs.sha256(BASELINE_INPUT)
-        )
-        if wanted != inputs.sha256(BASELINE_INPUT):
-            raise Refusal(
-                "expected_baseline_sha256 differs from the release inputs' baseline"
-            )
-        self.values["expected_baseline"] = str(baseline)
-        self.values["expected_baseline_arg"] = str(baseline)
 
     def recheck_release_inputs(self) -> None:
-        """Re-hash the baseline the run was bound to: the root may change between stages."""
+        """Re-hash the inputs the run was bound to: the root may change between stages."""
 
         if self.release_inputs is None:
             return
         try:
-            self.release_inputs.path(BASELINE_INPUT)
+            load_release_inputs(
+                self.release_inputs.root, self.release_inputs.manifest_sha256
+            )
         except ReleaseInputsError as exc:
             raise Refusal(f"release inputs: {exc}") from exc
 
@@ -814,19 +800,6 @@ def check_predecessor(run: Run, stage: Mapping[str, Any]) -> None:
         )
 
 
-def check_expected_baseline(run: Run, stage: Mapping[str, Any]) -> None:
-    """The acceptance baseline is for this run's financial cutoff."""
-
-    rule = stage.get("expected_baseline")
-    if rule is None:
-        return
-    cutoff = _read_json(Path(run.expand(rule["file"])))["cutoff"]
-    if cutoff != run.expand(rule["cutoff"]):
-        raise Refusal(
-            f"{stage['id']}: expected baseline is for cutoff {cutoff}, the run's is {run.expand(rule['cutoff'])}"
-        )
-
-
 def check_bound_ids(run: Run, stage: Mapping[str, Any]) -> None:
     """A hand-built input file must name the generations this run produced, not another pass's."""
 
@@ -1163,7 +1136,6 @@ def check_ready(
     run.recheck_release_inputs()
     check_pinned_inputs(run, stage)
     check_predecessor(run, stage)
-    check_expected_baseline(run, stage)
     for item in stage.get("updates", []):
         if not Path(run.expand(item)).exists():
             raise Refusal(
@@ -1496,7 +1468,6 @@ def verify_kept(
     check_pinned_inputs(run, stage)
     if predecessor:
         check_predecessor(run, stage)
-    check_expected_baseline(run, stage)
 
 
 def replica_provider_generations(run: Run, target: Path) -> dict[str, Any]:

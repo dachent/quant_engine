@@ -17,9 +17,9 @@ from pathlib import Path
 import runpy
 from typing import Any
 
-from test_n56_capital_labels import _custody, _member
 from test_validate_alignment import (
     REPOSITORY_ROOT,
+    _ledger_for,
     _load_report_tool,
     _run,
     _strategy_cutoff,
@@ -324,9 +324,6 @@ def test_a_full_coverage_line_needs_no_disclosure(tmp_path: Path) -> None:
     assert findings == []
 
 
-STRATEGY_CASH = "expected.capital.strategy_cash.cutoff"
-
-
 def _cash_expectation(value: str = "4", as_of: str = CUTOFF) -> dict[str, Any]:
     return {
         "metric_id": "capital.strategy_cash.cutoff",
@@ -334,111 +331,6 @@ def _cash_expectation(value: str = "4", as_of: str = CUTOFF) -> dict[str, Any]:
         "expected": value,
         "as_of": as_of,
     }
-
-
-def test_the_oracle_cash_row_dated_differently_follows_the_disclosure(
-    tmp_path: Path,
-) -> None:
-    """Value matches the oracle; the date is the line's own coverage end.  One cause is
-    one class: NOT_READY when disclosed, the regression blocker when it is not."""
-
-    custody = _custody_block()
-    expected = [*_expected(), _cash_expectation()]
-
-    disclosed = _findings(
-        tmp_path / "disclosed",
-        custody,
-        block=_disclosure(custody),
-        expected=expected,
-        check=STRATEGY_CASH,
-    )
-    undisclosed = _findings(
-        tmp_path / "undisclosed",
-        custody,
-        block=None,
-        expected=expected,
-        check=STRATEGY_CASH,
-    )
-
-    assert [(f.entity, f.klass) for f in disclosed] == [
-        ("alpha|2026-09-17", checks.NOT_READY)
-    ]
-    assert disclosed[0].observed["as_of"] == DAY
-    assert [(f.entity, f.klass) for f in undisclosed] == [
-        ("alpha|2026-09-17", checks.BLOCKER_REGRESSION)
-    ]
-
-
-def test_the_oracle_cash_row_still_blocks_when_the_value_differs(
-    tmp_path: Path,
-) -> None:
-    custody = _custody_block()
-
-    findings = _findings(
-        tmp_path,
-        custody,
-        block=_disclosure(custody),
-        expected=[*_expected(), _cash_expectation(value="5")],
-        check=STRATEGY_CASH,
-    )
-
-    assert [f.klass for f in findings] == [checks.BLOCKER_REGRESSION]
-
-
-def test_a_cash_label_newer_than_the_oracle_date_still_blocks(tmp_path: Path) -> None:
-    """The downgrade is for a label that errs old; a newer one claims too much."""
-
-    custody = _custody_block()
-
-    findings = _findings(
-        tmp_path,
-        custody,
-        block=_disclosure(custody),
-        expected=[*_expected(), _cash_expectation(as_of="2026-09-10")],
-        check=STRATEGY_CASH,
-    )
-
-    assert [f.klass for f in findings] == [checks.BLOCKER_REGRESSION]
-
-
-ACCOUNT = "expected.capital.account.cutoff"
-
-
-def _account_findings(tmp_path: Path, scope: str) -> list[checks.Finding]:
-    world = _custody(member=_member("2025-11-24"), scope=scope, row="2025-11-24")
-    gen_dir = build(tmp_path, Spec(report=[world]))
-    expected = [
-        {
-            "metric_id": "capital.account.cutoff",
-            "entity": "M1",
-            "expected": "5500",
-            "as_of": "2026-07-17",
-        }
-    ]
-    return [f for f in _run(gen_dir, expected) if f.check_id == ACCOUNT]
-
-
-def test_a_retained_excluded_member_dated_before_the_oracle_is_not_ready(
-    tmp_path: Path,
-) -> None:
-    """N59: a retained-excluded account's NAV is dated by its last admitted observation
-    (the oracle reads later, unmapped reference rows).  The value matches, so the date
-    is a NOT_READY disclosure, not a regression of the product."""
-
-    findings = _account_findings(tmp_path, "RETAINED_EXCLUDED")
-
-    assert [(f.entity, f.klass) for f in findings] == [
-        ("M1|2026-07-17", checks.NOT_READY)
-    ]
-    assert "RETAINED_EXCLUDED" in findings[0].message
-
-
-def test_a_systematic_member_dated_before_the_oracle_still_blocks(
-    tmp_path: Path,
-) -> None:
-    findings = _account_findings(tmp_path, "SYSTEMATIC")
-
-    assert [f.klass for f in findings] == [checks.BLOCKER_REGRESSION]
 
 
 # ------------------------------------------------ round 6: the oracle anchors the date
@@ -492,7 +384,6 @@ def test_the_honest_world_has_no_coverage_end_or_disclosure_finding(
     assert sorted(seen[CHECK]) == sorted(_expect(checks.NOT_READY))
     assert COVERAGE_END not in seen
     assert BOUND not in seen
-    assert seen[STRATEGY_CASH] == [("alpha|2026-09-17", checks.NOT_READY)]
 
 
 def test_a_coverage_end_the_oracle_dates_earlier_is_not_believed(
@@ -520,7 +411,6 @@ def test_a_coverage_end_the_oracle_dates_earlier_is_not_believed(
     assert seen[COVERAGE_END] == [
         ("alpha|synthetic|acct-a1", checks.BLOCKER_REGRESSION)
     ]
-    assert seen[STRATEGY_CASH] == [("alpha|2026-09-17", checks.BLOCKER_REGRESSION)]
     assert {klass for _, klass in seen[BOUND]} == {checks.BLOCKER_INVARIANT}
 
 
@@ -592,14 +482,7 @@ def test_a_not_derivable_coverage_end_confirms_nothing(tmp_path: Path) -> None:
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        expected=_expected(coverage=None),
-        expected_not_derivable=[
-            {
-                "metric_id": "date.strategy_cash.coverage_end",
-                "entity": COVERAGE_ROW,
-                "reason": "the two derivations disagree",
-            }
-        ],
+        provider_ledger=_ledger_for(_expected(coverage=None)),
     )
     found = {
         (f.check_id, f.klass)
@@ -608,39 +491,6 @@ def test_a_not_derivable_coverage_end_confirms_nothing(tmp_path: Path) -> None:
     }
 
     assert found == {(COVERAGE_END, checks.BLOCKER_AUTHORITY)}
-
-
-def test_an_oracle_row_for_another_provider_is_a_regression(tmp_path: Path) -> None:
-    custody = _custody_block()
-
-    seen = _world(
-        tmp_path,
-        custody,
-        block=_disclosure(custody),
-        expected=[
-            *_expected(coverage=None),
-            _coverage_row(entity="alpha|ibkr|acct-a1"),
-        ],
-    )
-
-    assert seen[COVERAGE_END] == [
-        ("alpha|synthetic|acct-a1", checks.BLOCKER_REGRESSION)
-    ]
-    assert sorted(seen[CHECK]) == sorted(_expect(checks.BLOCKER_AUTHORITY))
-
-
-def test_two_oracle_rows_that_disagree_confirm_nothing(tmp_path: Path) -> None:
-    custody = _custody_block()
-
-    seen = _world(
-        tmp_path,
-        custody,
-        block=_disclosure(custody),
-        expected=[*_expected(), _coverage_row("2026-09-10")],
-    )
-
-    assert seen[COVERAGE_END] == [("alpha|synthetic|acct-a1", checks.BLOCKER_AUTHORITY)]
-    assert sorted(seen[CHECK]) == sorted(_expect(checks.BLOCKER_AUTHORITY))
 
 
 def test_a_nav_member_is_never_dated_by_the_cash_coverage(tmp_path: Path) -> None:
@@ -693,11 +543,6 @@ def test_a_row_and_total_need_every_cash_line_at_that_date_verified(
         "current_capital:alpha": checks.BLOCKER_AUTHORITY,
         "current_capital:systematic": checks.BLOCKER_AUTHORITY,
     }
-    # Round 7 (K1 minor): this assertion used to say BLOCKER_AUTHORITY.  The oracle names
-    # acct-a1 for this strategy and provider and has no row for acct-a2, so the line's
-    # account_id differs from the oracle entity, which ruling C2 classes
-    # BLOCKER_REGRESSION (a differing provider_id already was).
-    assert ("alpha|synthetic|acct-a2", checks.BLOCKER_REGRESSION) in seen[COVERAGE_END]
 
 
 def _disclosure_variant(name: str) -> dict[str, Any]:
@@ -763,9 +608,6 @@ def test_a_false_disclosure_field_voids_every_downgrade(tmp_path: Path) -> None:
         assert dict(seen[CHECK]) == {
             entity: checks.BLOCKER_AUTHORITY for entity in ENTITIES
         }, name
-        assert seen[STRATEGY_CASH] == [
-            ("alpha|2026-09-17", checks.BLOCKER_REGRESSION)
-        ], name
 
 
 def test_a_block_at_a_report_schema_other_than_3_downgrades_nothing(
@@ -843,9 +685,6 @@ def test_any_invalid_section_voids_every_downgrade_in_the_report(
         assert dict(seen[CHECK]) == {
             entity: checks.BLOCKER_AUTHORITY for entity in ENTITIES
         }, name
-        assert seen[STRATEGY_CASH] == [
-            ("alpha|2026-09-17", checks.BLOCKER_REGRESSION)
-        ], name
 
 
 def test_a_block_dated_at_another_cutoff_voids_every_downgrade(tmp_path: Path) -> None:
@@ -862,7 +701,6 @@ def test_a_block_dated_at_another_cutoff_voids_every_downgrade(tmp_path: Path) -
 
     assert (BOUND_ENTITY, checks.BLOCKER_AUTHORITY) in seen[BOUND]
     assert checks.NOT_READY not in {k for _, k in seen[CHECK]}
-    assert seen[STRATEGY_CASH] == [("alpha|2026-09-17", checks.BLOCKER_REGRESSION)]
 
 
 def _context(
@@ -883,8 +721,7 @@ def _context(
         gen=load_generation(gen_dir),
         cutoff=checks.to_date(CUTOFF) or checks.date.today(),
         cutoff_source="test",
-        expected=_expected() if expected is None else expected,
-        expected_not_derivable=[] if not_derivable is None else not_derivable,
+        provider_ledger=_ledger_for(_expected() if expected is None else expected),
     )
 
 
@@ -904,28 +741,6 @@ def test_the_verifier_is_closed_by_the_whole_block_gate(tmp_path: Path) -> None:
     honest = _context(tmp_path / "honest", custody, _disclosure(custody))
     assert not list(checks.check_capital_coverage_bound(honest))
     assert checks.verified_capital_coverage_bound(honest, LINE_ENTITY, DAY_DATE)
-
-
-def test_an_oracle_row_for_another_account_is_a_regression(tmp_path: Path) -> None:
-    """K1 minor / ruling C2: a report line whose account_id differs from the oracle's
-    entity is BLOCKER_REGRESSION, as a differing provider_id is, not an absent row."""
-
-    custody = _custody_block()
-
-    seen = _world(
-        tmp_path,
-        custody,
-        block=_disclosure(custody),
-        expected=[
-            *_expected(coverage=None),
-            _coverage_row(entity="alpha|synthetic|acct-other"),
-        ],
-    )
-
-    assert seen[COVERAGE_END] == [
-        ("alpha|synthetic|acct-a1", checks.BLOCKER_REGRESSION)
-    ]
-    assert sorted(seen[CHECK]) == sorted(_expect(checks.BLOCKER_AUTHORITY))
 
 
 def test_the_not_derivable_account_placeholder_stays_an_authority_finding(
@@ -1069,13 +884,7 @@ RESULT_KINDS = {
     "unusable": (
         None,
         [],
-        [{"metric_id": checks.COVERAGE_END_METRIC, "entity": SECOND}],
-    ),
-    # two rows that disagree: ``unusable``
-    "conflicting": (
-        None,
-        [_coverage_row(DAY, SECOND), _coverage_row("2026-09-10", SECOND)],
-        [],
+        [{"metric_id": "date.strategy_cash.coverage_end", "entity": SECOND}],
     ),
     # the oracle gives this strategy and provider only under acct-a1: ``other_account``
     "other_account": (None, [], []),

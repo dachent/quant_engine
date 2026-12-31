@@ -199,15 +199,8 @@ def _new_cutoff(
     )
 
 
-def _baseline(tmp_path: Path) -> list[str]:
-    return [
-        "--baseline",
-        _file(tmp_path, "b.json", json.dumps({"cutoff": NEW}).encode()),
-    ]
-
-
 def _replacement(tmp_path: Path, captured: str) -> list[str]:
-    args = list(_baseline(tmp_path))
+    args: list[str] = []
     for entry in (SIGNALS, BLENDED):
         data = b"fresh-" + entry.rsplit("/", 1)[-1].encode()
         sha = hashlib.sha256(data).hexdigest()
@@ -224,7 +217,6 @@ def test_stale_pins_carried_into_a_later_cutoff_are_refused(
     source: tuple[Path, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     args = [
-        *_baseline(tmp_path),
         "--carry-stale",
         f"{IMPL}/*=unchanged, the vendor file was not captured again",
     ]
@@ -247,7 +239,7 @@ def test_stale_pin_with_an_early_no_change_proof_is_refused(
             "--capture-proof",
             f"{entry}={_file(tmp_path, entry.rsplit('/', 1)[-1] + '.p', _proof(entry, sha, '2000-02-05T17:13:00Z'))}",
         ]
-    args = [*_baseline(tmp_path), "--carry-stale", f"{IMPL}/*=unchanged", *proofs]
+    args = ["--carry-stale", f"{IMPL}/*=unchanged", *proofs]
     assert _new_cutoff(source, tmp_path / "new", *args) == 1
     assert "vendor publication lag" in capsys.readouterr().err
     assert not (tmp_path / "new").exists()
@@ -281,7 +273,7 @@ def test_no_change_proof_lets_the_carried_bytes_through(
             "--capture-proof",
             f"{entry}={_file(tmp_path, entry.rsplit('/', 1)[-1] + '.p', _proof(entry, sha, '2000-02-07T00:00:00Z'))}",
         ]
-    args = [*_baseline(tmp_path), "--carry-stale", f"{IMPL}/*=unchanged", *proofs]
+    args = ["--carry-stale", f"{IMPL}/*=unchanged", *proofs]
     out = tmp_path / "new"
     assert _new_cutoff(source, out, *args) == 0
     capsys.readouterr()
@@ -302,14 +294,13 @@ def test_drop_needs_no_proof_and_a_proof_for_a_dropped_entry_is_refused(
 ) -> None:
     drops = ["--drop", SIGNALS, "--drop", BLENDED]
     out = tmp_path / "new"
-    assert _new_cutoff(source, out, *_baseline(tmp_path), *drops) == 0
+    assert _new_cutoff(source, out, *drops) == 0
     sha = "a" * 64
     stray = _file(tmp_path, "stray", _proof(SIGNALS, sha, "2000-03-01T00:00:00Z"))
     assert (
         _new_cutoff(
             source,
             tmp_path / "n2",
-            *_baseline(tmp_path),
             *drops,
             "--capture-proof",
             f"{SIGNALS}={stray}",
@@ -323,7 +314,6 @@ def test_proof_for_other_bytes_is_refused(
 ) -> None:
     wrong = _file(tmp_path, "wrong", _proof(SIGNALS, "c" * 64, "2000-02-07T10:00:00Z"))
     args = [
-        *_baseline(tmp_path),
         "--drop",
         BLENDED,
         "--file",
@@ -424,7 +414,7 @@ def test_a_proof_path_cannot_be_supplied_as_a_plain_file(
         == 1
     )
     assert "--capture-proof" in capsys.readouterr().err
-    args = [*_baseline(tmp_path), "--drop", SIGNALS, "--drop", BLENDED]
+    args = ["--drop", SIGNALS, "--drop", BLENDED]
     assert (
         _new_cutoff(source, tmp_path / "n", *args, "--file", f"{reserved}={forged}")
         == 1

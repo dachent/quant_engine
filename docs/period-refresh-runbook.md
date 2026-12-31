@@ -168,7 +168,6 @@ generations in order with the retained-cache base warm so unchanged generations 
      repin `return_source` and every `version_ref` in the attribution template;
    - cash drag: `tools/portfolio_cash_drag_spec.py` writes the reasons into that template, each
      with the dates it covers;
-   - `acceptance/expected-baseline.json` in the release-inputs root (derive_a, derive_b).
 
 Always build through `tools/release_driver.py`. Its stage graph runs the g0, g1 and g2 gates;
 running `attended` by hand skips them. That is how the first 2026-12-18 build carried September
@@ -212,15 +211,11 @@ HEAD, `--python` = that worktree's venv). It is shown to explain the flags; do n
 - Resume: the same attended command with `--execute --resume
   --qa-dir <qa-dir>`.
 - Validate the panel generation: `tools/validate_generation.py <gen-dir>
-  --expected acceptance/expected-baseline.json --cutoff <cutoff>
-  --crosswalk <epoch-generation>\authority\account-assignment-crosswalk.json`.
-  Zero `BLOCKER_*` is the gate. **The baseline's declared `cutoff` must equal
-  `--cutoff`**: an expected baseline is valid only for its own period, so the
-  validator exits 2 on a mismatch (or on a baseline that declares no cutoff).
-  For a period with no re-baselined oracle, run
-  `tools/validate_generation.py <gen-dir> --independent-no-oracle --cutoff
-  <cutoff>` (no `--expected`); the details document records
-  `mode: INDEPENDENT_NO_ORACLE` and the oracle checks stay `NOT_READY`.
+  --cutoff <cutoff>
+  --crosswalk <epoch-generation>\authority\account-assignment-crosswalk.json
+  --provider-ledger <ledger-generation>\provider-ledger.json`.
+  Zero `BLOCKER_*` is the gate. Without `--provider-ledger` the disclosed
+  value-basis and coverage ends are `NOT_READY`, not verified.
 
 ## 4. Release tail (the ceremony)
 
@@ -272,8 +267,8 @@ new tail would collide with them.
 7. **Validation findings (the commit gate requires findings for all 20
    release targets):** `tools/validate_generation.py
    <dataPortfolio>\control-panel\generations\<gid>
-   --expected acceptance/expected-baseline.json --cutoff <cutoff>` (cutoff must
-   equal the baseline's declared cutoff; writes the panel findings), then `tools/validate_release_targets.py --spec
+   --cutoff <cutoff>` with the same `--crosswalk` and `--provider-ledger`
+   (writes the panel findings), then `tools/validate_release_targets.py --spec
    <production-spec.json> --release-id <release-id>` (writes the other 19;
    refuses unless the panel findings are clean). Missing findings files are
    the PR481 commit-gate refusal.

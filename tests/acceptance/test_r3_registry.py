@@ -67,7 +67,6 @@ def _emitted(tmp_path: Path) -> dict[str, set[str]]:
             gen=load_generation(gen_dir),
             cutoff=checks.date(2026, 9, 17),
             cutoff_source="test",
-            expected=[],
             repo_root=(gen_dir.parent / "auth"),
         )
         for name, check in checks.CHECKS:

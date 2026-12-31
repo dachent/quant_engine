@@ -12,13 +12,11 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from test_instrument_capital import (
     BETA_WITH_CASH,
-    CASH,
     SYSTEMATIC_WITH_CASH,
     _cash_line,
     _spec,
@@ -130,14 +128,6 @@ def test_an_unavailable_cash_line_is_not_evidence_and_not_a_finding(
         )
     )
     assert _only(_all(tmp_path, spec), CASH_EVIDENCE) == []
-
-
-def test_the_strategy_cash_metric_ignores_an_unverified_line(tmp_path: Path) -> None:
-    bad = _context(tmp_path / "bad", _good_cash_spec(_edit_line(currency="EUR")))
-    assert checks.resolve_metric(bad, "capital.strategy_cash.cutoff", "beta") == []
-    good = _context(tmp_path / "good", _good_cash_spec())
-    views = checks.resolve_metric(good, "capital.strategy_cash.cutoff", "beta")
-    assert [Decimal(str(v.value)) for v in views] == [Decimal(CASH)]
 
 
 # --------------------------------------------------------------------- N56 and scope

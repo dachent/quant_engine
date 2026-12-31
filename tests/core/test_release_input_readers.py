@@ -27,7 +27,6 @@ from quant_engine.core.release_inputs import (
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import release_acceptance_inputs as acceptance_inputs  # noqa: E402
 
 CUTOFF = "2000-01-07"
 CROSSWALK = "ops/mvp2-release/inputs/current-epoch-crosswalk.json"
@@ -109,9 +108,7 @@ def test_no_tool_names_a_removed_input_path_without_the_loader() -> None:
 def test_the_scan_sees_the_known_loader_routed_readers() -> None:
     names = {p.relative_to(ROOT).as_posix() for p in _scanned() if _named_paths(p)}
     assert {
-        "tools/release_acceptance_inputs.py",
         "tools/release_baseline_spec.py",
-        "tools/release_driver.py",
         "tools/release_prepare_inputs.py",
         "tools/release_quantbase_sources.py",
     } <= names
@@ -187,14 +184,3 @@ def test_a_tampered_root_file_refuses_through_the_resolver(
         resolve_release_input(
             tmp_path, CROSSWALK, root=root[0], manifest_sha256=root[1]
         )
-
-
-def test_acceptance_sleeve_defaults_resolve_from_the_root(
-    root: tuple[Path, str], tmp_path: Path
-) -> None:
-    path = acceptance_inputs._release_input(
-        tmp_path, CROSSWALK, (root[0], root[1]), CUTOFF, "crosswalk"
-    )
-    assert path == root[0] / CROSSWALK
-    with pytest.raises(acceptance_inputs.AcceptanceInputsError, match="RELEASE_INPUTS"):
-        acceptance_inputs._release_input(tmp_path, CROSSWALK, None, CUTOFF, "crosswalk")
