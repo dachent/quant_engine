@@ -2321,9 +2321,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("cycle needs --cutoff")
         only = ["--only", *args.only.split(",")] if args.only else []
         phase = ["--phase", args.phase] if args.phase else []
-        return release_cycle_recipe.main(
+        failed = release_cycle_recipe.main(
             ["--config", str(args.config), "--cutoff", args.cutoff, *only, *phase]
         )
+        if failed or not args.through:
+            return failed
+        # one verb: drive the run config the recipe just wrote
+        config = json.loads(args.config.read_text(encoding="utf-8-sig"))
+        written = Path(config.get("out") or config["world"])
+        written /= f"run-{config.get('cycle', 'cycle')}.json"
+        return main(["run", "--config", str(written), "--through", args.through])
     try:
         # stop and status never consume release inputs: an unmounted root must not block the kill path
         run = load_run(

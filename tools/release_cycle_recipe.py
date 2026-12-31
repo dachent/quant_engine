@@ -89,6 +89,19 @@ def previous_defaults(
     return found
 
 
+def _newest_statement(runs: Path) -> str:
+    """The capture run for the latest day, as ``source-runs/...`` inside data-ibkr."""
+
+    from quant_engine.ibkr.capture.bind import _run_request
+
+    found = sorted(
+        (_run_request(p)[0].window_to, p.name) for p in runs.iterdir() if p.is_dir()
+    )
+    if not found:
+        raise RecipeError(f"no capture runs in {runs}")
+    return f"source-runs/{runs.name}/{found[-1][1]}/statement.xml"
+
+
 def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     """Names a step may use: the dates that follow from the cutoff, then the config."""
 
@@ -149,6 +162,19 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
     values.setdefault(
         "evidence_root", f"{Path(values.get('world', '.')).parent.as_posix()}/ev"
     )
+    if values.get("captures"):  # where the capture step leaves each provider's files
+        cap, ev = values["captures"], values.get("evidence_root", "")
+        for key, value in {
+            "previous_ibkr_spec": f"{values.get('previous_world')}/in/ibkr-spec-{values.get('previous_tag')}.json",
+            "quantbase_conversion": f"{{one:{cap}/quantbase/*}}",
+            "p123_capture": f"{cap}/p123/capture",
+            "p123_identity": f"{cap}/p123/identity",
+            "fiat_chart": f"{{newest:{ev}/governed_price_eurusd/*/raw-a-EURUSD=X.json}}",
+        }.items():
+            values.setdefault(key, value)
+        if not values.get("ibkr_current_statement"):  # the newest day of this capture
+            runs = f"{cap}/dataIBKR/source-runs/refresh-{values['mmdd']}"
+            values["ibkr_current_statement"] = _newest_statement(Path(runs))
     values.setdefault("evaluated_on", values["today"])
     values.setdefault("release_inputs_name", f"ri{values['mmdd']}")
     values.setdefault("cycle", "cycle")

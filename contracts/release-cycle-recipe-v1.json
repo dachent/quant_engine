@@ -6,6 +6,18 @@
 
   {"id": "p123-inputs", "phase": "inputs", "builtin": "carry_tree", "from": "{previous_world}/p123-inputs", "to": "{out}/p123-inputs", "exclude": ["*cookies*", "*.har"]},
 
+  {"id": "provider-ibkr", "phase": "inputs", "builtin": "provider_ibkr", "when": ["captures"], "previous_spec": "{previous_ibkr_spec}", "outputs": ["{out}/dataIBKR/generations/*"]},
+
+  {"id": "provider-schwab", "phase": "inputs", "builtin": "provider_schwab", "when": ["captures"], "outputs": ["{out}/kept/dataSchwab/generations/*"]},
+
+  {"id": "provider-quantbase", "phase": "inputs", "builtin": "provider_quantbase", "when": ["captures"], "conversion": "{quantbase_conversion}", "outputs": ["{out}/dataQuantbase/generations/*"]},
+
+  {"id": "provider-p123", "phase": "inputs", "builtin": "provider_p123", "when": ["captures"], "capture": "{p123_capture}", "identity": "{p123_identity}", "declaration": "{p123_identity_review}", "outputs": ["{out}/dataP123/cutovers/plans/*/plan.json"]},
+
+  {"id": "fx-rates", "phase": "inputs", "builtin": "fx_rates", "when": ["captures"], "sets": [{"previous": "{one:{previous_world}/dataPortfolio/portfolio-fx-rates/generations/*}", "raw": "{one:{evidence_root}/yahoo_market_data/*/pull/*-FX/stage/*/artifacts/yahoo-fx-usd-stables-history.json}", "output_root": "{out}/dataPortfolio/portfolio-fx-rates"}, {"previous": "{one:{previous_world}/dataPortfolio/portfolio-fiat-eur/generations/*}", "raw": "{fiat_chart}", "output_root": "{out}/dataPortfolio/portfolio-fiat-eur", "fiat_symbol": "EURUSD=X", "fiat_currency": "EUR"}], "outputs": ["{out}/dataPortfolio/portfolio-fx-rates/generations/*", "{out}/dataPortfolio/portfolio-fiat-eur/generations/*"]},
+
+  {"id": "captured-matrixport", "phase": "inputs", "builtin": "carry_tree", "when": ["captures"], "from": "{captures}/dataMatrixport/output", "to": "{out}/dataMatrixport/output", "exclude": []},
+
   {"id": "designer-model", "phase": "inputs", "tool": "tools/portfolio_designer_model_curve.py", "args": ["--capture", "{newest:{evidence_root}/p123_model_live/*}/routes/capture", "--output-root", "{downloads}/p123/designer-gen", "--as-of-date", "{cutoff}", "--through", "{cutoff}"], "outputs": ["{downloads}/p123/designer-gen/generations/*/returns.csv"]},
 
   {"id": "factor-bundle", "phase": "inputs", "builtin": "factor_bundle", "feeds": "{one:{newest:{evidence_root}/french_factors/*}/**/public-sources.factor-feeds.json}", "catalog": "{repo}/docs/analytics/decomposition-source-catalog.json", "to": "{out}/in/public-factors", "outputs": ["{out}/in/public-factors/*/source-manifest.json"]},

@@ -462,3 +462,8 @@ BUILDERS["certify"] = certify
 
 
 BUILDERS["latest_generations"] = latest_generations
+
+
+from release_provider_steps import BUILDERS as PROVIDER_BUILDERS  # noqa: E402
+
+BUILDERS.update(PROVIDER_BUILDERS)
