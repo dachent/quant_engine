@@ -89,6 +89,16 @@ def test_a_create_only_builder_is_not_run_again_on_resume(
     assert calls == [1]
 
 
+def test_the_run_config_is_dated_as_its_manifest_is() -> None:
+    steps = {s["id"]: s for s in recipe.steps(recipe.RECIPE, None, [])}
+    # a resume on a later day must neither rewrite the manifest nor date the config apart from it
+    assert steps["mechanical"]["outputs"] == ["{out}/cycle-manifest.{cycle}.json"]
+    assert steps["mechanical"]["args"]["evaluated-on"] == "{evaluated_on}"
+    ops = {op["at"][0]: op for op in steps["run-config"]["ops"]}
+    for key in ("evaluated_on", "evidence_dest"):
+        assert "cycle-manifest.{cycle}.json::evaluated_on}" in ops[key]["set"]
+
+
 def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
     import release_cycle_builders
 
