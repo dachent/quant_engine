@@ -626,5 +626,317 @@
     {"id": "french_us_industries", "kind": "factors", "file": "49_Industry_Portfolios_daily_CSV.json", "tool": "tools/french_fetch_driver.py", "end": {"rule": "CAPTURED", "reason": "published monthly in arrears; g1:public-factor-month checks the month inside"}}
    ]
   }
- ]
+ ],
+ "commands": {
+   "schwab_balances_nav": [
+     [
+       "tools/schwab_capture_driver.py",
+       "build-crosswalk",
+       "--selected-source-root",
+       "{schwab_retained}",
+       "--out",
+       "{work}/crosswalk.json"
+     ],
+     [
+       "tools/schwab_capture_driver.py",
+       "capture",
+       "--receipt-root",
+       "{work}/receipts",
+       "--cdp-url",
+       "{cdp}",
+       "--crosswalk",
+       "{work}/crosswalk.json",
+       "--selected-source-root",
+       "{schwab_retained}",
+       "--staging-root",
+       "{out}",
+       "--run-id",
+       "schwab-{cutoff8}",
+       "--cutoff",
+       "{cutoff}"
+     ]
+   ],
+   "schwab_daily_cash": [
+     [
+       "tools/schwab_zf_capture.py",
+       "--cdp-url",
+       "{cdp}",
+       "--out",
+       "{out}/d",
+       "--et-date",
+       "{today_et}",
+       "--accounts",
+       "{zf_accounts}"
+     ]
+   ],
+   "john_hancock_nav": [
+     [
+       "tools/release_capture.py",
+       "record",
+       "--source",
+       "john_hancock_nav",
+       "--port",
+       "{port}",
+       "--out",
+       "{out}/d"
+     ]
+   ],
+   "composer_balance": [
+     [
+       "tools/release_capture.py",
+       "record",
+       "--source",
+       "composer_balance",
+       "--port",
+       "{port}",
+       "--out",
+       "{out}/d"
+     ]
+   ],
+   "p123_model_live": [
+     [
+       "tools/p123_cdp_fetcher.py",
+       "make-allowlist",
+       "--out",
+       "{work}/books.json",
+       "--page-record",
+       "{p123_books}"
+     ],
+     [
+       "tools/p123_cdp_fetcher.py",
+       "run",
+       "--cdp-url",
+       "{cdp}",
+       "--allowlist",
+       "{work}/books.json",
+       "--allowlist-sha256",
+       "{sha256:{work}/books.json}",
+       "--download-dir",
+       "{out}/books",
+       "--as-of",
+       "{cutoff}",
+       "--no-reference"
+     ],
+     [
+       "tools/p123_cdp_fetcher.py",
+       "make-allowlist",
+       "--out",
+       "{work}/routes.json",
+       "--page-record",
+       "{p123_routes}"
+     ],
+     [
+       "tools/p123_cdp_fetcher.py",
+       "routes",
+       "--cdp-url",
+       "{cdp}",
+       "--allowlist",
+       "{work}/routes.json",
+       "--allowlist-sha256",
+       "{sha256:{work}/routes.json}",
+       "--download-dir",
+       "{out}/routes"
+     ]
+   ],
+   "vtma_volatis_robuxio_models": [
+     {
+       "argv": [
+         "tools/quantbase_cdp_har_recorder.py",
+         "capture",
+         "--cdp-url",
+         "{cdp}",
+         "--output-root",
+         "{out}/har",
+         "--max-seconds",
+         "560"
+       ],
+       "alongside": [
+         "tools/quantbase_cdp_navigator.py",
+         "--cdp-url",
+         "{cdp}",
+         "--allowlist",
+         "{repo}/docs/providers/quantbase-navigator-allowlist.derived.json",
+         "--allowlist-sha256",
+         "{sha256:{repo}/docs/providers/quantbase-navigator-allowlist.derived.json}"
+       ]
+     }
+   ],
+   "ibkr_flex_history": [
+     [
+       "-m",
+       "quant_engine.ibkr.capture",
+       "build-plan",
+       "--first-day",
+       "{ibkr_first_day}",
+       "--last-day",
+       "{cutoff}",
+       "--pull-date",
+       "{today}",
+       "{ibkr_labels}",
+       "--out",
+       "{out}/plan.json"
+     ],
+     [
+       "-m",
+       "quant_engine.ibkr.capture",
+       "live",
+       "--plan",
+       "{out}/plan.json",
+       "--config",
+       "{credentials}",
+       "--receipt-root",
+       "{out}/receipts",
+       "--staging-root",
+       "{out}/staging",
+       "--user-agent",
+       "quant-engine-flex-reader",
+       "--deadline-utc",
+       "{deadline}"
+     ]
+   ],
+   "matrixport_margin": [
+     {
+       "argv": [
+         "-m",
+         "quant_engine.matrixport",
+         "--credentials-config",
+         "{credentials}",
+         "run",
+         "--full",
+         "--cutoff",
+         "{cutoff_next}"
+       ],
+       "cwd": "{out}"
+     }
+   ],
+   "governed_price_tqqq_shv": [
+     [
+       "tools/capture_governed_price.py",
+       "--symbols",
+       "TQQQ,SHV",
+       "--start",
+       "{price_start}",
+       "--end",
+       "{cutoff}",
+       "--out-dir",
+       "{out}/d"
+     ]
+   ],
+   "governed_price_eurusd": [
+     [
+       "tools/capture_governed_price.py",
+       "--symbols",
+       "EURUSD=X",
+       "--start",
+       "2008-01-01",
+       "--end",
+       "{cutoff}",
+       "--out-dir",
+       "{out}/d"
+     ]
+   ],
+   "robuxio_track_record": [
+     [
+       "tools/robuxio_capture.py",
+       "--out-dir",
+       "{out}/d"
+     ]
+   ],
+   "tt_qsi_series": [
+     [
+       "tools/tt_public_capture.py",
+       "capture",
+       "--out",
+       "{out}/tt",
+       "--cutoff",
+       "{cutoff}",
+       "{tt_tokens}"
+     ],
+     "owner-files"
+   ],
+   "yahoo_market_data": [
+     [
+       "tools/yahoo_refresh_capture.py",
+       "run",
+       "--cutoff",
+       "{cutoff}",
+       "--label",
+       "R{cutoff8}",
+       "--kinds",
+       "base,style,fx,held,qb,qsi,sector,tt",
+       "--out-root",
+       "{out}/pull"
+     ]
+   ],
+   "french_factors": [
+     [
+       "tools/french_fetch_driver.py",
+       "fetch",
+       "--config",
+       "{prev:config.json}",
+       "--stage-root",
+       "{out}",
+       "--run-id",
+       "FRENCH-{cutoff8}",
+       "--cutoff",
+       "{cutoff}"
+     ]
+   ],
+   "model_vs_actual_audit_input": [
+     "copy-previous"
+   ],
+   "grizzlybulls_signals": [
+     "copy-previous"
+   ]
+ },
+ "place": {
+   "ibkr_flex_history": [
+     [
+       "staging/*",
+       "dataIBKR/source-runs/refresh-{mmdd}"
+     ]
+   ],
+   "matrixport_margin": [
+     [
+       "output/*",
+       "dataMatrixport/output"
+     ]
+   ],
+   "p123_model_live": [
+     [
+       "books/capture",
+       "p123"
+     ],
+     [
+       "routes/capture",
+       "p123"
+     ]
+   ]
+ },
+ "owner_files": {
+   "tt_qsi_series": [
+     "Quanta*.zip"
+   ]
+ },
+ "params": {
+   "p123_investment_id": 1913284
+ },
+ "credential_files": {
+   "ibkr_flex_history": [
+     "[credentials.sources.azure-keyvault]",
+     "command = [\"pwsh\", \"-NoProfile\", \"-NonInteractive\", \"-File\", \"C:/Dev/bin/kvget.ps1\"]",
+     "[credentials.ibkr]",
+     "flex_token = [{source = \"azure-keyvault\", name = \"ibkr-flex-token-20260902\"}]",
+     "query_activity_history = [{source = \"azure-keyvault\", name = \"ibkr-flex-query-id\"}]",
+     "query_activity_increment = [{source = \"azure-keyvault\", name = \"ibkr-flex-query-id\"}]",
+     "query_security_reference = [{source = \"azure-keyvault\", name = \"ibkr-flex-query-id\"}]"
+   ],
+   "matrixport_margin": [
+     "[credentials.sources.azure-keyvault]",
+     "command = [\"pwsh\", \"-NoProfile\", \"-NonInteractive\", \"-File\", \"C:/Dev/bin/kvget.ps1\"]",
+     "[credentials.matrixport]",
+     "access_key = [{source = \"azure-keyvault\", name = \"bitcom-access\"}]",
+     "signing_secret = [{source = \"azure-keyvault\", name = \"bitcom-secret\"}]"
+   ]
+ }
 }
