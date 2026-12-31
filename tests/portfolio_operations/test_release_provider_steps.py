@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import release_provider_steps as steps  # noqa: E402
+from release_cache_setup import default_store  # noqa: E402
 from release_cycle_recipe import RecipeError, _har_root  # noqa: E402
 
 
@@ -56,3 +57,20 @@ def test_the_har_root_follows_the_note_of_the_previous_world(tmp_path: Path) -> 
     (tmp_path / "p123-inputs").mkdir()
     (tmp_path / "p123-inputs/har-root.txt").write_text("C:/kept/har-root")
     assert _har_root(values) == "C:/kept/har-root"
+
+
+def test_retained_files_are_linked_and_the_cache_store_is_shared(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "old/source-runs/a"
+    source.mkdir(parents=True)
+    (source / "f").write_text("x")
+    (tmp_path / "old/CURRENT.json").write_text("{}")
+    steps._carry(tmp_path / "old", tmp_path / "new")
+    steps._carry(tmp_path / "old", tmp_path / "new")
+    assert (tmp_path / "new/source-runs/a/f").samefile(source / "f")
+    assert not (tmp_path / "new/CURRENT.json").samefile(tmp_path / "old/CURRENT.json")
+    (tmp_path / "qe/run").mkdir(parents=True)
+    (tmp_path / "qe/run/.run.json").write_text("{}")
+    cycle = tmp_path / "qe/run/world/p1"
+    assert default_store(cycle) == tmp_path / "qe/cache-store"

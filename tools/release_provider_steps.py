@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,10 +45,24 @@ def _plan_and_stage(tool: str, root: Path, argv: list[str]) -> tuple[str, str]:
     return plan, staged["generation_id"]
 
 
+def _link_retained(source: str, target: str) -> None:
+    """Hard-link a capture's source run (never rewritten); copy everything else."""
+
+    if "source-runs" in Path(source).parts:
+        if os.path.exists(target):
+            return
+        try:
+            os.link(source, target)
+            return
+        except OSError:  # another volume
+            pass
+    shutil.copy2(source, target)
+
+
 def _carry(source: Path, target: Path) -> None:
     if not source.is_dir():
         raise RecipeError(f"no folder {source}")
-    shutil.copytree(source, target, dirs_exist_ok=True)
+    shutil.copytree(source, target, dirs_exist_ok=True, copy_function=_link_retained)
 
 
 def _moved(value: Any, old: str, new: str) -> Any:
