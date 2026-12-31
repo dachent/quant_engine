@@ -1391,7 +1391,7 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
     (tmp_path / "c.json").write_text("{}", encoding="utf-8")
 
     class Stub:
-        values = {"run": str(tmp_path)}
+        cycle = tmp_path
 
         def stage(self, name: str) -> dict[str, list[str]]:
             return {"needs_gate": ["g0", "g1"]} if name == "attended" else {}
