@@ -2262,6 +2262,20 @@ def start_rehearsal(run: Run, command: str, selected: Sequence[str]) -> None:
     release_rehearsal.seed_mirror(Path(run.values["source_workspace"]), root)
 
 
+def pin_ledger(config: Path, run_dir: Path) -> int:
+    """g1 reads ``ledger_generation``, which exists only once the ledger stage ran."""
+
+    value = json.loads(config.read_text(encoding="utf-8-sig"))
+    if "ledger_generation" in value:
+        return 0
+    made = list((run_dir / "ledger/generations").iterdir())
+    if len(made) != 1:
+        raise Refusal(f"{len(made)} ledger generations under {run_dir}")
+    value["ledger_generation"] = made[0].as_posix()
+    config.write_text(json.dumps(value, indent=1, sort_keys=True), encoding="utf-8")
+    return main(["rerecord", "--config", str(config), "--confirm-same-config"])
+
+
 def drive(config: Path, through: str, graph: Path | None) -> int:
     """``run --through``, running each preflight gate where its inputs first exist."""
 
@@ -2274,6 +2288,8 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
     for gate, after in (("g0", "ledger"), ("g1", "prep-spec")):
         if gate in wanted:
             failed = main([*drive_to, after])
+            if not failed and after == "ledger":
+                failed = pin_ledger(config, Path(run.values["run"]))
             failed = failed or release_preflight.main([gate, "--config", str(config)])
             if failed:
                 return failed

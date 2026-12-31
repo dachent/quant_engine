@@ -1387,7 +1387,12 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
 
     calls: list[str] = []
 
+    (tmp_path / "ledger/generations/abc").mkdir(parents=True)
+    (tmp_path / "c.json").write_text("{}", encoding="utf-8")
+
     class Stub:
+        values = {"run": str(tmp_path)}
+
         def stage(self, name: str) -> dict[str, list[str]]:
             return {"needs_gate": ["g0", "g1"]} if name == "attended" else {}
 
@@ -1398,4 +1403,13 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
         release_preflight, "main", lambda argv: calls.append(argv[0]) or 0
     )
     assert driver.drive(tmp_path / "c.json", "dry-run", None) == 0
-    assert calls == ["ledger", "g0", "prep-spec", "g1", "dry-run"]
+    assert calls == [
+        "ledger",
+        "--confirm-same-config",
+        "g0",
+        "prep-spec",
+        "g1",
+        "dry-run",
+    ]
+    pinned = json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
+    assert pinned["ledger_generation"].endswith("ledger/generations/abc")
