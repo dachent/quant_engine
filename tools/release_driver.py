@@ -2285,7 +2285,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--only")
     parser.add_argument("--through")
     parser.add_argument("--cutoff", help="cycle: the refresh cutoff date")
-    parser.add_argument("--phase", help="cycle: inputs, ledger or config")
+    parser.add_argument("--phase", help="cycle: inputs, plan, ledger or config")
     parser.add_argument(
         "--replace",
         action="store_true",

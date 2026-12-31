@@ -437,18 +437,33 @@ class Cycle:
         self.write(f"cycle-manifest.{a.name}.json", _dump(value, sort_keys=True))
 
 
+STEPS = (
+    "quantbase_rollback",
+    "position_closes",
+    "account_financing",
+    "prep_spec",
+    "ledger_spec",
+    "version_evidence",
+    "cycle_manifest",
+)
+
+
+# made only after the planning pass's ledger; a --steps run that needs none of them omits them
+LATE_INPUTS = ("base-dir", "targets", "p123-generation", "har-root")
+
+
 def build(args: argparse.Namespace) -> list[Path]:
     cycle = Cycle(args)
-    for step in (
-        cycle.quantbase_rollback,
-        cycle.position_closes,
-        cycle.account_financing,
-        cycle.prep_spec,
-        cycle.ledger_spec,
-        cycle.version_evidence,
-        cycle.cycle_manifest,
-    ):
-        step()
+    wanted = args.steps.split(",") if args.steps else list(STEPS)
+    if unknown := set(wanted) - set(STEPS):
+        raise PrepareError(f"no step {sorted(unknown)}")
+    if not args.steps:
+        for name in LATE_INPUTS:
+            if getattr(args, name.replace("-", "_")) is None:
+                raise PrepareError(f"--{name} is required for a full run")
+    for name in STEPS:
+        if name in wanted:
+            getattr(cycle, name)()
     return cycle.written
 
 
@@ -466,8 +481,11 @@ def parser() -> argparse.ArgumentParser:
         ("p123-generation", "the new P123 generation folder"),
         ("har-root", "the P123 har-root the generation was built from"),
     ):
-        p.add_argument(f"--{name}", type=Path, required=True, help=text)
+        p.add_argument(
+            f"--{name}", type=Path, required=name not in LATE_INPUTS, help=text
+        )
     p.add_argument("--cutoff", required=True)
+    p.add_argument("--steps", help="comma list of STEPS; default: all")
     p.add_argument("--name", required=True, help="cycle name, e.g. p1")
     p.add_argument("--refresh-started-at", required=True, help="first login, UTC")
     p.add_argument("--owner-instruction", required=True, help="the owner's own words")

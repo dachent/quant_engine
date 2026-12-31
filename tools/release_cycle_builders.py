@@ -342,6 +342,30 @@ def finality(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
             )
 
 
+def latest_generations(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
+    """Each provider's generation for the cutoff, before any finality record exists: the planning
+    pass needs the ids to write the records the cycle resolve then requires."""
+
+    import release_cycle_manifest
+
+    run = _json(Path(values["previous_run"]))
+    declared = _json(Path(run["cycle_manifest"]))["providers"]
+    roots = {"world": Path(values["out"]), "data": Path(values["data_root"])}
+    found = {}
+    for provider_id, provider in sorted(declared.items()):
+        if provider["finality_source"] == release_cycle_manifest.GENERATION_MANIFEST:
+            continue
+        root = roots[provider["root"]["root_key"]] / provider["root"]["relative"]
+        found[provider_id] = release_cycle_manifest.latest_generation_id(
+            provider_id,
+            provider,
+            root / "generations",
+            values["cutoff"],
+            values["evaluated_on"],
+        )
+    write_once(Path(expand(step["to"], values)), json.dumps(found, indent=1).encode())
+
+
 def factor_bundle(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     """The public factor bundle from this cycle's French factor capture."""
 
@@ -435,3 +459,6 @@ def certify(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
 
 
 BUILDERS["certify"] = certify
+
+
+BUILDERS["latest_generations"] = latest_generations

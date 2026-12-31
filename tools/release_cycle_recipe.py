@@ -132,6 +132,10 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
             f"{values['previous_world']}/dataMatrixport/mx-spec-{values['previous_mmdd']}.json",
         )
     values.setdefault("tt_min_capture_date", values["next_day"])
+    if (
+        "world" in values
+    ):  # the planning pass: its ledger and baseline feed the later steps
+        values.setdefault("plan", f"{values['world']}/plan")
     if "world" in values:
         values.setdefault("har_root", f"{values['world']}/p123-inputs/har-root")
         # absent, the statement-reserves step was skipped and the run config named a missing file
