@@ -127,7 +127,7 @@ def test_the_shipped_recipe_names_real_tools_and_builders() -> None:
     steps = recipe.steps(recipe.RECIPE, None, [])
     assert len({s["id"] for s in steps}) == len(steps)
     for step in steps:
-        assert step["phase"] in {"inputs", "ledger", "config"}, step["id"]
+        assert step["phase"] in {"inputs", "plan", "ledger", "config"}, step["id"]
         if "tool" in step:
             assert (REPO / step["tool"]).is_file(), step["id"]
         if "builtin" in step:
@@ -279,3 +279,46 @@ def test_a_rehearsal_points_the_release_roots_at_its_mirror() -> None:
     }
     # a run config made from a rehearsal's does not stay a rehearsal
     assert recipe.edit({**live, "rehearsal_root": "R"}, ops, {}) == live
+
+
+def test_latest_generations_picks_the_newest_covering_the_cutoff_before_any_record(
+    tmp_path: Path,
+) -> None:
+    import release_cycle_builders as builders
+
+    world = tmp_path / "world"
+    for name, as_of, end in (
+        ("old", "2001-03-03", "2001-03-02"),
+        ("new", "2001-03-10", "2001-03-09"),
+        ("short", "2001-03-11", "2001-03-05"),
+    ):
+        folder = world / "dataX/generations" / name
+        folder.mkdir(parents=True)
+        (folder / "generation.json").write_text(
+            json.dumps(
+                {
+                    "verification": "VERIFIED",
+                    "as_of_date": as_of,
+                    "coverage": {"observed_end": end},
+                }
+            ),
+            encoding="utf-8",
+        )
+    provider = {
+        "finality_source": "CYCLE_MANIFEST_NATIVE",
+        "qualification": "STAGED_COMPLETE",
+        "root": {"root_key": "world", "relative": "dataX"},
+    }
+    manifest = tmp_path / "m.json"
+    manifest.write_text(json.dumps({"providers": {"x": provider}}), encoding="utf-8")
+    run = tmp_path / "run.json"
+    run.write_text(json.dumps({"cycle_manifest": str(manifest)}), encoding="utf-8")
+    values = {
+        "previous_run": str(run),
+        "out": str(world),
+        "data_root": str(tmp_path),
+        "cutoff": "2001-03-09",
+        "evaluated_on": "2001-03-12",
+    }
+    builders.latest_generations({"to": str(tmp_path / "g.json")}, values)
+    assert json.loads((tmp_path / "g.json").read_bytes()) == {"x": "new"}
