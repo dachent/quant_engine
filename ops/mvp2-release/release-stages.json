@@ -2248,6 +2248,13 @@
         "{panel_root}/validation/{panel_gid}",
         "--targets-log",
         "{lane_real}/findings.1.stdout.log",
+        {
+          "if": "release_warnings",
+          "args": [
+            "--warnings",
+            "{release_warnings}"
+          ]
+        },
         "--out",
         "{production}/RELEASE-NOTE.md"
       ],

@@ -58,3 +58,13 @@ def test_every_write_setting_must_be_inside_the_rehearsal_root(tmp_path: Path) -
     for key in ("coordination_root", "portfolio_root", "evidence_dest"):
         with pytest.raises(release_rehearsal.RehearsalError, match=key):
             release_rehearsal.check_config(config | {key: str(tmp_path / "live")})
+
+
+def test_a_scratch_run_may_write_its_shared_cache_store_and_nothing_else_beside_it(
+    tmp_path: Path,
+) -> None:
+    run = tmp_path / "run"
+    run.mkdir()
+    assert release_rehearsal.writable(run) == [run]
+    (run / ".run.json").write_text("{}", encoding="utf-8")
+    assert release_rehearsal.writable(run) == [run, tmp_path / "cache-store"]

@@ -758,6 +758,7 @@ def test_the_shipped_graph_is_self_consistent() -> None:
     assert config_keys == {
         "python",
         "repo_root",
+        "release_warnings",
         "cycle",
         "run",
         "qa",
@@ -1390,8 +1391,11 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
     (tmp_path / "ledger/generations/abc").mkdir(parents=True)
     (tmp_path / "c.json").write_text("{}", encoding="utf-8")
 
+    import release_second_pass
+
     class Stub:
         cycle = tmp_path
+        values = {"coordination_root": "c"}
 
         def stage(self, name: str) -> dict[str, list[str]]:
             return {"needs_gate": ["g0", "g1"]} if name == "attended" else {}
@@ -1402,12 +1406,20 @@ def test_the_cycle_runs_each_gate_where_its_inputs_exist(
     monkeypatch.setattr(
         release_preflight, "main", lambda argv: calls.append(argv[0]) or 0
     )
+    monkeypatch.setattr(release_second_pass, "second_pass", lambda *a: True)
+    monkeypatch.setattr(
+        driver, "rerun_prep_spec", lambda *a: calls.append("rerun") or 0
+    )
+    monkeypatch.setattr(release_second_pass, "place", lambda *a: calls.append("place"))
     assert driver.drive(tmp_path / "c.json", "dry-run", None) == 0
     assert calls == [
         "ledger",
         "--confirm-same-config",
         "g0",
         "prep-spec",
+        "rerun",
+        "g0",
+        "place",
         "g1",
         "dry-run",
     ]

@@ -1264,9 +1264,11 @@ def _account_closure(
     cash_tolerance = declared.cash_residual.tolerance
     assert declared_residual is not None and cash_tolerance is not None
     if abs(residual - declared_residual) > cash_tolerance:
-        raise QuantbaseFundFactsError(
-            f"account cash residual {_dec(residual)} is not the declared "
-            f"{_dec(declared_residual)} (tolerance {_dec(cash_tolerance)})"
+        # computed from the data; the carried amount is only the reference it is compared with (owner, 2026-12-31)
+        print(
+            f"WARNING: account cash residual {_dec(residual)} differs from the carried "
+            f"{_dec(declared_residual)} by more than {_dec(cash_tolerance)}",
+            file=sys.stderr,
         )
 
     # Dividends are booked once: by the one fund that traded the symbol.

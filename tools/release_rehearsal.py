@@ -114,7 +114,7 @@ def enforce(root: str | Path, environ: MutableMapping[str, str] | None = None) -
     base = Path(root).resolve()
     temp = base / "tmp"
     temp.mkdir(parents=True, exist_ok=True)
-    env[ENV] = str(base)
+    env[ENV] = os.pathsep.join(str(path) for path in writable(base))
     env["TMP"] = env["TEMP"] = env["TMPDIR"] = str(temp)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     paths = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
@@ -128,6 +128,13 @@ def enforce(root: str | Path, environ: MutableMapping[str, str] | None = None) -
 
         tempfile.tempdir = str(temp)
         guard_from_env()
+
+
+def writable(base: Path) -> list[Path]:
+    """The run folder and, for a scratch run, the cache store its sibling runs share (not live data)."""
+
+    shared = [base.parent / "cache-store"] if (base / ".run.json").is_file() else []
+    return [base, *shared]
 
 
 def check_config(config: Mapping[str, Any]) -> None:

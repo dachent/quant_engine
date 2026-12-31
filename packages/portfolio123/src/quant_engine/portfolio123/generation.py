@@ -390,7 +390,6 @@ def _gate_inputs(
     identity_corrections: Mapping[str, Mapping[str, Any]],
     untrusted_har_ids: Mapping[str, str],
     identity_decisions: Sequence[Mapping[str, Any]],
-    identity_review_accepted: Mapping[str, str],
     har_download_ids: Sequence[str],
     book_inventory: Mapping[str, Mapping[str, str]],
     as_of: date,
@@ -504,9 +503,7 @@ def _gate_inputs(
     untrusted = _untrusted_ids(
         untrusted_har_ids, captured, captured_perf, har_download_ids
     )
-    decisions = _identity_decisions(
-        sources, captured, identity_decisions, identity_review_accepted, as_of
-    )
+    decisions = _identity_decisions(sources, captured, identity_decisions, as_of)
     if book_inventory:
         # The frozen inventory names every book the cycle knows: each captured id and
         # each HAR download id must be in it, with the route its role was given.
@@ -622,14 +619,13 @@ def _identity_decisions(
     sources: Sequence[Mapping[str, Any]],
     captured: Mapping[str, str],
     decision_files: Sequence[Mapping[str, Any]],
-    review_accepted: Mapping[str, str],
     as_of: date,
 ) -> dict[str, dict[str, Any]]:
     """Every captured book needs a PASS identity decision for these capture bytes, made
     with ``--as-of`` equal to the plan's as-of date (so the roll-back check I5D ran)."""
 
     if not captured:
-        if decision_files or review_accepted:
+        if decision_files:
             raise Portfolio123GenerationError(
                 "identity decisions need a transaction capture"
             )
@@ -664,24 +660,22 @@ def _identity_decisions(
         if not isinstance(item, dict):
             raise Portfolio123GenerationError(f"book {book} has no identity decision")
         decision = item.get("decision")
-        reason = review_accepted.get(book, "").strip()
-        if decision != "PASS" and not (decision == "REVIEW" and reason):
+        # REVIEW is what decision files written before 2026-12-31 call warnings
+        if decision not in ("PASS", "REVIEW"):
             raise Portfolio123GenerationError(
                 f"book {book} identity decision is {decision}"
-                + (" (REVIEW needs an accepted reason)" if decision == "REVIEW" else "")
             )
         result[book] = {
-            "accepted_review": reason or None,
-            "decision": decision,
+            "decision": "PASS",
+            "warnings": sorted(
+                f"{check.get('check')}: {check.get('detail')}"
+                for check in item.get("checks", [])
+                if check.get("status") == "WARN"
+            ),
             "decisions_sha256": hashlib.sha256(
                 canonical_json_bytes(record)
             ).hexdigest(),
         }
-    for book in review_accepted:
-        if book not in result or result[book]["decision"] != "REVIEW":
-            raise Portfolio123GenerationError(
-                f"book {book} review acceptance needs a REVIEW decision"
-            )
     return result
 
 
@@ -700,7 +694,6 @@ def create_cutover_plan(
     book_inventory: Mapping[str, Mapping[str, str]] | None = None,
     untrusted_har_ids: Mapping[str, str] | None = None,
     identity_decisions: Sequence[Mapping[str, Any]] = (),
-    identity_review_accepted: Mapping[str, str] | None = None,
     expected_current_generation_id: str | None = None,
 ) -> dict[str, object]:
     """Hash every approved input and create a private content-addressed plan.
@@ -798,7 +791,6 @@ def create_cutover_plan(
         {book: dict(record) for book, record in (identity_corrections or {}).items()},
         untrusted_map,
         list(identity_decisions),
-        dict(identity_review_accepted or {}),
         sorted(
             {
                 match.group(2)

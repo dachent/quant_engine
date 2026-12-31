@@ -627,16 +627,13 @@ def test_an_exempt_day_must_be_a_real_post_exit_disagreement() -> None:
     assert exempt[0]["difference"] == "260"
 
 
-def test_the_cash_residual_must_be_the_declared_one() -> None:
-    def amount(data: dict[str, Any]) -> None:
-        data["declared"]["open_items"]["cash_residual"]["amount"] = "0.50"
-
-    _refused(amount, "not the declared")
-
-    def provider(data: dict[str, Any]) -> None:
-        data["accounts"][1]["settled_balance"] = "700"
-
-    _refused(provider, "not the declared")
+def test_the_cash_residual_is_computed_and_only_warns_off_the_carried_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = _inputs()
+    data["declared"]["open_items"]["cash_residual"]["amount"] = "0.50"
+    assert _facts(data)["closure"]["account"]["cash"]["residual"] == "0.66"
+    assert "WARNING: account cash residual 0.66" in capsys.readouterr().err
     cash = _facts()["closure"]["account"]["cash"]
     assert cash["derived_cash"] == "760.66"
     assert cash["residual"] == "0.66"

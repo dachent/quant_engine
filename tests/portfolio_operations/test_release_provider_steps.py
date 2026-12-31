@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import stat
 import sys
-
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 import release_provider_steps as steps  # noqa: E402
-from release_cache_setup import default_store  # noqa: E402
-from release_cycle_recipe import RecipeError, _har_root  # noqa: E402
+from release_cache_setup import _remove_tree, default_store  # noqa: E402
+from release_cycle_recipe import _har_root  # noqa: E402
 
 
 def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
@@ -28,19 +28,15 @@ def test_only_a_closed_account_gap_runs_to_the_cutoff() -> None:
     assert found == ["2026-12-24", "2026-12-18"]
 
 
-def test_a_review_the_owner_did_not_declare_stops() -> None:
+def test_warnings_are_listed_per_book_and_ask_nothing() -> None:
     books = {
-        "1": {"decision": "PASS", "checks": []},
-        "2": {"decision": "REVIEW", "checks": [{"check": "I6", "status": "WARN"}]},
+        "1": {"decision": "PASS", "checks": [{"check": "I1", "status": "PASS"}]},
+        "2": {
+            "decision": "PASS",
+            "checks": [{"check": "I6", "status": "WARN", "detail": "counts differ"}],
+        },
     }
-    declared = {"2": {"checks": ["I6"], "reason": "ok"}}
-    assert steps.identity_arguments(books, declared) == [
-        "--accept-identity-review",
-        "2=ok",
-    ]
-    books["2"]["checks"].append({"check": "I8", "status": "WARN"})
-    with pytest.raises(RecipeError, match="needs the owner"):
-        steps.identity_arguments(books, declared)
+    assert steps.identity_warnings(books) == ["Portfolio123 book 2: I6: counts differ"]
 
 
 def test_paths_move_only_under_the_old_world() -> None:
@@ -74,3 +70,15 @@ def test_retained_files_are_linked_and_the_cache_store_is_shared(
     (tmp_path / "qe/run/.run.json").write_text("{}")
     cycle = tmp_path / "qe/run/world/p1"
     assert default_store(cycle) == tmp_path / "qe/cache-store"
+
+
+def test_a_sealed_cache_file_is_removed_and_its_other_link_keeps_the_bytes(
+    tmp_path: Path,
+) -> None:
+    kept, tree = tmp_path / "kept", tmp_path / "cachebase"
+    kept.write_text("x")
+    tree.mkdir()
+    os.link(kept, tree / "entry")
+    os.chmod(kept, stat.S_IREAD)
+    _remove_tree(tree)
+    assert not tree.exists() and kept.read_text() == "x"

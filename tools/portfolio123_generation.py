@@ -84,13 +84,6 @@ def _parser() -> argparse.ArgumentParser:
         help="book-identity-decisions.json of a capture (tools/p123_book_identity_check.py)",
     )
     plan.add_argument(
-        "--accept-identity-review",
-        action="append",
-        default=[],
-        metavar="ID=REASON",
-        help="accept a REVIEW identity decision for one captured book with a reason",
-    )
-    plan.add_argument(
         "--book-inventory",
         type=Path,
         help="frozen inventory JSON {books: {ID: {role, route: capture|exempt|untrusted, "
@@ -137,9 +130,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 parser.error("--no-transactions-book needs a unique ID=REASON")
             exempt[book] = reason
         untrusted = _pairs(parser, args.untrusted_har_id, "--untrusted-har-id")
-        accepted = _pairs(
-            parser, args.accept_identity_review, "--accept-identity-review"
-        )
         decisions = [
             json.loads(path.read_text(encoding="utf-8"))
             for path in args.identity_decisions
@@ -172,7 +162,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             book_inventory=inventory,
             untrusted_har_ids=untrusted,
             identity_decisions=decisions,
-            identity_review_accepted=accepted,
         )
     elif args.command == "stage":
         result = stage_candidate(args.plan)

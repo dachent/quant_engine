@@ -2,7 +2,7 @@
 
 Inputs are the previous cycle's world, this cycle's capture folder (``captures``: what the capture
 step leaves, ``data<Provider>/source-runs/...``) and the owner's declarations.  Nothing is judged
-here: a Portfolio123 identity review the declaration does not cover stops the recipe.
+here: a Portfolio123 identity FAIL stops the recipe; a new warning goes into the release warnings.
 """
 
 from __future__ import annotations
@@ -180,32 +180,18 @@ def provider_quantbase(step: Mapping[str, Any], values: Mapping[str, str]) -> No
     _run(tool, "publish", plan, generation)
 
 
-def identity_arguments(
-    books: Mapping[str, Any], declared: Mapping[str, Any]
-) -> list[str]:
-    """``--accept-identity-review`` for reviews the owner's declaration covers; anything else stops."""
+WARNINGS = "release-warnings.txt"
 
-    found: list[str] = []
-    new: list[str] = []
-    for book, result in sorted(books.items()):
-        if result["decision"] == "PASS":
-            continue
-        warned = sorted(c["check"] for c in result["checks"] if c["status"] != "PASS")
-        row = declared.get(book)
-        if (
-            result["decision"] != "REVIEW"
-            or not row
-            or set(warned) - set(row["checks"])
-        ):
-            new.append(f"{book} {result['decision']} {warned}")
-            continue
-        found += ["--accept-identity-review", f"{book}={row['reason']}"]
-    if new:
-        raise RecipeError(
-            "Portfolio123 identity review needs the owner; not declared: "
-            + "; ".join(new)
-        )
-    return found
+
+def identity_warnings(books: Mapping[str, Any]) -> list[str]:
+    """One line per warned check, in the check's own words; a FAIL is refused by the generation plan."""
+
+    return [
+        f"Portfolio123 book {book}: {c['check']}: {c['detail']}"
+        for book, result in sorted(books.items())
+        for c in result["checks"]
+        if c["status"] == "WARN"
+    ]
 
 
 def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
@@ -222,7 +208,15 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     decisions = sorted(identity.glob("book-identity-decisions-*.json"))
     if len(decisions) != 1:
         raise RecipeError(f"{len(decisions)} identity decision files in {identity}")
-    declared = _json(expand(step["declaration"], values))
+    # books without transactions, carried with p123-inputs; a declaration only seeds the first cycle
+    reviews = world / "p123-inputs/identity-reviews.json"
+    known: dict[str, Any] = {"no_transactions": {}}
+    seed = values.get("p123_identity_review")
+    for source in (reviews, Path(seed) if seed else None):
+        if source and source.is_file():
+            # typed per-book reasons are not carried: the notes come from the checks
+            known["no_transactions"] = _json(source).get("no_transactions", {})
+            break
     harvest = Path(values["har_root"])
     if not next(harvest.rglob("*.har"), None):
         raise RecipeError(f"no retained Portfolio123 HAR under {harvest}")
@@ -234,9 +228,16 @@ def provider_p123(step: Mapping[str, Any], values: Mapping[str, str]) -> None:
     argv += ["--expected-current-generation-id", current]
     argv += ["--transaction-capture", str(capture)]
     argv += ["--identity-decisions", str(decisions[0])]
-    for book, reason in sorted(declared.get("no_transactions", {}).items()):
+    for book, reason in sorted(known["no_transactions"].items()):
         argv += ["--no-transactions-book", f"{book}={reason}"]
-    argv += identity_arguments(_json(decisions[0])["books"], declared["books"])
+    new = identity_warnings(_json(decisions[0])["books"])
+    # the next cycle reads these from the carried p123-inputs, so no one declares them again
+    (world / "p123-inputs").mkdir(parents=True, exist_ok=True)
+    reviews.write_text(json.dumps(known, indent=1), encoding="utf-8")
+    if new:
+        print("\n".join(f"WARNING: {line}" for line in new), flush=True)
+        with (world / WARNINGS).open("a", encoding="utf-8") as report:
+            report.writelines(f"{line}\n" for line in new)
     _plan_and_stage(str(REPO / "tools/portfolio123_generation.py"), root, argv)
 
 

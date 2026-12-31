@@ -130,6 +130,16 @@ def _created(cycle: Path) -> int:
     return time.time_ns()
 
 
+def _remove_tree(path: Path) -> None:
+    """rmtree that also removes a cache's sealed (read-only) files; links inside go, their targets stay."""
+
+    def unseal(function: Callable[..., Any], name: str, _error: object) -> None:
+        os.chmod(name, stat.S_IWRITE | stat.S_IREAD)
+        function(name)
+
+    shutil.rmtree(path, onerror=unseal)
+
+
 def drop_superseded(
     config: Mapping[str, Any], values: Mapping[str, str], cycle: Path
 ) -> list[Path]:
@@ -164,7 +174,7 @@ def drop_superseded(
                 continue
             if any(n == here or n.startswith(here + os.sep) for n in named):
                 continue
-            shutil.rmtree(path)  # removes links inside it, never their targets
+            _remove_tree(path)
             path.with_name(path.name + ".provenance.json").unlink(missing_ok=True)
             removed.append(path)
     return removed

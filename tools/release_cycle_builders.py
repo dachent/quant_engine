@@ -254,13 +254,6 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
     csv_dir = src(step["account_csv_dir"])
     facts = _json(carried(step["account_facts"]))
     facts["data_cutoff"] = values["cutoff"]
-    residual = values.get(
-        "cash_residual"
-    )  # owner judgement; absent keeps last cycle's amount
-    if residual:
-        item = facts["open_items"]["cash_residual"]
-        item["amount"] = residual
-        item["note"] += " | " + render(step["residual_note"], values)
     facts_file = put(INPUTS + "sleeves/" + step["account_facts"], _canonical(facts))
 
     text = carried("sleeve-declared-inputs.json").read_text(encoding="utf-8")
