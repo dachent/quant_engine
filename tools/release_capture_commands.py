@@ -159,6 +159,9 @@ class Params:
                 document = {"schema_version": 1, "dwell_seconds": 30, "pages": pages}
                 path.write_text(json.dumps(document), encoding="utf-8")
             return path.as_posix()
+        if name == "p123_reference":  # an earlier trade index, when the config names one
+            path = self.config.get("p123_reference_index")
+            return ["--reference-index", path] if path else []
         if name == "tt_tokens":  # else the tool reads its own environment variables
             path = self.config.get("tt_tokens_file")
             return ["--tokens-file", path] if path else []
@@ -269,11 +272,7 @@ def compose(params: Params, step: Sequence[str], runner: Runner) -> str:
         argv = params.argv(step)
         out = Path(argv[argv.index("--out") + 1])
         if out.is_dir():
-            captures = Path(params.config["captures"])
-            aside = captures / "_superseded" / out.relative_to(captures)
-            aside = aside.with_name(f"{aside.name}-{params.stamp}")
-            aside.parent.mkdir(parents=True, exist_ok=True)
-            out.rename(aside)
+            set_aside(Path(params.config["captures"]), out, params.stamp)
         code = runner(argv, REPO)
     except (OSError, KeyError, ValueError) as exc:
         return f"compose: {type(exc).__name__}: {exc}"
@@ -297,6 +296,14 @@ def owner_drop(params: Params) -> Path:
     return params.work.parents[2] / "owner" / params.source_id
 
 
+def set_aside(captures: Path, path: Path, stamp: str) -> None:
+    """Move, never delete: ``captures/_superseded/<stamp>/<the same relative path>``."""
+
+    target = captures / "_superseded" / stamp / path.relative_to(captures)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    path.rename(target)
+
+
 def place(params: Params, captures: Path) -> None:
     """Copy the download to where the provider build reads it.  Nothing is overwritten."""
 
@@ -305,10 +312,8 @@ def place(params: Params, captures: Path) -> None:
         for found in sorted(params.out.glob(pattern)):
             if params.source_id in params.spec.get("place_one", []):
                 # the build takes exactly one folder here: move an earlier attempt aside
-                for old in [p for p in target.glob("*") if p.name != found.name]:
-                    aside = captures / "_superseded" / old.relative_to(captures)
-                    aside.parent.mkdir(parents=True, exist_ok=True)
-                    old.rename(aside)
+                for old in list(target.glob("*")):
+                    set_aside(captures, old, params.stamp)
             for path in [found] if found.is_file() else sorted(found.rglob("*")):
                 if path.is_file():
                     dest = target / path.relative_to(found.parent)

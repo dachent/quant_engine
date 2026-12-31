@@ -29,7 +29,8 @@
    "compose": ["tools/schwab_release_spec.py", "--run", "{schwab_run}", "--crosswalk", "{crosswalk}", "--balances", "{evidence}/schwab_daily_cash", "--previous", "{previous_schwab_refresh}", "--cutoff", "{cutoff}", "--out", "{captures}/dataSchwab/source-runs/refresh-{cutoff8}"],"steps": ["provider-schwab"], "folders": ["dataSchwab"]},
   "IBKR": {"steps": ["provider-ibkr"], "folders": ["dataIBKR", "xBin"]},
   "QUANTBASE": {"steps": ["provider-quantbase"], "folders": ["quantbase"]},
-  "PORTFOLIO123": {"steps": ["p123-inputs", "provider-p123"], "folders": ["p123"]},
+  "PORTFOLIO123": {
+   "compose": ["tools/p123_book_identity_check.py", "{captures}/p123/capture", "--out", "{captures}/p123/identity", "--as-of", "{cutoff}", "{p123_reference}"],"steps": ["p123-inputs", "provider-p123"], "folders": ["p123"]},
   "MATRIXPORT": {"steps": ["captured-matrixport", "matrixport-spec", "matrixport-exclusions", "matrixport-generation"], "folders": ["dataMatrixport"]}
  },
  "stage_modes": {
@@ -940,18 +941,9 @@
        "dataMatrixport/output"
      ]
    ],
-   "p123_model_live": [
-     [
-       "books/capture",
-       "p123"
-     ],
-     [
-       "routes/capture",
-       "p123"
-     ]
-   ]
+   "p123_model_live": [["books/capture", "p123"]]
  },
- "place_one": ["vtma_volatis_robuxio_models"],
+ "place_one": ["vtma_volatis_robuxio_models", "p123_model_live"],
  "owner_files": {
    "tt_qsi_series": [
      "Quanta*.zip"
