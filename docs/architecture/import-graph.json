@@ -1200,6 +1200,11 @@
     ],
     [
       "release_preflight_g2",
+      "release_continuity",
+      1
+    ],
+    [
+      "release_preflight_g2",
       "release_driver",
       1
     ],
