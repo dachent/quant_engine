@@ -21,6 +21,10 @@ from test_release_driver import _graph, world  # noqa: E402,F401
 VALIDATOR = ["{python}", "-c", "pass", "{run}/stages/panel/candidates/{candidate_id}"]
 
 
+def _same(*_: Any) -> tuple[list[str], list[str]]:
+    return [], []  # the continuity checks have their own tests
+
+
 @pytest.fixture
 def gworld(world: dict[str, Any]) -> dict[str, Any]:  # noqa: F811
     cand = world["run"] / "stages" / "panel" / "candidates" / "C1"
@@ -51,7 +55,7 @@ def _run(w: dict[str, Any]) -> driver.Run:
 
 
 def _rows(w: dict[str, Any], rc: int = 0) -> dict[str, str]:
-    receipt = g2.run_g2(_run(w), g2.Env(lambda argv: rc))
+    receipt = g2.run_g2(_run(w), g2.Env(lambda argv: rc, _same))
     return {r["row"]: r["status"] for r in receipt["rows"]}
 
 
@@ -73,7 +77,11 @@ def test_refusal_17_the_stage_gives_the_validator_the_previous_release() -> None
     assert argv[argv.index("--release-pointer") + 1] == (
         "{coordination_root}/CURRENT_RELEASE.json"
     )
-    assert [row for row, _ in g2.ROWS] == ["g2:candidate", "g2:validator-findings"]
+    assert [row for row, _ in g2.ROWS] == [
+        "g2:candidate",
+        "g2:validator-findings",
+        "g2:continuity",
+    ]
 
 
 def test_refusal_12_a_validator_blocker_fails_only_the_findings_row(
@@ -105,7 +113,7 @@ def test_the_receipt_gates_a_stage_and_is_bound_to_the_candidate(
     run = _run(gworld)
     with pytest.raises(driver.Refusal, match="no receipt"):
         pf.verify_receipt(run, "G2")
-    pf.write_receipt(run, g2.run_g2(run, g2.Env(lambda argv: 0)))
+    pf.write_receipt(run, g2.run_g2(run, g2.Env(lambda argv: 0, _same)))
     pf.verify_receipt(run, "G2")
     receipt = json.loads(pf.receipt_path(run, "G2").read_bytes())
     receipt["candidate_id"] = "OTHER"
@@ -115,7 +123,10 @@ def test_the_receipt_gates_a_stage_and_is_bound_to_the_candidate(
     # a G0 receipt never opens a G2 gate
     pf.write_receipt(
         run,
-        {**g2.run_g2(run, g2.Env(lambda argv: 0)), "kind": "release-preflight-g0-v1"},
+        {
+            **g2.run_g2(run, g2.Env(lambda argv: 0, _same)),
+            "kind": "release-preflight-g0-v1",
+        },
     )
     with pytest.raises(driver.Refusal, match="malformed"):
         pf.verify_receipt(run, "G2")
@@ -126,7 +137,7 @@ def test_the_builtin_stage_refuses_on_fail_and_records_the_receipt(
 ) -> None:
     run = _run(gworld)
     with pytest.raises(driver.Refusal, match="G2 FAIL"):
-        g2.builtin_g2(run, Path("x"), g2.Env(lambda argv: 1))
+        g2.builtin_g2(run, Path("x"), g2.Env(lambda argv: 1, _same))
     assert json.loads(pf.receipt_path(run, "G2").read_bytes())["status"] == "FAIL"
 
 

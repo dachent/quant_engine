@@ -19,11 +19,13 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import subprocess
 import sys
 from typing import Any
 
+import release_continuity
 import release_driver as driver
 import release_preflight as g0
 
@@ -39,11 +41,25 @@ def _run_command(argv: Sequence[str]) -> int:
     return subprocess.run(list(argv), check=False, capture_output=True).returncode
 
 
+def _continuity(run: driver.Run) -> tuple[list[str], list[str]]:
+    return release_continuity.check_candidate(
+        candidate_dir(run) / "data",
+        Path(run.expand("{portfolio_root}")),
+        Path(run.expand("{ledger_catalog}")),
+        run.expand("{requested_as_of}"),
+    )
+
+
 class Env:
     """What a test replaces: running the validator."""
 
-    def __init__(self, run_command: RunCommand = _run_command) -> None:
+    def __init__(
+        self,
+        run_command: RunCommand = _run_command,
+        continuity: Callable[..., tuple[list[str], list[str]]] | None = None,
+    ) -> None:
         self.run_command = run_command
+        self.continuity = continuity or _continuity
 
 
 Row = Callable[[driver.Run, Env], None]
@@ -88,9 +104,23 @@ def row_validator_findings(run: driver.Run, env: Env) -> None:
         )
 
 
+def row_continuity(run: driver.Run, env: Env) -> None:
+    """The candidate against the ledger and the live release (``release_continuity``); warnings are listed."""
+
+    fail, warn = env.continuity(run)
+    report = run.cycle / "preflight" / "continuity.json"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps({"failures": fail, "warnings": warn}, indent=1))
+    for line in warn:
+        print(f"warning: {line}", file=sys.stderr)
+    if fail:
+        raise driver.Refusal("the live release stays: " + "; ".join(fail))
+
+
 ROWS: list[tuple[str, Row]] = [
     ("g2:candidate", row_candidate),
     ("g2:validator-findings", row_validator_findings),
+    ("g2:continuity", row_continuity),
 ]
 
 

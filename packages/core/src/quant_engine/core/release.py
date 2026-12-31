@@ -1993,6 +1993,33 @@ def _clear_confirmed_stale_lock(
     return True
 
 
+def restore_previous_release(
+    *, coordination_root: Path, roots: Mapping[str, Path]
+) -> ReleaseJournal:
+    """Put back the release that was live before the current one: pointers, companions, authority."""
+
+    coordination_root = coordination_root.resolve()
+    authority = _read_optional_authority(coordination_root)
+    if authority is None:
+        raise ReleaseConflictError("there is no current release to restore from")
+    manifest, journal = read_release(coordination_root, authority.release_id)
+    normalized_roots = _normalize_roots(roots)
+    if set(normalized_roots) != {item.root_id for item in manifest.targets}:
+        raise ReleaseValidationError("runtime roots differ from release roots")
+    _reject_coordination_alias(coordination_root, normalized_roots)
+    lock = coordination_root / "release.lock"
+    _acquire_lock(lock, authority.release_id)
+    try:
+        return rollback_release(
+            coordination_root=coordination_root,
+            manifest=manifest,
+            journal=journal,
+            roots=normalized_roots,
+        )
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def recover_release(
     *,
     coordination_root: Path,

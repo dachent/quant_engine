@@ -961,7 +961,7 @@ def refuse_provisional_cycle(run: Run) -> None:
 
 
 def check_commit_gate(run: Run, stage: Mapping[str, Any]) -> None:
-    """``execute --commit`` runs only for the exact release the owner confirmed, from a prepared, unmoved state."""
+    """``execute --commit`` runs only for the exact release id handed in, from a prepared, unmoved state."""
 
     gate = stage.get("commit_gate")
     if gate is None:
@@ -972,7 +972,7 @@ def check_commit_gate(run: Run, stage: Mapping[str, Any]) -> None:
     release_id = run.derive("release_id")
     if run.confirmed_release_id != release_id:
         raise Refusal(
-            f"{stage['id']}: commit needs --confirm-release-id {release_id}, the exact release the owner confirmed"
+            f"{stage['id']}: commit needs --confirm-release-id {release_id}, the exact release this run prepared"
         )
     real_spec = Path(run.expand(gate["spec"]))
     if _read_json(real_spec)["code_commit"] != run.values["code_commit"]:
@@ -2383,6 +2383,14 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
             for gate in ("g0", "g1"):
                 if failed := release_preflight.main([gate, "--config", str(config)]):
                     return failed
+    if "commit" in selected:
+        # no human approval: once everything before the commit passed (the gates above, g2's continuity
+        # checks, the replica and real lanes), the drive hands the commit gate the release id it derived
+        last = run.stage_ids()[run.stage_ids().index("commit") - 1]
+        if failed := main([*drive_to, last]):
+            return failed
+        release_id = load_run(config, graph).derive("release_id")
+        return main([*drive_to, through, "--confirm-release-id", release_id])
     return main([*drive_to, through])
 
 
@@ -2417,7 +2425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--confirm-release-id",
-        help="the exact release id the owner confirmed (commit stage)",
+        help="the exact release id to commit (the cycle drive passes its own)",
     )
     parser.add_argument(
         "--confirm-same-config",
