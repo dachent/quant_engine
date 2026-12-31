@@ -73,7 +73,7 @@ Do not carry those typed reasons forward.
 | Place new generations in the workspace before `g1` | `release_world.py place-generations --apply` | `g1` | MANUAL g2 | stop |
 | `g0`, `g1`, `g2` gates, declarations check | run config | `release_preflight`, `build_declarations` | yes (`g0`,`g1` run by the verb) | stop |
 | Cash residual | ledger | tolerance | MANUAL g3 (typed `cash_residual`) | should warn |
-| Calendar authority | the recipe reissues the predecessor's; the drive runs one attempt into `{cycle}/calattempt`, then `calendar-authority`, then binds `prep-spec` again | authority hash and interval returns | yes (not yet proven in a full run) | stop |
+| Calendar authority | the recipe reissues the predecessor's; the drive runs one attempt into `{cycle}/calattempt`, then `calendar-authority`, then binds `prep-spec` again | authority hash and interval returns | yes | stop |
 | Attended run, QA, resume, registries, recipe, specs, semantic, preflight, plan, dry run | all above | stage gates, 11 native QA checks | yes (driver stages; never reached from an empty folder) | stop |
 | Validation findings for all 20 targets | dry-run release | `findings-panel`, `findings-targets` | UNKNOWN from an empty folder | stop |
 
@@ -126,7 +126,7 @@ Do not carry those typed reasons forward.
 3. Compute the cash residual; warn outside tolerance.
 4. P123: record the request URL and book id per file; identity from that; warnings print a note generated from
    the check detail and do not stop; FAIL checks unchanged.
-5. Calendar authority built in the command from a first partial attempt. Wired; not yet proven in a full run.
+5. Calendar authority built in the command from a first partial attempt. Closed: proven in a full rehearsal run on 2026-12-31 (values equal the published 12/24 release).
 6. OPEN. Schwab derive, ingest, declare and the finality record, and the Quantbase conversion, run by the command: needs the `captures\` layout of g11 (raw capture run, closes, crosswalk, ingest config) and per-capture Quantbase flags.
 7. Partly closed: predecessor from the release archive. OPEN: the Quantbase recording is still copied into scratch.
 8. Closed: `downloads` usable inside a rehearsal root.
