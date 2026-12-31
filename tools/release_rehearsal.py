@@ -34,6 +34,7 @@ WRITE_KEYS = (
     "coordination_root",
     "replica_workspace",
     "evidence_dest",
+    "qa",
     "retained_cache_base",
     "retained_cache_store",
 )
