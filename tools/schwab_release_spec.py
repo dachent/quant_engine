@@ -24,6 +24,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import schwab_capture_ingest
@@ -44,8 +45,8 @@ class ChainError(ValueError):
     pass
 
 
-def _json(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+def _json(path: Path) -> dict[str, Any]:
+    return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8-sig")))
 
 
 def _write(path: Path, value: object) -> None:
@@ -62,7 +63,7 @@ def _quiet() -> Iterator[io.StringIO]:
         yield said
 
 
-def previous_spec(folder: Path) -> dict:
+def previous_spec(folder: Path) -> dict[str, Any]:
     """The last refresh's spec, its roots re-pointed at where that folder is now."""
 
     found = sorted(folder.glob("ledger-schwab-generation-spec-*-retained.json"))
@@ -77,7 +78,7 @@ def previous_spec(folder: Path) -> dict:
     return spec
 
 
-def base_of(spec: dict) -> dict:
+def base_of(spec: dict[str, Any]) -> dict[str, Any]:
     """The parts a new capture does not replace: crosswalk, baseline, manual sources."""
 
     base = json.loads(json.dumps(spec))
@@ -86,7 +87,7 @@ def base_of(spec: dict) -> dict:
     for key in ("ingest-current", "ingest-nav", "ingest-terminal", "d-evidence"):
         base["roots"].pop(key, None)
     base["sources"] = [x for x in base["sources"] if not x["role"].startswith("WCH_")]
-    return base
+    return cast(dict[str, Any], base)
 
 
 def fetch_closes(run: Path, cutoff: str, out: Path) -> Path:
@@ -176,7 +177,7 @@ def derive(
         warnings.append(f"Schwab: prior-day closure waived for {named[0]}")
 
 
-def _pin(folder: Path, relative: str, artifact_id: str) -> dict:
+def _pin(folder: Path, relative: str, artifact_id: str) -> dict[str, Any]:
     body = (folder / relative).read_bytes()
     return {
         "artifact_id": artifact_id,
@@ -188,8 +189,8 @@ def _pin(folder: Path, relative: str, artifact_id: str) -> dict:
 
 
 def declare_accounts(
-    spec: dict,
-    previous: dict,
+    spec: dict[str, Any],
+    previous: dict[str, Any],
     run: Path,
     balances: Path,
     cutoff: str,
@@ -210,7 +211,7 @@ def declare_accounts(
     evidence = out / "evidence"
     spec["roots"]["d-evidence"] = str(evidence)
 
-    def rows_of(account: str) -> list[dict]:
+    def rows_of(account: str) -> list[dict[str, Any]]:
         found = next(
             a for a in holdings if str(a["accountId"]).endswith(external[account])
         )
@@ -275,7 +276,9 @@ def declare_accounts(
     return len(derived)
 
 
-def _export(path: Path, suffix: str, rows: list[dict], finished: datetime) -> None:
+def _export(
+    path: Path, suffix: str, rows: list[dict[str, Any]], finished: datetime
+) -> None:
     """The positions page as Schwab exports it, from the run's own holdings rows."""
 
     swept = next(r for r in rows if r.get("dataSymbol") == CASH_SYMBOL)
@@ -303,7 +306,11 @@ def _export(path: Path, suffix: str, rows: list[dict], finished: datetime) -> No
 
 
 def retain_history(
-    spec: dict, previous: dict, cutoff: str, out: Path, warnings: list[str]
+    spec: dict[str, Any],
+    previous: dict[str, Any],
+    cutoff: str,
+    out: Path,
+    warnings: list[str],
 ) -> None:
     """The released NAV history wins; only later days come from this capture."""
 

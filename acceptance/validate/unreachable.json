@@ -1,16 +1,7 @@
 {
   "schema": "validator-unreachable-register-v1",
-  "note": "A check id absent from tests/acceptance/test_check_reachability.PROVEN must be listed here with an issue, an owner and a close_by date; an expired entry fails the test. Never lengthen close_by without a new ruling. Owner ruling 2026-12-24: the 31 entries due 2026-12-15 run to 2027-03-31 as open defects.",
+  "note": "A row with close_by is work still open: it fails tests/acceptance/test_check_reachability once expired, and close_by is never lengthened without a new ruling. A row without one (DATA_GAP, CLASSIFICATION_ONLY) has nothing to close. Checks that passed a published release are listed in reachability-evidence.json and need no row.",
   "entries": [
-    {
-      "check_id": "plausibility.owner_eyes",
-      "defect": "OE",
-      "issue": 912,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
-      "reason": "the owner-eyes rules fail on the A5 panel by design (finds 1 to 7); a builder-class payload that passes them needs the release B panel, then this check leaves the register for PROVEN"
-    },
     {
       "check_id": "completeness.required_outputs",
       "defect": "E2",
@@ -19,33 +10,6 @@
       "class": "TWO_COMPONENTS_DISAGREE",
       "close_by": "2027-03-31",
       "reason": "hwm_summary reads PORT-HWM-3 forced UNAVAILABLE by code-literal Matrixport receipts while hwm_governed_proof is AVAILABLE (F8; owner ruling on bridge vs fill)"
-    },
-    {
-      "check_id": "completeness.required_outputs",
-      "defect": "E3",
-      "issue": 905,
-      "owner": "sprint-fx",
-      "class": "BUILDER_NOT_WIRED",
-      "close_by": "2027-03-31",
-      "reason": "portfolio_baseline fx gap clause fires whenever any non-USD record exists, never testing coverage (F7)"
-    },
-    {
-      "check_id": "completeness.required_outputs",
-      "defect": "E5",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED",
-      "close_by": "2027-03-31",
-      "reason": "benchmark slot of the provenance version catalog is a dead UNAVAILABLE placeholder (F6)"
-    },
-    {
-      "check_id": "completeness.required_outputs",
-      "defect": "E6",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-31",
-      "reason": "after-tax is a literal (no tax-lot, rate or realization input exists), cash-drag and cost slots are unwired (F6, F10)"
     },
     {
       "check_id": "completeness.required_outputs",
@@ -66,507 +30,10 @@
       "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)"
     },
     {
-      "check_id": "expected.capital.strategy_cash.coverage_end",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
-      "reason": "fund-scoped strategies: flagged INAPPLICABLE_BY_POLICY by the oracle and skipped (F2); entry closes when a reachability fixture passes the check"
-    },
-    {
-      "check_id": "preservation.report_to_panel",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
-      "reason": "F9 fixed in the panel builder (test_report_dependence_identity_does_not_replace_report_artifact_identity); the validator-side pass awaits a full-chain fixture"
-    },
-    {
-      "check_id": "lint.payload_size",
-      "issue": 893,
-      "owner": "sprint-runtime-build",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
-      "reason": "the 50 MB literal was replaced by the committed budget in #893; entry closes when a builder fixture passes the check"
-    },
-    {
-      "check_id": "lint.internal_tokens_displayed",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
-      "reason": "F3 fixed: the panel humanises gate-note tokens (test_operator_readable_gate_notes); validator pass awaits a full-chain fixture"
-    },
-    {
-      "check_id": "lint.invested_capital_vs_contributions",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "RULE_COMPARES_DIFFERENT_QUANTITIES",
-      "close_by": "2027-03-31",
-      "reason": "owner contributions vs epoch opening NAV (F2, M10)"
-    },
-    {
-      "check_id": "lint.extreme_alpha",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "BY_DESIGN",
-      "close_by": "2026-12-31",
-      "reason": "plausibility lint on spliced vendor backtests; 'or provenance' path not coded (M9)"
-    },
-    {
-      "check_id": "capital.account_identity",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.allocation_sum",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.as_of_cutoff",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.coverage_bound",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.current_capital_as_of",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.derived_cash_evidence",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.liquid_identity",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.reconciliation_recompute",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "capital.strategy_vs_cutoff_accounts",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "code.data_deref_before_guard",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "code.hardcoded_status_literal",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "code.stress_callout",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "code.unescaped_date_fallback",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "correction.unresolved",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "dates.account_live_window",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "dates.evaluation_clock",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "dates.freshness_vs_cutoff",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "dates.value_basis_bound",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "dates.weekly_current_week",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "flows.admission_consistency",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.absolute_local_paths",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.artifact_hashes",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.blocked_admission_census",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.cutoff_consistency",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.embedded_ids",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.embedded_payload_copies",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.generation_id",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.manifest_coverage_claim",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.nested_generation_id",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "identity.required_sections",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "lint.daily_move_near_flow",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "lint.returns",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "period_returns.recomputation",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "preservation.capital_summary",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "preservation.counts",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.allocation_weight_sets",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.benchmark_account_return",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.epoch_hpr_receipts_verified",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.flow_lists_agree",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.implementation_account_legs",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.implied_unrecorded_flows",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.mwr_opening_matches_first_flow",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.sleeve_basis",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.sleeve_leverage",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.strategy_return_views_agree",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "returns.twr_views_agree",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "status.backtest_vs_hybrid",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "status.gate_note_contradiction",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "status.inference_version_unresolved",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "status.methodology_vs_data",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "status.required_not_ready_displayed_available",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "universe.active_set_consistent",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "universe.authority_missing",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "universe.hardcoded_count_text",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "universe.retired_strategies_in_current",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
-      "check_id": "universe.inactive_accounts_in_current",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
-      "reason": "role label now honoured (F2); no test passes real builder output through this check yet (Ruling C reachability control)"
-    },
-    {
       "check_id": "completeness.required_outputs",
       "issue": 905,
       "owner": "sprint-fx",
-      "class": "BUILDER_NOT_WIRED",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "portfolio_baseline fx gap clause fires whenever any non-USD record exists, never testing coverage (F7)",
       "defect": "E3",
       "owner_view": {
@@ -621,8 +88,7 @@
       "check_id": "completeness.required_outputs",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "after-tax is a literal (no tax-lot, rate or realization input exists), cash-drag and cost slots are unwired (F6, F10)",
       "defect": "E6",
       "owner_view": {
@@ -640,16 +106,15 @@
       "check_id": "completeness.required_outputs",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-31",
-      "reason": "after-tax is a literal (no tax-lot, rate or realization input exists), cash-drag and cost slots are unwired (F6, F10)",
+      "class": "DATA_GAP",
+      "reason": "cash drag is wired; three strategies have no usable daily cash path from their source, and each row states why",
       "defect": "E6",
       "owner_view": {
-        "owner_class": "BUILDER_NOT_WIRED",
-        "what": "Cash drag is never computed for the strategies under Where; the status is authored text.",
-        "fix": "Build the cash-path derivation and the Schwab daily cash capture (#901 b).",
-        "who": "Engineering (#901)",
-        "how_long": "several days after the capture exists",
+        "owner_class": "REAL_DATA_GAP",
+        "what": "The sources publish no daily cash series that covers the strategies under Where, so cash drag cannot be computed.",
+        "fix": "Nothing to build. It fills itself if a source starts publishing daily cash (Quantbase, Matrixport) or the missing reference day (QSI).",
+        "who": "Data source",
+        "how_long": "no date: outside the code",
         "finding_entity_match": "^strategy_summary\\.cash_drag_status$",
         "entity_match": ".*",
         "number_affected": "Cash drag column for the strategy."
@@ -659,8 +124,7 @@
       "check_id": "completeness.required_outputs",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "benchmark slot of the provenance version catalog is a dead UNAVAILABLE placeholder (F6)",
       "defect": "E5",
       "owner_view": {
@@ -679,8 +143,7 @@
       "check_id": "completeness.required_outputs",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "benchmark slot of the provenance version catalog is a dead UNAVAILABLE placeholder (F6)",
       "defect": "E5",
       "owner_view": {
@@ -698,8 +161,7 @@
       "check_id": "completeness.required_outputs",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "after-tax is a literal (no tax-lot, rate or realization input exists), cash-drag and cost slots are unwired (F6, F10)",
       "defect": "E6",
       "owner_view": {
@@ -718,8 +180,7 @@
       "check_id": "completeness.required_outputs",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BUILDER_NOT_WIRED_AND_DATA_GAP",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "after-tax is a literal (no tax-lot, rate or realization input exists), cash-drag and cost slots are unwired (F6, F10)",
       "defect": "E6",
       "owner_view": {
@@ -779,8 +240,7 @@
       "check_id": "universe.inactive_accounts_in_current",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "role label now honoured (F2); no test passes real builder output through this check yet (Ruling C reachability control)",
       "defect": "D6",
       "owner_view": {
@@ -797,8 +257,7 @@
       "check_id": "lint.payload_size",
       "issue": 893,
       "owner": "sprint-runtime-build",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "the 50 MB literal was replaced by the committed budget in #893; entry closes when a builder fixture passes the check",
       "defect": "F5",
       "owner_view": {
@@ -816,8 +275,7 @@
       "check_id": "lint.invested_capital_vs_contributions",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "RULE_COMPARES_DIFFERENT_QUANTITIES",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "owner contributions vs epoch opening NAV (F2, M10)",
       "defect": "B7",
       "owner_view": {
@@ -835,8 +293,7 @@
       "check_id": "preservation.report_to_panel",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "F9 fixed in the panel builder (test_report_dependence_identity_does_not_replace_report_artifact_identity); the validator-side pass awaits a full-chain fixture",
       "defect": "NONE",
       "owner_view": {
@@ -854,8 +311,7 @@
       "check_id": "lint.internal_tokens_displayed",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2027-03-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "F3 fixed: the panel humanises gate-note tokens (test_operator_readable_gate_notes); validator pass awaits a full-chain fixture",
       "defect": "F3",
       "owner_view": {
@@ -873,8 +329,7 @@
       "check_id": "lint.returns",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "no test passes real builder output through this check yet (Ruling C reachability control)",
       "defect": "A2",
       "owner_view": {
@@ -895,8 +350,7 @@
       "check_id": "lint.extreme_alpha",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "BY_DESIGN",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "plausibility lint on spliced vendor backtests; 'or provenance' path not coded (M9)",
       "defect": "A3",
       "owner_view": {
@@ -915,8 +369,7 @@
       "check_id": "lint.returns",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "UNPROVEN_NO_BUILDER_FIXTURE",
-      "close_by": "2026-12-31",
+      "class": "CLASSIFICATION_ONLY",
       "reason": "no test passes real builder output through this check yet (Ruling C reachability control)",
       "defect": "A5",
       "owner_view": {

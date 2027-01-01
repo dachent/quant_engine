@@ -25,6 +25,8 @@ TOOLS = REPOSITORY_ROOT / "tools"
 # layout without --explicit-package-bases, so the list stays explicit and this test guards it.
 UNCHECKED_TOOLS: dict[str, str] = {
     "capture_refresh.py": "imports capture_pipeline, which has the module-path conflict",
+    "release_capture.py": "imports capture_pipeline, which has the module-path conflict",
+    "release_capture_commands.py": "imports capture_pipeline, which has the module-path conflict",
     "capture_pipeline.py": "module path found twice under different names",
     "capture_inventory.py": "imported by capture_refresh, same module-path conflict",
     "quantbase_shape_check.py": "live browser preflight, Playwright types not resolved",
