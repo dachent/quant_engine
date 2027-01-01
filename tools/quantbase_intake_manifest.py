@@ -20,6 +20,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+from typing import Any
 from urllib.parse import urlsplit
 
 import capture_quantbase_har as intake
@@ -35,12 +36,12 @@ REQUIRED = (
 )
 
 
-def _capability(entry: dict) -> str:
+def _capability(entry: dict[str, Any]) -> str:
     request = entry["request"]
     return QUANTBASE_CONTRACT.route(request["method"], request["url"]).capability
 
 
-def _subject(entry: dict) -> tuple[str, str]:
+def _subject(entry: dict[str, Any]) -> tuple[str, str]:
     return _capability(entry), urlsplit(entry["request"]["url"]).query
 
 

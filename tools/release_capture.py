@@ -29,6 +29,8 @@ import threading
 import xml.etree.ElementTree as ElementTree
 import zipfile
 
+from quant_engine.core import check_entry_interpreter
+
 import capture_refresh
 import release_capture_commands as capture_cmds
 import capture_required_list
@@ -513,6 +515,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     cmd.add_argument("--port", type=int, required=True)
     cmd.add_argument("--hosts", nargs="+", required=True)
     args = parser.parse_args(argv)
+    refused = check_entry_interpreter("the capture step", "release-capture")
+    if refused is not None:
+        return refused
     if args.command in ("record", "touch"):
         return page_command(args)
     if args.command == "run":

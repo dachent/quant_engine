@@ -176,6 +176,8 @@ jobs:
           tools/release_archive.py
           tools/release_cache_setup.py
           tools/release_rehearsal.py
+          tools/quantbase_intake_manifest.py
+          tools/schwab_release_spec.py
           tools/release_second_pass.py
           tools/release_prepare_cycle.py
           tools/release_cycle_recipe.py
