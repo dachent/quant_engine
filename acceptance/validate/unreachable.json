@@ -9,7 +9,7 @@
       "owner": "sprint-qc-validator",
       "class": "TWO_COMPONENTS_DISAGREE",
       "close_by": "2027-03-31",
-      "reason": "hwm_summary reads PORT-HWM-3 forced UNAVAILABLE by code-literal Matrixport receipts while hwm_governed_proof is AVAILABLE (F8; owner ruling on bridge vs fill)"
+      "reason": "the governed HWM proof is available but clears E2 only once the owner accepts that exact proof (acceptance/validate/hwm_acceptance.py); the recorded acceptance covers data through 2026-11-06, so every later cutoff reads pending"
     },
     {
       "check_id": "completeness.required_outputs",
@@ -18,16 +18,7 @@
       "owner": "sprint-leverage",
       "class": "NEVER_SATISFIABLE",
       "close_by": "2027-03-31",
-      "reason": "leverage rows are literal OBSERVED_ONLY/UNAVAILABLE and scoped to all active accounts (F3-F5)"
-    },
-    {
-      "check_id": "dates.section_as_of_vs_cutoff",
-      "defect": "C5",
-      "issue": 895,
-      "owner": "sprint-qc-validator",
-      "class": "RULE_SCOPE_TOO_WIDE",
-      "close_by": "2027-03-31",
-      "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)"
+      "reason": "Quantbase has no daily cash observation and an unverified no-margin declaration; Schwab and Matrixport days are proven from retained captures by the ledger's replays"
     },
     {
       "check_id": "completeness.required_outputs",
@@ -53,14 +44,18 @@
       "owner": "sprint-qc-validator",
       "class": "TWO_COMPONENTS_DISAGREE",
       "close_by": "2027-03-31",
-      "reason": "hwm_summary reads PORT-HWM-3 forced UNAVAILABLE by code-literal Matrixport receipts while hwm_governed_proof is AVAILABLE (F8; owner ruling on bridge vs fill)",
+      "reason": "the governed HWM proof is available but clears E2 only once the owner accepts that exact proof (acceptance/validate/hwm_acceptance.py); the recorded acceptance covers data through 2026-11-06, so every later cutoff reads pending",
       "defect": "E2",
       "owner_view": {
-        "owner_class": "BUILDER_NOT_WIRED",
-        "what": "The portfolio high-water mark is reported unavailable while its governed proof is available.",
-        "fix": "Publish the governed numeric HWM with its stated bound (PR 923, #899).",
-        "who": "Engineering (#899)",
-        "how_long": "in review",
+        "owner_class": "NEEDS_OWNER_DECISION",
+        "what": "The portfolio high-water mark is computed but not accepted for this cutoff: the recorded acceptance covers data through 2026-11-06.",
+        "fix": "The owner reviews this cutoff's high-water mark figures and accepts or rejects them.",
+        "who": "Owner",
+        "how_long": "until reviewed",
+        "decision": {
+          "question": "Do you accept the high-water mark figures of this cutoff?",
+          "options": ["Accept this cutoff's figures", "Keep the high-water mark marked pending"]
+        },
         "entity_match": "^hwm_summary$",
         "where": "Portfolio; crypto strategy",
         "number_affected": "Portfolio high-water mark and the crypto strategy drawdown figures."
@@ -72,16 +67,16 @@
       "owner": "sprint-leverage",
       "class": "NEVER_SATISFIABLE",
       "close_by": "2027-03-31",
-      "reason": "leverage rows are literal OBSERVED_ONLY/UNAVAILABLE and scoped to all active accounts (F3-F5)",
+      "reason": "Quantbase has no daily cash observation and an unverified no-margin declaration; Schwab and Matrixport days are proven from retained captures by the ledger's replays",
       "defect": "E8",
       "owner_view": {
         "owner_class": "REAL_DATA_GAP",
-        "what": "Borrowing cost and exposure are not reconciled for the accounts under Where; the checker counts every active account, so this may not apply to some of them.",
-        "fix": "Account financing declaration and loan row (PR 921, #894); then each account is declared MARGIN or NONE.",
+        "what": "Borrowing is not proven zero, or not reconciled, for the accounts under Where.",
+        "fix": "Replay Quantbase daily cash and verify its no-margin declaration; a retirement account with a settled debit needs its declaration to say such debits bear no interest.",
         "who": "Engineering (#894)",
-        "how_long": "in review",
+        "how_long": "until those two are in",
         "entity_match": ".*",
-        "number_affected": "Unknown until the declaration lands; the IBKR margin loan size is the known open figure."
+        "number_affected": "Borrowing cost and gross exposure for the accounts under Where."
       }
     },
     {
@@ -112,7 +107,7 @@
       "owner_view": {
         "owner_class": "REAL_DATA_GAP",
         "what": "The sources publish no daily cash series that covers the strategies under Where, so cash drag cannot be computed.",
-        "fix": "Nothing to build. It fills itself if a source starts publishing daily cash (Quantbase, Matrixport) or the missing reference day (QSI).",
+        "fix": "Nothing to build. It fills itself if a source starts publishing daily cash (Quantbase, Matrixport) It does not apply to QSI: its reference is published weekly, so there is no daily figure to weigh the cash by.",
         "who": "Data source",
         "how_long": "no date: outside the code",
         "finding_entity_match": "^strategy_summary\\.cash_drag_status$",
@@ -198,16 +193,15 @@
       "check_id": "dates.section_as_of_vs_cutoff",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "RULE_SCOPE_TOO_WIDE",
-      "close_by": "2027-03-31",
-      "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)",
+      "class": "CLASSIFICATION_ONLY",
+      "reason": "a provider with no current account is exempt when the validator is given the admission receipt; this row only explains the finding of a run without it",
       "defect": "C5",
       "owner_view": {
         "owner_class": "NOT_APPLICABLE",
         "what": "The alpaca clock is old because the only alpaca account closed in 2025.",
-        "fix": "Make the rule skip providers with no current account (#895).",
-        "who": "Engineering (#895)",
-        "how_long": "in review",
+        "fix": "Nothing to build. Give the checker the admission receipt, which exempts providers with no current account.",
+        "who": "Validator run",
+        "how_long": "none: exempt when the receipt is given",
         "finding_check_id": "dates.source_clock",
         "entity_match": "^alpaca$",
         "when": {
@@ -219,16 +213,15 @@
       "check_id": "dates.section_as_of_vs_cutoff",
       "issue": 895,
       "owner": "sprint-qc-validator",
-      "class": "RULE_SCOPE_TOO_WIDE",
-      "close_by": "2027-03-31",
-      "reason": "source clock judges finite-boundary providers with no active account or strategy; the validator has no provider-to-account mapping to recompute the exemption from (needs a provider field on the crosswalk) (F2)",
+      "class": "CLASSIFICATION_ONLY",
+      "reason": "a provider with no current account is exempt when the validator is given the admission receipt; this row only explains the finding of a run without it",
       "defect": "C5",
       "owner_view": {
         "owner_class": "NOT_APPLICABLE",
         "what": "The fidelity clock is old because there is no fidelity account.",
-        "fix": "Make the rule skip providers with no current account (#895).",
-        "who": "Engineering (#895)",
-        "how_long": "in review",
+        "fix": "Nothing to build. Give the checker the admission receipt, which exempts providers with no current account.",
+        "who": "Validator run",
+        "how_long": "none: exempt when the receipt is given",
         "finding_check_id": "dates.source_clock",
         "entity_match": "^fidelity$",
         "when": {

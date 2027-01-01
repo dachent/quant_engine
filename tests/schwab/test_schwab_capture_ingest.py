@@ -453,6 +453,8 @@ def test_saturday_capture_is_bound_with_the_cutoff_recorded(tmp_path: Path) -> N
     assert binding["snapshot_observed_at"] == capture["captured_at_utc"]
     assert binding["snapshot_observed_at_basis"] == ingest.OBSERVED_AT_BASIS
     assert binding["financial_day"] == "2031-06-13"
+    summary = _json(tmp_path / "ingest/cash-summary.json")["accounts"]
+    assert summary and all(row["cash_investments_usd"] for row in summary)
     snapshot = _json(tmp_path / "ingest/current/current-snapshot.json")
     assert snapshot["observed_at"] == capture["captured_at_utc"]
     assert snapshot["valuation_cutoff"] == "2031-06-13"

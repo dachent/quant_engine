@@ -1260,6 +1260,11 @@
     ],
     [
       "release_prepare_cycle",
+      "zero_financing_replay",
+      1
+    ],
+    [
+      "release_prepare_cycle",
       "zero_financing_statements",
       1
     ],
