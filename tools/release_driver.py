@@ -40,6 +40,7 @@ import argparse
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -2453,6 +2454,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("cycle needs --cutoff")
         only = ["--only", *args.only.split(",")] if args.only else []
         phase = ["--phase", args.phase] if args.phase else []
+        # the one verb captures first: every login checked, built and released
+        whole = args.through and not (only or phase)
+        if whole and "captures" in json.loads(args.config.read_text("utf-8-sig")):
+            # loaded here by name: the capture tools are not part of the typed core
+            capture = importlib.import_module("release_capture")
+            if held := capture.run(args.config, args.cutoff):
+                return int(held)
         failed = release_cycle_recipe.main(
             ["--config", str(args.config), "--cutoff", args.cutoff, *only, *phase]
         )

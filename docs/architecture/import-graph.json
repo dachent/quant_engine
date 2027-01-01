@@ -944,6 +944,16 @@
       1
     ],
     [
+      "quantbase_intake_manifest",
+      "capture_quantbase_har",
+      1
+    ],
+    [
+      "quantbase_intake_manifest",
+      "quantbase_har_to_csv",
+      1
+    ],
+    [
       "release_archive",
       "release_cache_base",
       1
@@ -956,6 +966,36 @@
     [
       "release_cache_setup",
       "release_cache_base",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_inventory",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_pipeline",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_refresh",
+      1
+    ],
+    [
+      "release_capture",
+      "capture_required_list",
+      1
+    ],
+    [
+      "release_capture",
+      "release_capture_commands",
+      1
+    ],
+    [
+      "release_capture",
+      "release_cycle_recipe",
       1
     ],
     [
@@ -1316,6 +1356,26 @@
     [
       "schwab_page_actions",
       "capture_action_guard",
+      1
+    ],
+    [
+      "schwab_release_spec",
+      "schwab_capture_ingest",
+      1
+    ],
+    [
+      "schwab_release_spec",
+      "schwab_hand_export_import",
+      1
+    ],
+    [
+      "schwab_release_spec",
+      "schwab_nav_derive",
+      1
+    ],
+    [
+      "schwab_release_spec",
+      "yahoo_fetch_driver",
       1
     ],
     [
