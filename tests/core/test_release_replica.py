@@ -447,3 +447,23 @@ def test_a_receipt_without_the_post_commit_validation_step_is_refused(
     path.write_bytes(json.dumps(receipt).encode())
     with pytest.raises(replica_gate.ReplicaGateError):
         replica_gate.verify_receipt(path, specs[0])
+
+
+def test_a_copy_of_a_copy_keeps_the_original_identities(tmp_path: Path) -> None:
+    original, mirror, replica = (tmp_path / n for n in ("ws", "mirror", "replica"))
+
+    def spec(base: Path) -> dict[str, Any]:
+        return {"coordination_root": str(base / "co"), "roots": {"a": str(base / "a")}}
+
+    for base in (original, mirror, replica):
+        (base / "a").mkdir(parents=True)
+        (base / "co").mkdir()
+    first = rr._identity_map(spec(original), original, mirror)
+    (mirror / rr.REPLICA_MARKER_NAME).write_text(
+        json.dumps({"identity_map": first}), encoding="utf-8"
+    )
+    found = rr._identity_map(spec(mirror), mirror, replica)
+    assert {
+        "source": rr.release_directory_identity(original / "a"),
+        "copied": rr.release_directory_identity(replica / "a"),
+    } in found
