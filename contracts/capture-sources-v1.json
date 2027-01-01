@@ -591,6 +591,7 @@
     {"id": "yahoo_qsi_tyd", "kind": "prices", "file": "yahoo-qsi-tyd-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "yahoo_qsi_uge", "kind": "prices", "file": "yahoo-qsi-uge-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "yahoo_qsi_upw", "kind": "prices", "file": "yahoo-qsi-upw-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
+    {"id": "yahoo_qsi_utsl", "kind": "prices", "file": "yahoo-qsi-utsl-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "yahoo_qb_sh", "kind": "prices", "file": "yahoo-qb-sh-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "yahoo_qb_gld", "kind": "prices", "file": "yahoo-qb-gld-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
     {"id": "yahoo_qb_tqqq", "kind": "prices", "file": "yahoo-qb-tqqq-history.json", "tool": "tools/yahoo_refresh_capture.py", "end": {"rule": "LAST_DATE", "field": "Date"}},
