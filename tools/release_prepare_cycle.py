@@ -349,7 +349,7 @@ class Cycle:
 
         path = (
             self.world
-            / f"data{provider.capitalize()}/source-runs/refresh-{self.tag}"
+            / f"kept/data{provider.capitalize()}/source-runs/refresh-{self.tag}"
             / "ingest/ingest-binding.json"
         )
         if not path.is_file() or not (path.parent / "cash-summary.json").is_file():
