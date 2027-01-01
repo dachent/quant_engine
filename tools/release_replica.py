@@ -103,6 +103,14 @@ def _identity_map(
                 Path(spec["roots"][companion["root_id"]]) / companion["relative_path"]
             ).parent
         )
+    # a copy of a copy (a rehearsal mirror) keeps the identities the first copy recorded: its
+    # committed predecessor names the original directories, not the mirror's
+    marker = workspace / REPLICA_MARKER_NAME
+    if marker.is_file():
+        for first in json.loads(marker.read_bytes()).get("identity_map", []):
+            for source, copied in list(pairs):
+                if source == first["copied"]:
+                    pairs[(first["source"], copied)] = None
     return [{"copied": c, "source": s} for s, c in sorted(pairs)]
 
 
