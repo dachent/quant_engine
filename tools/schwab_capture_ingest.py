@@ -973,6 +973,19 @@ def ingest(
         run_dir, output_root, as_of, sorted(accounts), record
     )
 
+    # the live cash of every account at the capture: the zero-financing reader replays the
+    # statement cash plus the captured transactions and requires it to close to this figure
+    summary = _write_new(
+        output_root / "cash-summary.json",
+        driver.canonical_bytes(
+            {
+                "captured_at_utc": snapshot_at.isoformat(),
+                "accounts": sorted(cash_rows, key=driver.canonical_bytes),
+            }
+        ),
+    )
+    record("cash-summary.json", "CASH_SUMMARY", summary)
+
     current_source = {
         "artifact_id": "ingest/current-snapshot.json",
         "as_of_date": as_of.isoformat(),

@@ -7,9 +7,11 @@ commit refusal.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from test_validate_generation import CUTOFF, Spec, build, run
+import pytest
+from test_validate_generation import CUTOFF, REPORT_GEN, Spec, build, run
 
 STALE = "2026-07-10"
 
@@ -67,3 +69,29 @@ def test_non_date_provider_end_is_refused_not_skipped(tmp_path):
         run(build(tmp_path, Spec(report=[_set_comparison(observed_end="July 10")])))
     )
     assert [f.klass for f in found] == ["BLOCKER_AUTHORITY"]
+
+
+def _alpha_ended(end: str):
+    def write(gen_dir):
+        path = gen_dir.parent.parent.parent / "reporting/generations" / REPORT_GEN
+        path = path / "input/account-strategy-current-epoch-crosswalk.json"
+        value = json.loads(path.read_bytes())
+        for row in value["rows"]:
+            if row["strategy_id"] == "alpha":
+                row["effective_end"] = end
+        path.write_bytes(json.dumps(value).encode())
+
+    return write
+
+
+@pytest.mark.parametrize(
+    ("end", "expected"),
+    [
+        (STALE, 0),  # the strategy ended that day: the series is complete
+        ("2026-07-12", 0),  # ended on the weekend after its last trading day
+        ("2026-07-13", 1),  # one trading day short of the end: still stale
+    ],
+)
+def test_an_ended_strategy_is_complete_at_its_last_trading_day(tmp_path, end, expected):
+    spec = Spec(report=[_set_comparison()], post_write=[_alpha_ended(end)])
+    assert len(_provider_rows(run(build(tmp_path, spec)))) == expected

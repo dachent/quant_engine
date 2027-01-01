@@ -5324,7 +5324,13 @@ def _zero_financing_rows(
 
     ref = _object(value, "zero_financing_observations")
     capture_keys = {"captures_dir", "captures_sums_path", "captures_sums_sha256"}
-    if set(ref) not in (_ZERO_FINANCING_KEYS, _ZERO_FINANCING_KEYS | capture_keys):
+    driver_keys = {"driver_binding_path", "driver_binding_sha256"}
+    if set(ref) & driver_keys not in (set(), driver_keys) or set(
+        ref
+    ) - driver_keys not in (
+        _ZERO_FINANCING_KEYS,
+        _ZERO_FINANCING_KEYS | capture_keys,
+    ):
         raise ProviderLedgerError("zero_financing_observations keys differ")
     provider_id = _text(ref["provider_id"], "zero_financing_observations.provider_id")
     if provider_id not in providers:
@@ -5390,6 +5396,39 @@ def _zero_financing_rows(
                 schema_version="1",
             )
         )
+    driver: dict[str, zero_financing_statements.DriverCash] = {}
+    if "driver_binding_path" in ref:
+        # the capture driver's ingest bundle: live cash and transactions of every account
+        binding_raw = _pinned_file(
+            ref["driver_binding_path"], ref["driver_binding_sha256"], "driver binding"
+        )
+        bundle = _absolute_path(ref["driver_binding_path"], "driver_binding_path")
+        try:
+            driver, read = zero_financing_statements.load_driver_bundle(
+                binding_raw, bundle.parent
+            )
+        except (
+            OSError,
+            KeyError,
+            ValueError,
+            zero_financing_statements.ZeroFinancingError,
+        ) as exc:
+            raise ProviderLedgerError(f"zero_financing_observations: {exc}") from exc
+        binding_sha = hashlib.sha256(binding_raw).hexdigest()
+        capture_artifacts += [
+            SourceArtifact(
+                artifact_id=f"zero-financing/{provider_id}/driver/{name}",
+                sha256=digest,
+                size_bytes=size,
+                as_of_date=as_of,
+                schema_name=f"{provider_id}-driver-capture",
+                schema_version="1",
+            )
+            for name, digest, size in [
+                *read,
+                ("ingest-binding.json", binding_sha, len(binding_raw)),
+            ]
+        ]
     try:
         artifact = zero_financing_statements.build(
             directory,
@@ -5401,6 +5440,7 @@ def _zero_financing_rows(
             cutoff=as_of,
             history_start=history_start,
             capture_names=capture_names,
+            driver=driver or None,
         )
         rows = zero_financing_statements.validate_rows(artifact, accounts)
     except (
