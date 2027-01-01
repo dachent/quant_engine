@@ -343,6 +343,76 @@ class Cycle:
             )
         return {"margin_loan_balance": "0.00", "balance_subject_to_interest": "0.00"}
 
+    def driver_binding(self, provider: str) -> dict[str, str]:
+        """This cutoff's capture-driver bundle, when the capture wrote one with a cash
+        summary: the ledger proves each account's days from it."""
+
+        path = (
+            self.world
+            / f"data{provider.capitalize()}/source-runs/refresh-{self.tag}"
+            / "ingest/ingest-binding.json"
+        )
+        if not path.is_file() or not (path.parent / "cash-summary.json").is_file():
+            return {}
+        return {"driver_binding_path": str(path), "driver_binding_sha256": _sha(path)}
+
+    def wallet_replays(self) -> list[dict[str, Any]]:
+        """The wallet-ledger replay pin from the newest capture run that has one, only when the
+        replay closes: a run that does not prove zero financing is left reported, not fatal."""
+
+        import zero_financing_replay as replay
+
+        runs = sorted(
+            self.world.glob("data*/output/*/csv/wallet_bills.csv"),
+            key=lambda path: path.parents[1].name,
+        )
+        if not runs:
+            return []
+        table = runs[-1].parent
+        manifest = table / "request_manifest.csv"
+        if not manifest.is_file():
+            return []
+        # data<Provider>/output/<run>/csv
+        provider = table.parents[2].name.removeprefix("data").lower()
+        with manifest.open(encoding="utf-8-sig", newline="") as handle:
+            credit = [
+                row
+                for row in csv.DictReader(handle)
+                if row["endpoint"] == replay.CREDIT_ACCOUNTS_PATH
+            ]
+        if len(credit) != 1:
+            return []
+        paths = {name: table / name for name in replay.FILES}
+        paths["credit-accounts-response.bin"] = (
+            table.parent / "raw" / credit[0]["raw_relpath"]
+        )
+        if not all(path.is_file() for path in paths.values()):
+            return []
+        sha = _sha(paths["credit-accounts-response.bin"])
+        cutoff = dt.date.fromisoformat(self.cutoff)
+        try:
+            replay.build(
+                {name: path.read_bytes() for name, path in paths.items()},
+                provider_id=provider,
+                account_id="account-precheck",
+                first_day=cutoff,
+                cutoff=cutoff,
+                credit_response_sha256=sha,
+            )
+        except replay.ReplayError as exc:
+            print(f"{provider} zero-financing replay not pinned: {exc}")
+            return []
+        return [
+            {
+                "provider_id": provider,
+                "files": {
+                    name: {"path": str(path), "sha256": _sha(path)}
+                    for name, path in paths.items()
+                },
+                "credit_response_sha256": sha,
+            }
+        ]
+
     def ledger_spec(self) -> None:
         value = _json(self.previous["predecessor_ledger_spec"])
         fx = self.a.fx_generation.resolve()
@@ -353,8 +423,19 @@ class Cycle:
             root=fx.parents[1].as_posix(),
         )
         observations = value["zero_financing_observations"]
-        for key in ("captures_dir", "captures_sums_path", "captures_sums_sha256"):
+        for key in (
+            "captures_dir",
+            "captures_sums_path",
+            "captures_sums_sha256",
+            "driver_binding_path",
+            "driver_binding_sha256",
+        ):
             observations.pop(key, None)
+        observations.update(self.driver_binding(observations["provider_id"]))
+        observations.pop("replays", None)
+        replays = self.wallet_replays()
+        if replays:
+            observations["replays"] = replays
         targets = self.a.targets.resolve()
         value["strategy_inputs"].update(
             returns_path=targets.as_posix(), returns_sha256=_sha(targets)

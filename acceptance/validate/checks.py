@@ -8075,6 +8075,17 @@ def provider_lag_bound(ctx: Context, entity: str, day: date) -> str | None:
     )
 
 
+def _complete_at_end(ctx: Context, row: object, day: date) -> bool:
+    """A comparison of a strategy the crosswalk shows ended runs to that end: complete
+    when no trading weekday follows ``day`` up to the end."""
+
+    reference = universe(ctx)
+    if reference is None or not isinstance(row, Mapping):
+        return False
+    end = reference.ended_strategies.get(str(row.get("strategy_id")))
+    return end is not None and weekdays_between(day, end) == 0
+
+
 def check_section_dates(ctx: Context) -> Iterator[Finding]:
     """C2-C5: a section's as-of must be the cutoff, or be labelled as not current."""
 
@@ -8149,6 +8160,10 @@ def check_section_dates(ctx: Context) -> Iterator[Finding]:
                 # A retained strategy's reference-only account history ends where the
                 # retained history ends, by design (ruling S1 of N8); the crosswalk
                 # lifecycle confirms the strategy is retained.
+                continue
+            if role[0] in ("c2_descriptive", "m5_provider_series") and _complete_at_end(
+                ctx, role[1], day
+            ):
                 continue
             # A role that passed the validation above and ends before the cutoff keeps
             # its true end date and is NOT_READY (descriptive benchmark windows, the

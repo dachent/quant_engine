@@ -40,13 +40,16 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from itertools import combinations
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from functools import partial
 from decimal import Decimal
 from pathlib import Path
 import re
 import subprocess
 import sys
 from typing import Any, Callable, Final, Mapping, Sequence, cast
+from zoneinfo import ZoneInfo
 
 import leverage_disclosure
 
@@ -1457,6 +1460,16 @@ def capture_cash_replay(
     # the history reaches back past the last statement's start (checked by the bracket's own
     # recompute), so every trade that was still unsettled at the statement end is in it
     rows = history["brokerageTransactions"]
+    return _replay_rows(rows, live, capture_date, last_end, ending_cash)
+
+
+def _replay_rows(
+    rows: list[Mapping[str, Any]],
+    live: Decimal,
+    capture_date: date,
+    last_end: date,
+    ending_cash: Decimal,
+) -> tuple[dict[str, Any] | None, str]:
     # (kind, date used for the settled basis, trade date, amount) of every cash mover
     movers: list[tuple[str, date, date, Decimal]] = []
     for row in rows:
@@ -1474,6 +1487,18 @@ def capture_cash_replay(
             movers.append(("TRADE", _row_date(settle_text), traded, amount))
         else:
             movers.append(("OTHER", traded, traded, amount))
+    return _close_cash(movers, live, capture_date, last_end, ending_cash)
+
+
+def _close_cash(
+    movers: list[tuple[str, date, date, Decimal]],
+    live: Decimal,
+    capture_date: date,
+    last_end: date,
+    ending_cash: Decimal,
+) -> tuple[dict[str, Any] | None, str]:
+    """The day-by-day cash after ``last_end``, accepted only when it closes to ``live``."""
+
     settled: dict[date, Decimal] = {}
     trade: dict[date, Decimal] = {}
     day = last_end + timedelta(days=1)
@@ -1533,6 +1558,89 @@ _LADDER_COLUMN = {
 }
 _REALIZED = re.compile(r"\(?[\d,]+\.\d\d\)?,?\((?:ST|LT)\)")
 _ROW_AMOUNT = re.compile(r"(?<![\d$.,/\-])\(?-?[\d,]+\.\d\d\)?(?![\d.,%])")
+
+
+@dataclass(frozen=True)
+class DriverCash:
+    """One account of the capture driver's ingest bundle: the live cash the provider showed
+    at the capture and every retained transaction row of the account."""
+
+    capture_date: date
+    live_cash: Decimal
+    requested_from: date
+    complete: bool
+    rows: list[Mapping[str, Any]]
+    summary: bytes
+
+
+def load_driver_bundle(
+    binding_raw: bytes, directory: Path
+) -> tuple[dict[str, DriverCash], list[tuple[str, str, int]]]:
+    """({account id: DriverCash}, [(path, sha256, size)] read) of a capture ingest bundle.
+
+    Every file is checked against the hash the binding states.  The balances and the
+    transactions must have been captured on the same New York day."""
+
+    binding = json.loads(binding_raw)
+    listed = {a["path"]: a["sha256"] for a in binding["artifacts"]}
+    read: list[tuple[str, str, int]] = []
+
+    def pinned(name: str) -> bytes:
+        content = (directory / name).read_bytes()
+        digest = hashlib.sha256(content).hexdigest()
+        if digest != listed.get(name):
+            raise ZeroFinancingError(f"driver bundle file differs: {name}")
+        read.append((name, digest, len(content)))
+        return content
+
+    if "cash-summary.json" not in listed:
+        raise ZeroFinancingError("driver bundle has no cash summary")
+    summary = pinned("cash-summary.json")
+    captured = date.fromisoformat(binding["capture"]["capture_date_new_york"])
+    finished = str(binding["transaction_manifest"]["finished_at"])
+    if (
+        datetime.fromisoformat(finished).astimezone(ZoneInfo("America/New_York")).date()
+        != captured
+    ):
+        raise ZeroFinancingError(
+            "driver balances and transactions differ in capture day"
+        )
+    accounts: dict[str, DriverCash] = {}
+    for row in json.loads(summary)["accounts"]:
+        account = str(row["account_id"])
+        prefix = f"terminal/pages/{account}/"
+        names = sorted(
+            n
+            for n in listed
+            if n.startswith(prefix) and not n.endswith(".request.json")
+        )
+        pages = [json.loads(pinned(name)) for name in names]
+        if not pages or min(_row_date(p["toDate"]) for p in pages) < captured:
+            raise ZeroFinancingError(
+                f"driver history stops before the capture: {account}"
+            )
+        accounts[account] = DriverCash(
+            capture_date=captured,
+            live_cash=Decimal(str(row["cash_investments_usd"])),
+            requested_from=max(_row_date(p["fromDate"]) for p in pages),
+            complete=not pages[-1]["bookmark"],
+            rows=[r for p in pages for r in p["brokerageTransactions"]],
+            summary=summary,
+        )
+    return accounts, read
+
+
+def _driver_replay(
+    bundle: DriverCash, last_start: date, last_end: date, ending_cash: Decimal
+) -> tuple[dict[str, Any] | None, str]:
+    reaches = bundle.complete or any(
+        _row_date(r["transactionDate"]) < last_start for r in bundle.rows
+    )
+    if bundle.requested_from > last_start or not reaches:
+        return None, "DRIVER_HISTORY_DOES_NOT_REACH_LAST_STATEMENT"
+    return _replay_rows(
+        bundle.rows, bundle.live_cash, bundle.capture_date, last_end, ending_cash
+    )
 
 
 def pdftotext_raw(path: Path) -> str:
@@ -1839,6 +1947,8 @@ def _admit_by_cash_replay(
     interest_days: set[date],
     precedent: int,
     debits_only: bool = False,
+    replay_of: Callable[[date, Decimal], tuple[dict[str, Any] | None, str]]
+    | None = None,
 ) -> None:
     """Days after the last statement of an account whose capture bracket cannot be proven by
     silence, observed from a cash replay that closes to the live balance (see
@@ -1875,7 +1985,7 @@ def _admit_by_cash_replay(
     def refuse(reason: str) -> None:
         note["cash_replay"] = {"closes": False, "reason": reason}
 
-    if raw_dir is None:
+    if raw_dir is None and replay_of is None:
         raise ZeroFinancingError("capture raw files need a directory")
     # (the caller has already settled that the last statement is ZERO with a zero closing
     # loan: a margin account whose is not never reaches here, and a retirement type is ZERO)
@@ -1887,8 +1997,16 @@ def _admit_by_cash_replay(
     if margin and any(balance < 0 for balance in statement_cash.values()):
         refuse("LAST_STATEMENT_CASH_NEGATIVE")
         return
-    replay, why = capture_cash_replay(
-        raw, last3=last3, last_end=end, raw_dir=raw_dir, ending_cash=ending_cash
+    replay, why = (
+        replay_of(end, ending_cash)
+        if replay_of is not None
+        else capture_cash_replay(
+            raw,
+            last3=last3,
+            last_end=end,
+            raw_dir=cast(Path, raw_dir),
+            ending_cash=ending_cash,
+        )
     )
     if replay is None:
         refuse(why)
@@ -2017,6 +2135,7 @@ def build(
     history_start: Mapping[str, date] | None = None,
     capture_names: Mapping[str, str] | None = None,
     extract_raw: Callable[[Path], str] | None = None,
+    driver: Mapping[str, DriverCash] | None = None,
 ) -> dict[str, Any]:
     if provider_id != LAYOUT_PROVIDER_ID:
         raise ZeroFinancingError("the statement layout reader is bound to one provider")
@@ -2396,6 +2515,45 @@ def build(
                     interest_days=interest_days.get(account, set()),
                     precedent=retirement_debit_precedent,
                     debits_only=True,
+                )
+    # Accounts with no manual capture, from the capture driver's own run: the statement
+    # cash plus the retained transactions must close to the live cash, or nothing is added.
+    if driver and cutoff is not None:
+        last3_of = {account: last3 for account, last3 in mapping.values()}
+        for account, spans in by_account.items():
+            if account in (captures or {}) or account not in driver:
+                continue
+            start, end = spans[-1]
+            record = periods[(account, start, end)]
+            if end >= cutoff:
+                continue
+            proven = record["state"] == "ZERO" and (
+                record["type_only"] or record["loan_closing"] == 0
+            )
+            note = {
+                "account_id": account,
+                "bracket": False,
+                "reason": "DRIVER_RUN_REPLAY" if proven else "LAST_STATEMENT_NOT_ZERO",
+            }
+            capture_notes.append(note)
+            if proven:
+                bundle = driver[account]
+                _admit_by_cash_replay(
+                    rows,
+                    unobserved,
+                    note,
+                    account=account,
+                    record=record,
+                    span=(start, end),
+                    raw=bundle.summary,
+                    last3=last3_of[account],
+                    raw_dir=None,
+                    cutoff=cutoff,
+                    provider_id=provider_id,
+                    source_id=f"{prefix}/driver/cash-summary.json",
+                    interest_days=interest_days.get(account, set()),
+                    precedent=retirement_debit_precedent,
+                    replay_of=partial(_driver_replay, bundle, start),
                 )
     # Charged periods of reconciled statements: every day of a charged period is observed,
     # a financing day inside a printed range (amount = the range average) and a zero day

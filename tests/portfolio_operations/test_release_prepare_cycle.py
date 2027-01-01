@@ -111,3 +111,28 @@ def test_an_output_with_other_content_is_not_overwritten(tmp_path: Path) -> None
     cycle.write("in/a.json", b"1")
     with pytest.raises(tool.PrepareError, match="other content"):
         cycle.write("in/a.json", b"2")
+
+
+def test_the_capture_driver_bundle_is_pinned_only_with_its_cash_summary(
+    tmp_path: Path,
+) -> None:
+    cycle = _cycle(tmp_path)
+    bundle = cycle.world / "dataSchwab/source-runs/refresh-20261224/ingest"
+    binding = _put(bundle / "ingest-binding.json", {})
+    assert cycle.driver_binding("schwab") == {}  # an older bundle proves nothing
+    _put(bundle / "cash-summary.json", {})
+    assert cycle.driver_binding("schwab")["driver_binding_path"] == str(binding)
+
+
+def test_a_wallet_replay_that_does_not_close_is_not_pinned(tmp_path: Path) -> None:
+    cycle = _cycle(tmp_path)
+    assert cycle.wallet_replays() == []  # no capture run
+    run = cycle.world / "dataMatrixport/output/r1"
+    _put(
+        run / "csv/request_manifest.csv",
+        "endpoint,raw_relpath\n/credit/agency/v1/accounts,responses/c.bin\n",
+    )
+    for name in ("wallet_bills", "wallet_balances", "coverage"):
+        _put(run / f"csv/{name}.csv", "a\n1\n")
+    _put(run / "raw/responses/c.bin", "{}")
+    assert cycle.wallet_replays() == []  # the reader refuses, the cycle goes on
