@@ -75,3 +75,24 @@ def test_a_changed_file_is_refused(tmp_path: Path) -> None:
     (tmp_path / _PAGE).write_text("{}", encoding="utf-8")
     with pytest.raises(zf.ZeroFinancingError, match="differs"):
         zf.load_driver_bundle(binding, tmp_path)
+
+
+def test_different_capture_days_warn_and_prove_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    binding = json.loads(_bundle(tmp_path, "15.00"))
+    binding["transaction_manifest"]["finished_at"] = "2026-12-29T00:05:00-05:00"
+    accounts, _read = zf.load_driver_bundle(json.dumps(binding).encode(), tmp_path)
+    assert accounts == {}
+    assert "WARNING" in capsys.readouterr().err
+
+
+def test_history_ending_before_the_capture_warns_and_skips_the_account(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    binding = json.loads(_bundle(tmp_path, "15.00"))
+    binding["capture"]["capture_date_new_york"] = "2026-12-29"
+    binding["transaction_manifest"]["finished_at"] = "2026-12-29T01:00:00-05:00"
+    accounts, _read = zf.load_driver_bundle(json.dumps(binding).encode(), tmp_path)
+    assert accounts == {}
+    assert _ACCOUNT in capsys.readouterr().err

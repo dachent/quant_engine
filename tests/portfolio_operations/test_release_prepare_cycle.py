@@ -117,7 +117,7 @@ def test_the_capture_driver_bundle_is_pinned_only_with_its_cash_summary(
     tmp_path: Path,
 ) -> None:
     cycle = _cycle(tmp_path)
-    bundle = cycle.world / "dataSchwab/source-runs/refresh-20261224/ingest"
+    bundle = cycle.world / "kept/dataSchwab/source-runs/refresh-20261224/ingest"
     binding = _put(bundle / "ingest-binding.json", {})
     assert cycle.driver_binding("schwab") == {}  # an older bundle proves nothing
     _put(bundle / "cash-summary.json", {})

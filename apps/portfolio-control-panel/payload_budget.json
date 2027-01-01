@@ -8,7 +8,7 @@
     "blocks": {
       "decomposition_lenses": 222984833,
       "weekly_returns": 35390805,
-      "leverage_disclosures": 34685614,
+      "leverage_disclosures": 36747331,
       "factor_analysis": 2729839,
       "account_manifest": 1891180,
       "invested_capital": 1083905,
@@ -17,7 +17,7 @@
       "dependence_analysis": 141980,
       "coverage": 142994,
       "strategies": 179502,
-      "hwm_governed_proof": 121039,
+      "hwm_governed_proof": 128894,
       "performance_tab": 393204,
       "orthogonal_risk_attribution": 169425,
       "strategy_underwriting": 90483,
@@ -64,7 +64,7 @@
   "blocks": {
     "decomposition_lenses": 234135000,
     "weekly_returns": 37161000,
-    "leverage_disclosures": 36420000,
+    "leverage_disclosures": 38585000,
     "factor_analysis": 2867000,
     "account_manifest": 1986000,
     "invested_capital": 1139000,
@@ -73,7 +73,7 @@
     "dependence_analysis": 150000,
     "coverage": 151000,
     "strategies": 189000,
-    "hwm_governed_proof": 128000,
+    "hwm_governed_proof": 136000,
     "performance_tab": 413000,
     "orthogonal_risk_attribution": 172000,
     "strategy_underwriting": 96000,
@@ -2460,6 +2460,26 @@
         }
       },
       "reason": "The 2026-12-18 refresh with calendar-month and calendar-year returns: weekly_returns, decomposition_lenses and leverage_disclosures grew inside their own limits, their sum passed the total. Owner approved the raise 2026-12-24."
+    },
+    {
+      "generation": "d5dda00746a8f61ee8987d58f90a4e02f68ed3945389bbfa0dcfc4af74e48b74",
+      "margin": 0.05,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "leverage_disclosures": {
+          "before": 34685614,
+          "after": 36747331,
+          "previous_limit": 36420000,
+          "limit": 38585000
+        },
+        "hwm_governed_proof": {
+          "before": 121039,
+          "after": 128894,
+          "previous_limit": 128000,
+          "limit": 136000
+        }
+      },
+      "reason": "2026-12-24 with the Schwab borrowing proof attached: leverage_disclosures gained 437 proven-day rows; hwm_governed_proof grows with each daily point."
     }
   ]
 }

@@ -1578,8 +1578,9 @@ def load_driver_bundle(
 ) -> tuple[dict[str, DriverCash], list[tuple[str, str, int]]]:
     """({account id: DriverCash}, [(path, sha256, size)] read) of a capture ingest bundle.
 
-    Every file is checked against the hash the binding states.  The balances and the
-    transactions must have been captured on the same New York day."""
+    Every file is checked against the hash the binding states.  A bundle that cannot prove
+    (balances and transactions of different New York days, or a history ending before the
+    capture) adds no account and warns: the days stay unproven, the run goes on."""
 
     binding = json.loads(binding_raw)
     listed = {a["path"]: a["sha256"] for a in binding["artifacts"]}
@@ -1598,13 +1599,15 @@ def load_driver_bundle(
     summary = pinned("cash-summary.json")
     captured = date.fromisoformat(binding["capture"]["capture_date_new_york"])
     finished = str(binding["transaction_manifest"]["finished_at"])
-    if (
-        datetime.fromisoformat(finished).astimezone(ZoneInfo("America/New_York")).date()
-        != captured
-    ):
-        raise ZeroFinancingError(
-            "driver balances and transactions differ in capture day"
+    fetched = datetime.fromisoformat(finished).astimezone(ZoneInfo("America/New_York"))
+    if fetched.date() != captured:
+        print(
+            "WARNING: no borrowing proof from the capture run: balances are of "
+            f"{captured}, transactions of {fetched.date()} (New York)",
+            file=sys.stderr,
+            flush=True,
         )
+        return {}, read
     accounts: dict[str, DriverCash] = {}
     for row in json.loads(summary)["accounts"]:
         account = str(row["account_id"])
@@ -1616,9 +1619,13 @@ def load_driver_bundle(
         )
         pages = [json.loads(pinned(name)) for name in names]
         if not pages or min(_row_date(p["toDate"]) for p in pages) < captured:
-            raise ZeroFinancingError(
-                f"driver history stops before the capture: {account}"
+            print(
+                "WARNING: no borrowing proof from the capture run: history stops "
+                f"before the capture: {account}",
+                file=sys.stderr,
+                flush=True,
             )
+            continue
         accounts[account] = DriverCash(
             capture_date=captured,
             live_cash=Decimal(str(row["cash_investments_usd"])),

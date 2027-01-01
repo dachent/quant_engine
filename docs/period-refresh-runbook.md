@@ -126,9 +126,11 @@ allowed, 10 re-rendered, 14 unexplained by the tool, for these reasons:
 Open:
 
 - Replica commit: `replica-attest` refuses unmerged code, so run it from merged `main`. In a rehearsal the run
-  config also needs `source_workspace` set to `<rehearsal_root>/mirror`, then `rerecord --through production-spec`.
+  config also needs `ceremony` set to `replica-only` and `source_workspace` to `<rehearsal_root>/mirror`, then
+  `rerecord --through production-spec --confirm-same-config` and `run --through ceremony`.
 - The driver's own publish step (`cycle --through pack-evidence`) has no replica route: unit tests only.
-- Archive: `release_archive.py create` and `verify` passed into a scratch `--archive-root`. Restore not run.
+- Archive: `release_archive.py create`, `verify` and `restore --dest --cache-base` passed in scratch. Restore leaves
+  out the 37 withheld login-data files and exits 1 naming them; `--workspace` and `--original` not run.
 - 12/18 not run: its captures are not retained per source.
 
 ## Gap list (fix order)
