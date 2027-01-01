@@ -141,7 +141,7 @@ def _case(*, successor_start: str = "2026-02-01") -> dict[str, Any]:
 def _proof(last_index: str = "110") -> dict[str, Any]:
     return {
         "status": "AVAILABLE",
-        "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+        "financial_acceptance": "CHECK_PENDING",
         "return_basis": "LEVERED_NET_NAV_AFTER_FINANCING_COST_FLOW_NEUTRAL",
         "policy_id": "PORT-HWM-4",
         "receipt_sha256": "0" * 64,
@@ -287,7 +287,7 @@ def test_headline_twr_is_the_governed_hwm_index() -> None:
         CUTOFF,
         58,
     )
-    assert block["financial_acceptance"] == "PENDING_OWNER_ACCEPTANCE"
+    assert block["financial_acceptance"] == "CHECK_PENDING"
     # No admitted epoch traces here: the summed-epoch TWR says so by name.
     assert block["summed_epoch_twr"]["status"] == "UNAVAILABLE"
     assert block["headline_minus_summed_epoch_twr"] is None

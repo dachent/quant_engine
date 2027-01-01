@@ -445,8 +445,8 @@ def p_hwm_accepted_label(payload: Payload) -> Result:
     acceptance = candidate.get("financial_acceptance")
     points = get(candidate, "kpi", "missing_daily_points")
     label = str(candidate.get("label"))
-    if acceptance != "OWNER_ACCEPTED":
-        return ok("candidate is not owner accepted; no accepted label claim made")
+    if acceptance != "CHECK_PASSED":
+        return ok("candidate did not pass its check; no accepted label claim made")
     if not isinstance(points, list):
         return bad("accepted candidate carries no missing_daily_points list")
     if not label.endswith(f"filled by span returns: {len(points)}"):
@@ -458,8 +458,8 @@ def p_hwm_accepted_label(payload: Payload) -> Result:
 
 def b_hwm_accepted_label(payload: Payload) -> None:
     payload.panel["advisory"]["hwm_candidate"] = {
-        "financial_acceptance": "OWNER_ACCEPTED",
-        "label": "Governed PORT-HWM-4 high-water mark, owner accepted; "
+        "financial_acceptance": "CHECK_PASSED",
+        "label": "Governed PORT-HWM-4 high-water mark, check passed; "
         "missing daily points filled by span returns: 2",
         "kpi": {"missing_daily_points": [{}, {}, {}]},
     }

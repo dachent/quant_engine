@@ -37,11 +37,15 @@ without preserving stale calculations or hard-coded operator conclusions.
   superseded figure stays beside its basis label and is never read as a return. The
   verifier validates the closed object and accounts for the three strategies as
   causal, policy-unavailable or stale.
-- The governed PORT-HWM-4 number appears as `advisory.hwm_candidate`, labelled
-  as pending owner acceptance, or as owner accepted when the owner's hashed record
-  (`contracts/portfolio-hwm-owner-acceptance-v1.json`) covers exactly that index and its
-  missing daily points; a changed index or gap set reads pending. `hwm_summary` is
-  computed by its own gates and is not overridden by the acceptance.
+- The governed PORT-HWM-4 number appears as `advisory.hwm_candidate`. It publishes when it
+  passes a mechanical check (no owner acceptance per cutoff): its index reproduces every day of
+  `contracts/portfolio-hwm-accepted-series-v1.json` (the 2026-11-06 series) within 1e-6, its
+  high-water mark is the running maximum, its drawdowns recompute, and every span-filled day has
+  a bound. Passed: `hwm_summary` carries the number (also without an `hwm_inputs` envelope).
+  Failed: the run warns, the state reads `CHECK_PENDING` and E2 names the reason. A restatement
+  is accepted by a reviewed update of that file and its pin, with the reason in the commit.
+  A strategy whose missing days are all bounded keeps its drawdown figures, read from the
+  linked path; an intraday-unobserved trough on a missing day is not in the maximum.
 - The numerical HWM composite (the `hwm_inputs` envelope) is reconciled
   against the governed baseline generation, never against the report's
   carried copies: the panel requires the baseline root (`--baseline-root`),

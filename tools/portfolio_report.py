@@ -65,8 +65,9 @@ from quant_engine.portfolio_ledger import (
 )
 from quant_engine.portfolio_ledger import (
     assess_gap_bounds_document,
-    apply_hwm_owner_acceptance,
-    PENDING_OWNER_ACCEPTANCE,
+    apply_hwm_series_check,
+    governed_numerical_without_envelope,
+    CHECK_PENDING,
     numerical_from_governed_proof,
     proof_covers_spans,
     receipt_missing_points,
@@ -205,10 +206,10 @@ HWM_GAP_BOUNDS: Final = (
     / "contracts"
     / "portfolio-hwm-gap-bounds-v1.json"
 )
-HWM_OWNER_ACCEPTANCE: Final = (
+HWM_ACCEPTED_SERIES: Final = (
     Path(__file__).resolve().parents[1]
     / "contracts"
-    / "portfolio-hwm-owner-acceptance-v1.json"
+    / "portfolio-hwm-accepted-series-v1.json"
 )
 _PORTABLE_HWM_PRODUCT_CONTRACT: Final = (
     Path(__file__).resolve().parents[1]
@@ -5691,6 +5692,17 @@ def _account_live_return_series(
                 for spans in spans_by_start.values()
                 for span in spans
             ]
+            # a gap proven unable to hide a peak keeps the drawdown figures (#899)
+            spans_bounded = (
+                epoch_receipt is not None
+                and bool(span_values)
+                and (
+                    _hwm_gap_assessment({strategy_id: epoch_receipt}, HWM_GAP_BOUNDS)[
+                        "status"
+                    ]
+                    == "BOUNDED"
+                )
+            )
             try:
                 compounded = splice_spans(
                     [
@@ -5701,6 +5713,7 @@ def _account_live_return_series(
                         for item in rows
                     ],
                     span_values,
+                    spans_bounded=spans_bounded,
                 )
             except ReturnsError as exc:
                 raise ReportValidationError(
@@ -9905,7 +9918,12 @@ def _hwm_numerical_from_envelope(
 
     raw = catalog.get("hwm_inputs")
     if raw is None:
-        return _unavailable("NO_HWM_INPUTS")
+        # No envelope: the governed path that passed its series check supplies the
+        # numbers (#899); a path that did not stays unavailable.
+        published = governed_numerical_without_envelope(
+            governed_proof, gap_bounded, gap_bounds_path
+        )
+        return published or _unavailable("NO_HWM_INPUTS")
     try:
         envelope = _object(raw, "hwm_inputs")
         periods = _objects(envelope.get("periods"), "hwm_inputs.periods")
@@ -10171,7 +10189,7 @@ def _report_governed_hwm_proof(
     proof = {
         "schema_version": 1,
         "status": accepted["status"],
-        "financial_acceptance": PENDING_OWNER_ACCEPTANCE,
+        "financial_acceptance": CHECK_PENDING,
         "assurance_profile": accepted["assurance_profile"],
         "policy_id": accepted["policy_id"],
         "policy_sha256": accepted["policy_sha256"],
@@ -10201,8 +10219,8 @@ def _report_governed_hwm_proof(
             for row in accepted["index_path"]
         ],
     }
-    return apply_hwm_owner_acceptance(
-        proof, HWM_OWNER_ACCEPTANCE.read_bytes(), missing_daily_points
+    return apply_hwm_series_check(
+        proof, HWM_ACCEPTED_SERIES.read_bytes(), missing_daily_points
     )
 
 

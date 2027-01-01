@@ -2490,6 +2490,23 @@ _QUANTBASE_NEXT_DAY_REBALANCE_SCALE_TOLERANCE: Final = Decimal("0.01")
 _QUANTBASE_REPLAY_QUANTITY_TOLERANCE: Final = Decimal("0.005")
 
 
+def quantbase_activity_day(row: Mapping[str, Any]) -> date | None:
+    """An activity's effective day (New York): the latest of the dates it carries."""
+
+    days = [
+        datetime.fromisoformat(
+            _utc_timestamp(
+                str(row[column]).strip(), f"quantbase activity {column}"
+            ).replace("Z", "+00:00")
+        )
+        .astimezone(ZoneInfo("America/New_York"))
+        .date()
+        for column in _QUANTBASE_ACTIVITY_DATES
+        if str(row.get(column) or "").strip()
+    ]
+    return max(days, default=None)
+
+
 def _quantbase_rollback_decimal(value: object) -> Decimal:
     """A quantity or proportion cell: blank is zero, anything else a finite decimal."""
 
@@ -2852,20 +2869,9 @@ def _quantbase_positions(
     for row in activity:
         # An activity's effective day is the latest of the dates it carries: an order is
         # filled_at, a dividend date, a journal completed_at, anything else created_at.
-        days = [
-            datetime.fromisoformat(
-                _utc_timestamp(
-                    str(row[column]).strip(), f"quantbase activity {column}"
-                ).replace("Z", "+00:00")
-            )
-            .astimezone(ZoneInfo("America/New_York"))
-            .date()
-            for column in _QUANTBASE_ACTIVITY_DATES
-            if str(row.get(column) or "").strip()
-        ]
-        if not days:
+        activity_day = quantbase_activity_day(row)
+        if activity_day is None:
             raise ProviderLedgerError("quantbase account activity row has no date")
-        activity_day = max(days)
         if rollback is not None:
             title = str(row.get("fund_title") or "").strip()
             if title == rollback["fund_title"]:

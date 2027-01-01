@@ -30,11 +30,11 @@ FACILITIES: Final = frozenset(
 STATES: Final = ("LEVERED", "INCIDENTAL_DEBIT", "NOT_LEVERED")
 _ACCOUNT_ID = re.compile(r"^account-[0-9a-f]{16}$")
 _KEYS = {"account_id", "scope", "facility", "verification", "evidence_ref"}
-# Optional per-account statement that a settled debit bears no interest because of the
-# account type (a retirement account: no margin loan, so a settlement float is not borrowing),
-# with the precedent statements.  ``classify`` reads it with the producer's per-day
-# ``interest_bearing: false``; neither alone is enough.
-# the owner's ruling (#894): such an account is its own state, not LEVERED.
+# A retirement account's settled debit bears no interest (no margin loan, so a settlement
+# float is not borrowing): its own state, not LEVERED (#894).  ``classify`` derives it from the
+# producer's per-day ``interest_bearing: false`` (retirement statement title plus the pinned
+# "No margin interest was charged" statements), so no per-account owner answer is needed.
+# The two declaration keys are still accepted (earlier declarations carry them) and decide nothing.
 SETTLED_DEBIT_INTEREST_NONE: Final = "NONE_BY_ACCOUNT_TYPE"
 SETTLED_DEBIT_NO_INTEREST: Final = "SETTLED_DEBIT_NO_INTEREST"  # the state reason
 _OPTIONAL_KEYS = {"settled_debit_interest", "settled_debit_interest_refs"}
@@ -184,11 +184,11 @@ def classify(
 ) -> dict[str, AccountState]:
     """The state of every named account.
 
-    A ``NO_MARGIN_FACILITY`` account whose declaration (verified) says ``settled_debit_interest:
-    NONE_BY_ACCOUNT_TYPE`` and whose every net debit day is stated interest-free by the
+    A verified ``NO_MARGIN_FACILITY`` account whose every net debit day is stated
+    interest-free by the
     producer (``interest_bearing: false``, with no interest posting and no non-base currency
     debit) is ``INCIDENTAL_DEBIT`` with reason ``SETTLED_DEBIT_NO_INTEREST`` and no
-    NO_FACILITY conflict (owner ruling, #894): a retirement account's settlement float is
+    NO_FACILITY conflict (#894): a retirement account's settlement float is
     not borrowing.  Like NOT_LEVERED it needs every NAV day observed; otherwise the state
     carries a coverage conflict and the account stays in E8 scope.  A margin account's debit days
     carry no such statement, so they still make it LEVERED.
@@ -209,7 +209,6 @@ def classify(
         if (
             row.verified
             and row.facility == "NO_MARGIN_FACILITY"
-            and row.settled_debit_interest == SETTLED_DEBIT_INTEREST_NONE
             and seen.net_base_debit_days
             and seen.interest_free_debit_days >= seen.net_base_debit_days
             and not seen.debit_interest_postings

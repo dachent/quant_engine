@@ -1,24 +1,18 @@
-"""E2 (#895, #899): is an unavailable legacy hwm_summary covered by an owner-accepted governed proof?
+"""E2 (#895, #899): does an unavailable hwm_summary come with a proof that passed its check?
 
-Release B's baseline carries no ``hwm_inputs`` envelope, so ``hwm_summary`` reads
-UNAVAILABLE / NO_HWM_INPUTS (the PORT-HWM-3 path) beside the governed PORT-HWM-4 index.  The
-validator expectation E2 ("hwm_summary is not AVAILABLE, so NOT_READY") clears only when ALL of
-these hold, each recomputed here from the bytes and never read from a builder's stated flag:
+A governed PORT-HWM-4 proof publishes when it reproduces the reference series, recomputed
+here from the bytes and never read from a builder's stated flag:
 
-* the governed proof is AVAILABLE and states ``financial_acceptance == OWNER_ACCEPTED``;
-* the proof's ``owner_acceptance_sha256`` is the sha256 of the record file's bytes (the content pin);
-* the owner's record (``contracts/portfolio-hwm-owner-acceptance-v1.json``) names the same
-  policy, carries the decision, and states exactly this proof: the same ``complete_through``,
-  the same index-point count, the same policy sha256, the same index, high-water mark and
-  maximum drawdown to four decimals, and the same missing daily points, each a day of the
-  proof's own (span-filled, daily) path whose last day is complete_through;
-* the panel's missing daily points are exactly the recorded ones;
-* every recorded missing point has exactly one bound in ``contracts/portfolio-hwm-gap-bounds-v1.json``
-  from an admitted origin whose upper end (range high x (1 + max(closure error, tolerance)),
-  exact rationals) is strictly below its prior high, so no missing day can hide a new peak.
+* the proof is AVAILABLE, states ``financial_acceptance == CHECK_PASSED`` and pins the
+  reference file's sha256;
+* its high-water mark is the running maximum of its index, its drawdowns recompute, its
+  headline figures are the path's, and its last day is ``complete_through``;
+* every reference point is reproduced within the reference's tolerance;
+* the panel's missing daily points are among the reference's, each a day of the proof's
+  path with exactly one safe bound in ``contracts/portfolio-hwm-gap-bounds-v1.json``.
 
-The receipt sha in the record is informational (it carries the build day) and is not compared.
-Pure functions; the caller reads the files.
+Nobody is asked anything: a failure is a finding with its reasons.  Pure functions; the
+caller reads the files.
 """
 
 from __future__ import annotations
@@ -28,8 +22,9 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any
 
-ACCEPTANCE_SCHEMA = "portfolio-hwm-owner-acceptance/1"
-OWNER_ACCEPTED = "OWNER_ACCEPTED"
+SERIES_SCHEMA = "portfolio-hwm-accepted-series/1"
+_SAME = Decimal("1e-9")
+CHECK_PASSED = "CHECK_PASSED"
 ADMITTED_ORIGINS = frozenset(
     {"ADMITTED_ALTERNATE_SOURCE", "DERIVED_BRIDGE_WITH_CLOSURE"}
 )
@@ -76,82 +71,110 @@ def _bound_is_safe(point: Mapping[str, Any]) -> bool:
     return Fraction(high) * (1 + Fraction(bound)) < Fraction(prior)
 
 
+def _close(left: Decimal, right: Decimal, tolerance: Decimal = _SAME) -> bool:
+    return abs(left - right) <= tolerance * max(abs(right), Decimal(1))
+
+
+def _series_reasons(
+    proof: Mapping[str, Any], reference: Mapping[str, Any]
+) -> list[str]:
+    path = proof.get("index_path")
+    if not isinstance(path, list) or not path:
+        return ["the proof has no index path"]
+    peak = worst = Decimal(0)
+    values: dict[str, Decimal] = {}
+    previous = ""
+    for row in path:
+        day = str(row.get("as_of"))
+        index, hwm, drawdown = (_dec(row.get(k)) for k in ("index", "hwm", "drawdown"))
+        if day <= previous or index is None or index <= 0:
+            return [f"the path is not a dated positive series at {day}"]
+        previous, values[day] = day, index
+        peak = max(peak, index)
+        worst = min(worst, index / peak - 1)
+        if hwm is None or not _close(hwm, peak):
+            return [f"the high-water mark of {day} is not the running maximum"]
+        if drawdown is None or not _close(drawdown, index / peak - 1):
+            return [f"the drawdown of {day} does not recompute"]
+    reasons = []
+    index = values[previous]
+    for name, value in (
+        ("current_index", index),
+        ("current_hwm", peak),
+        ("current_drawdown", index / peak - 1),
+        ("maximum_drawdown", worst),
+    ):
+        stated = _dec(proof.get(name))
+        if stated is None or not _close(stated, value):
+            reasons.append(f"{name} is not the path's")
+    if previous != proof.get("complete_through"):
+        reasons.append("the last day of the path is not complete_through")
+    tolerance = _dec(reference.get("tolerance_relative"))
+    points = reference.get("points")
+    if tolerance is None or not isinstance(points, list) or not points:
+        return reasons + ["the reference states no points or no tolerance"]
+    restated = [
+        str(day)
+        for day, value in points
+        if day not in values
+        or (accepted := _dec(value)) is None
+        or not _close(values[day], accepted, tolerance)
+    ]
+    if restated:
+        reasons.append(
+            f"{len(restated)} reference days are not reproduced "
+            f"({restated[0]} to {restated[-1]})"
+        )
+    return reasons
+
+
 def verify_acceptance(
     proof: Mapping[str, Any] | None,
     panel_missing: Sequence[Mapping[str, Any]] | None,
-    record: Mapping[str, Any] | None,
+    reference: Mapping[str, Any] | None,
     bounds: Mapping[str, Any] | None,
-    record_sha256: str | None = None,
+    reference_sha256: str | None = None,
 ) -> list[str]:
-    """Reasons the acceptance does NOT cover this proof; empty means E2 may clear."""
+    """Reasons the proof did NOT pass its check; empty means E2 may clear."""
 
     if not isinstance(proof, Mapping) or proof.get("status") != "AVAILABLE":
         return ["the governed proof is absent or not AVAILABLE"]
-    if proof.get("financial_acceptance") != OWNER_ACCEPTED:
-        return [
-            f"the proof's financial acceptance is {proof.get('financial_acceptance')!r}"
-        ]
-    if not isinstance(record, Mapping):
-        return ["the owner acceptance record is absent or unreadable"]
-    reasons: list[str] = []
-    if record_sha256 is None or proof.get("owner_acceptance_sha256") != record_sha256:
+    if not isinstance(reference, Mapping):
+        return ["the reference series is absent or unreadable"]
+    reasons = _series_reasons(proof, reference)
+    if proof.get("financial_acceptance") != CHECK_PASSED:
         reasons.append(
-            "the proof's owner_acceptance_sha256 is not the sha256 of the record's bytes"
+            f"the proof's financial acceptance is {proof.get('financial_acceptance')!r}"
         )
-    if record.get("schema") != ACCEPTANCE_SCHEMA:
-        reasons.append("the record has another schema")
-    if record.get("decision") != OWNER_ACCEPTED:
-        reasons.append("the record does not carry the decision")
-    if record.get("policy_id") != proof.get("policy_id"):
-        reasons.append("the record names another policy")
-    accepted = record.get("accepted")
-    if not isinstance(accepted, Mapping):
-        return reasons + ["the record has no accepted block"]
-    path = proof.get("index_path")
-    path_dates = (
-        {str(r.get("as_of")) for r in path if isinstance(r, Mapping)}
-        if isinstance(path, list)
-        else set()
-    )
-    if accepted.get("complete_through") != proof.get("complete_through"):
-        reasons.append("complete_through differs from the record")
-    if accepted.get("index_points") != (len(path) if isinstance(path, list) else None):
-        reasons.append("the index point count differs from the record")
-    last = (
-        path[-1].get("as_of")
-        if isinstance(path, list) and path and isinstance(path[-1], Mapping)
-        else None
-    )
-    if last != proof.get("complete_through"):
-        reasons.append("the last day of the path is not complete_through")
-    if accepted.get("policy_sha256") != proof.get("policy_sha256"):
-        reasons.append("the record's policy sha256 differs from the proof's")
-    for stated, record_key in (
-        ("current_index", "current_index_4dp"),
-        ("current_hwm", "current_hwm_4dp"),
-        ("maximum_drawdown", "maximum_drawdown_4dp"),
+    if (
+        reference_sha256 is None
+        or proof.get("accepted_series_sha256") != reference_sha256
     ):
-        value = _dec(proof.get(stated))
-        if value is None or format(value.quantize(Decimal("0.0001")), "f") != str(
-            accepted.get(record_key)
-        ):
-            reasons.append(f"{stated} to 4 decimals differs from the record")
-    recorded = accepted.get("missing_daily_points")
-    if not isinstance(recorded, list) or not recorded:
-        return reasons + ["the record states no missing daily points"]
+        reasons.append("the proof's accepted_series_sha256 is not the reference's")
+    if reference.get("schema") != SERIES_SCHEMA:
+        reasons.append("the reference has another schema")
+    if reference.get("policy_id") != proof.get("policy_id"):
+        reasons.append("the reference names another policy")
+    recorded = reference.get("missing_daily_points")
+    if not isinstance(recorded, list):
+        return reasons + ["the reference states no missing daily points"]
     recorded_keys = {_point_key(p) for p in recorded if isinstance(p, Mapping)}
     if len(recorded_keys) != len(recorded):
         reasons.append("the recorded missing points repeat or are malformed")
-    if any(date not in path_dates for _, date in recorded_keys):
-        # the governed path is daily and span-fills a missing day, so it must contain it
-        reasons.append("a recorded missing day is not a point of the proof's own path")
     shown = {_point_key(p) for p in (panel_missing or ()) if isinstance(p, Mapping)}
-    if shown != recorded_keys:
-        reasons.append("the panel's missing daily points differ from the record")
+    if not shown <= recorded_keys:
+        reasons.append("the panel has missing daily points without a bound")
+    path_dates = {
+        str(r.get("as_of"))
+        for r in proof.get("index_path") or []
+        if isinstance(r, Mapping)
+    }
+    if any(date not in path_dates for _, date in shown):
+        reasons.append("a missing day is not a point of the proof's own path")
     points = bounds.get("points") if isinstance(bounds, Mapping) else None
     if not isinstance(points, list):
         return reasons + ["the gap bounds document is absent or unreadable"]
-    for key in sorted(recorded_keys):
+    for key in sorted(shown):
         matches = [p for p in points if isinstance(p, Mapping) and _point_key(p) == key]
         if len(matches) != 1 or not _bound_is_safe(matches[0]):
             reasons.append(f"the gap bound for {key[0]} {key[1]} is absent or unsafe")
