@@ -115,3 +115,17 @@ def test_the_drive_hands_the_commit_gate_its_own_release_id_and_commit_needs_g2(
     assert driver.drive(tmp_path / "run.json", "commit", None) == 0
     assert [c[c.index("--through") + 1] for c in calls] == ["lane-real", "commit"]
     assert calls[-1][-2:] == ["--confirm-release-id", "derived-release_id"]
+
+
+def test_an_account_with_its_own_return_is_explained_by_it_not_by_its_sleeve() -> None:
+    new = _panel("11420", "2026-12-24", "0.01")
+    assert _run(new, nav="11420")[0]  # the sleeve's 1% leaves 3.2% unexplained
+    new["account_summary"][0]["account_basis"] = {"figures": {"ytd_twr": "0.142"}}
+    old = _panel("10000", "2026-12-18", "0")
+    old["account_summary"][0]["account_basis"] = {"figures": {"ytd_twr": "0"}}
+    ledger = {
+        "nav_observations": [
+            {"account_id": "a", "as_of_date": "2026-12-24", "nav": {"value": "11420"}}
+        ]
+    }
+    assert release_continuity.check(new, old, ledger, "2026-12-24") == ([], [])

@@ -43,3 +43,12 @@ def test_a_missing_file_is_unexplained(tmp_path: Path) -> None:
     (tmp_path / "new").mkdir()
     result = rc.compare_tree(tmp_path / "old", tmp_path / "new", rules())
     assert result["unexplained"] == {"data.json": ["only published"]}
+
+
+def test_a_decimal_is_never_taken_for_an_id_and_id_keys_keep_their_values(
+    tmp_path: Path,
+) -> None:
+    write(tmp_path / "old", {"r": "0.431015106442", "a" * 64: 1, "b" * 64: 2})
+    write(tmp_path / "new", {"r": "0.431015106443", "c" * 64: 1, "d" * 64: 3})
+    found = rc.compare_tree(tmp_path / "old", tmp_path / "new", rules())
+    assert found["unexplained"]["data.json"][0] == "2 difference(s)"

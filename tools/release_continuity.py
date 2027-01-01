@@ -113,6 +113,15 @@ def check(
             for s in now
             if s in then or not same_year
         ] or [0.0]
+        # a margin account, or one with retired sleeves, states its own whole-account return:
+        # its live sleeves' unlevered returns cannot explain the whole account's change
+        whole, was = (
+            (r.get("account_basis") or {}).get("figures", {}).get("ytd_twr")
+            for r in (row, before[account])
+        )
+        if whole is not None and (was is not None or not same_year):
+            base = float(was) if same_year else 0.0
+            returns = [(1 + float(whole)) / (1 + base) - 1]
         # an account holding several sleeves returns something between its sleeves' returns
         low, high = start * min(returns), start * max(returns)
         unexplained = max(low - moved, moved - high, 0.0)

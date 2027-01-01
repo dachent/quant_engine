@@ -1,7 +1,7 @@
 # Period refresh runbook
 
 This is what the refresh command is built against. **Target:** merge the code, sign in once, run one command,
-answer one id-specific publish question. Nothing is copied, typed or edited by hand. A non-critical problem
+no publish question (automatic checks, `restore-previous`). Nothing is copied, typed or edited by hand. A non-critical problem
 warns and never stops the run.
 
 **Today it is not that.** Captures are manual, and `release_driver.py cycle --through dry-run` on `main`
@@ -103,21 +103,33 @@ Do not carry those typed reasons forward.
 | `commit` (`--replica-receipt` required) | commit gate | yes, the drive passes its own release id (unit-tested; never run for real) | stop |
 | Restore the previous release: `data_pipeline.py restore-previous --spec <prod spec>` | journal, pointers, authority | one command (tested on a test release, never on live) | |
 | `post-commit-verify`, `archive`, `release-record`, `pack-evidence` | COMMITTED journal | yes (driver stages) | stop |
-| Rebuild capture inventory: `capture_inventory.py build <evidence root> contracts/capture-inventory-v1.json` | next capture compares against it | MANUAL g13 | warn |
+| Rebuild capture inventory: `release-record` stage (`capture_required_list.py record`), written beside the release archive | next capture compares against it and refuses a stale one | yes (reached by `cycle --through pack-evidence`; unit-tested, never run for real) | stop |
 | Keep what the next cycle reads | predecessor world comes from `evidence/release-archives` (`predecessor_archive`); P123 HARs inside it | predecessor yes; Quantbase recording still copied into scratch: g7 | stop |
 
 ## 6. Proof before the next real refresh
 
-1. Run from an empty folder, `rehearsal_root` set, with `downloads` inside it and no hand-made declaration files.
-2. **Pin the predecessor to 12/18 (`c7ac6f09`).** `rebind-predecessor` and the rehearsal mirror read the live
-   release, which is now 12/24 itself, so a 12/24 replay rebinds to its own result (g14).
-3. Compare **values** with the published 12/24 release. Allowed differences, listed before the run: ids and
-   hashes that follow from `repository_sha` or new generation ids, paths, timestamps, note wording. Any other
-   difference is explained or fixed.
-4. Rehearsal refuses `commit`, `post-commit-verify`, `archive`, `release-record`, `pack-evidence`. Test commit
-   with the replica lane (`lane-replica`); test the other four with their unit tests on a committed replica.
-   A replica route for them is UNKNOWN (g14).
-5. If the 12/18 captures are complete, run 12/18 too.
+Run: `release_driver.py cycle --config cycle.json --cutoff D --through dry-run` with `rehearsal_root` set and an
+empty world, then `release_compare.py` against the published release (`--help`; allowed differences in
+`contracts/release-compare-allowed-v1.json`). For a replay, block the network (`HTTPS_PROXY=http://127.0.0.1:9`):
+a capture item missing from the retained files is fetched live otherwise.
+
+Result 2026-12-31 for 12/24 (predecessor 12/18): dry run passed. 340 files: 160 identical, 156 differ only as
+allowed, 10 re-rendered, 14 unexplained by the tool, for these reasons:
+
+- QSI backtest 2025-12-15 to 2026-01-02 (13 returns, about 1e-8): the published release read a hand-downloaded
+  Yahoo file, the rebuild reads the capture. Carried into weekly returns, correlation, decompositions, report, panel.
+- The HWM note compares with the live release (12/24 itself in a replay), not the pinned predecessor.
+- Quantbase declared cash residual is the carried 61.52, published 62.76; the computed residual is the same. Warns.
+- P123 books warn instead of carrying typed reviews; book 1765750 has no exemption declaration (13 more ledger rows).
+- `index.html` and `dashboard_data.js` are rendered or compressed: not compared value by value.
+
+Open:
+
+- Replica commit: `replica-attest` refuses unmerged code, so run it from merged `main`. In a rehearsal the run
+  config also needs `source_workspace` set to `<rehearsal_root>/mirror`, then `rerecord --through production-spec`.
+- The driver's own publish step (`cycle --through pack-evidence`) has no replica route: unit tests only.
+- Archive: `release_archive.py create` and `verify` passed into a scratch `--archive-root`. Restore not run.
+- 12/18 not run: its captures are not retained per source.
 
 ## Gap list (fix order)
 
@@ -134,5 +146,5 @@ Do not carry those typed reasons forward.
 10. Partly closed: refuses unmerged or unfrozen code. OPEN: the FX pin before the freeze is still a hand step.
 11. Capture inside the command: list, one sign-in, per-login check and generation build, release, `captures\` layout.
 12. Closed (owner decision): no publish question; automatic checks and `restore-previous` replace it.
-13. Rebuild the capture inventory after publish.
-14. Proof support: pinned predecessor, value comparison with the allowed-difference list, route for testing archive.
+13. Closed: `release-record` rebuilds it after publish.
+14. Partly closed: predecessor pinned with `predecessor_archive`; `tools/release_compare.py` compares every value against `contracts/release-compare-allowed-v1.json`. OPEN: see section 6.

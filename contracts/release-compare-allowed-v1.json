@@ -2,20 +2,22 @@
  "schema_version": 1,
  "purpose": "The only differences a rebuild of a published release may show. Everything else is reported as unexplained.",
  "mask": [
-  {"pattern": "\\b[0-9a-f]{64}\\b", "why": "content, generation and release ids: they hash bytes that carry the code commit and file paths"},
-  {"pattern": "\\b[0-9a-f]{40}\\b", "why": "git commit and tree of the code that built it"},
-  {"pattern": "\\b[0-9a-f]{12}\\b", "why": "short form of the same ids"},
+  {"pattern": "sleeve-(?:nav|flow):[0-9a-f]{16}", "why": "hashed record id of a sleeve flow or value"},
+  {"pattern": "\\b(?=[0-9]*[a-f])[0-9a-f]{64}\\b", "why": "content, generation and release ids: they hash bytes that carry the code commit and file paths"},
+  {"pattern": "\\b(?=[0-9]*[a-f])[0-9a-f]{40}\\b", "why": "git commit and tree of the code that built it"},
+  {"pattern": "\\b(?=[0-9]*[a-f])[0-9a-f]{12}\\b", "why": "short form of the same ids"},
   {"pattern": "\\b\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2})?", "why": "wall-clock time of the build"},
   {"pattern": "\\b\\d{8}T\\d{6}(?:\\.\\d+)?Z?\\b", "why": "wall-clock time of the build"},
   {"pattern": "[A-Za-z]:(?:\\\\\\\\|\\\\|/)[^\"'<>|,;)]*", "why": "folder the build ran in"}
  ],
  "ignore_keys": [
-  {"key": "^(?:bytes|size|size_bytes|byte_length|length_bytes)$", "why": "file sizes follow the ids and paths inside the file"}
+  {"key": "(?:^|_)(?:bytes|size_bytes|byte_length|length_bytes)$", "why": "file sizes follow the ids and paths inside the file"}
  ],
  "unordered_lists": [
-  {"path": "invested[_-]capital.*events|capital_events", "why": "the same events in a different order"}
+  {"path": "(?:events|flows|nav_observations|admissions|classified_flows|source_record_ids)$", "why": "the same records, listed in the order of their hashed ids"}
  ],
  "ignore_files": [
-  {"glob": "qa/*.png", "why": "screenshots are re-rendered; their rendering is not a data value"}
+  {"glob": "qa/*.png", "why": "screenshots are re-rendered; their rendering is not a data value"},
+  {"glob": "qa/*.pdf", "why": "printouts are re-rendered; their rendering is not a data value"}
  ]
 }

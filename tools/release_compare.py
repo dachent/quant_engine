@@ -43,10 +43,17 @@ class Rules:
         """The value with every allowed difference taken out."""
 
         if isinstance(value, dict):
-            return {
-                self.text(k): self.plain(v, f"{path}.{k}")
-                for k, v in value.items()
-                if not any(p.search(k) for p in self.keys)
+            found: dict[str, list[Any]] = {}
+            for k, v in value.items():
+                if not any(p.search(k) for p in self.keys):
+                    found.setdefault(self.text(k), []).append(
+                        self.plain(v, f"{path}.{k}")
+                    )
+            return {  # keys that are ids mask to one name: keep every value
+                k: v[0]
+                if len(v) == 1
+                else sorted(v, key=lambda x: json.dumps(x, sort_keys=True, default=str))
+                for k, v in found.items()
             }
         if isinstance(value, list):
             items = [self.plain(v, path) for v in value]
@@ -89,11 +96,13 @@ def load(path: Path, rules: Rules) -> Any:
 
 
 def files_of(folder: Path, rules: Rules) -> dict[str, Path]:
-    return {
-        rules.text(p.relative_to(folder).as_posix()): p
-        for p in sorted(folder.rglob("*"))
-        if p.is_file()
-    }
+    found: dict[str, Path] = {}
+    for p in sorted(folder.rglob("*")):
+        if p.is_file():
+            name = p.relative_to(folder).as_posix()
+            masked = rules.text(name)
+            found[name if masked in found else masked] = p
+    return found
 
 
 def compare_tree(old: Path, new: Path, rules: Rules) -> dict[str, Any]:
