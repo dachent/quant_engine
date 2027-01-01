@@ -105,8 +105,7 @@ def test_close_by_dates_have_a_ceiling() -> None:
     late = [
         e
         for e in _entries()
-        if "close_by" in e
-        and date.fromisoformat(e["close_by"]) > CLOSE_BY_CEILING
+        if "close_by" in e and date.fromisoformat(e["close_by"]) > CLOSE_BY_CEILING
     ]
     assert late == []
 
