@@ -102,7 +102,7 @@ HELD_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         "weekday",
     ),
 )
-# QSI refresh: the 15 QSI tickers, one group each, first bar = first row of the F1 price files
+# QSI refresh: the QSI tickers, one group each, first bar = first row of the F1 price files
 # (qsi/inputs/prices); a common start would fail the row floor of the later listings.
 QSI_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("qsi-bil", "2007-05-30", ("BIL",), "weekday"),
@@ -120,6 +120,8 @@ QSI_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ("qsi-tyd", "2009-04-16", ("TYD",), "weekday"),
     ("qsi-uge", "2007-02-01", ("UGE",), "weekday"),
     ("qsi-upw", "2007-02-01", ("UPW",), "weekday"),
+    # the model names UPW; the account holds UTSL and the QSI port prices it as UTSL
+    ("qsi-utsl", "2017-05-03", ("UTSL",), "weekday"),
 )
 # Quantbase position-closes closure check, one group each from first bar.
 QB_GROUPS: tuple[tuple[str, str, tuple[str, ...], str], ...] = (

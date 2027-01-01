@@ -281,7 +281,8 @@ def test_held_qsi_and_qb_kinds_are_driver_valid_and_cover_their_tickers() -> Non
     assert [g["start"] for g in held["groups"]] == ["2024-01-11"]
     qsi = y.build_config("qsi", CUTOFF, "R4")
     qsi_tickers = [s for g in qsi["groups"] for s in g["symbols"]]
-    assert len(qsi_tickers) == 15 and len(set(qsi_tickers)) == 15
+    assert len(qsi_tickers) == 16 and len(set(qsi_tickers)) == 16
+    assert "UTSL" in qsi_tickers
     assert all(len(g["symbols"]) == 1 for g in qsi["groups"])
     qb = y.build_config("qb", CUTOFF, "R4")
     assert [g["symbols"] for g in qb["groups"]] == [

@@ -267,6 +267,9 @@ _PATH_STAGES = {
     "tools/release_provider_steps.py": [],
     "tools/release_strategy_evidence.py": [],
     "tools/release_cache_setup.py": [],
+    # operator comparison of a rebuild with a published release; reads only
+    "tools/release_compare.py": [],
+    "contracts/release-compare-allowed-v1.json": [],
     # capture gate: checks captures and builds into a throwaway world, no delivery artifact
     "tools/release_capture.py": [],
     "tools/quantbase_intake_manifest.py": [],

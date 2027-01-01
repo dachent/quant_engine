@@ -999,6 +999,11 @@
       1
     ],
     [
+      "release_compare",
+      "portfolio_pipeline_materialize",
+      1
+    ],
+    [
       "release_cycle_builders",
       "portfolio_public_decomposition_sources",
       1
