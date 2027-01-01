@@ -38,6 +38,7 @@ if str(_REPOSITORY_ROOT) not in sys.path:
 
 from acceptance.validate.checks import (  # noqa: E402
     BLOCKERS,
+    CHECKS,
     CLASSES,
     Context,
     Finding,
@@ -52,6 +53,7 @@ from acceptance.validate.checks import (  # noqa: E402
     rollup,
     run_checks,
     to_date,
+    WARNING,
 )
 from acceptance.validate.generation import (  # noqa: E402
     GenerationError,
@@ -253,6 +255,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, help="findings document path")
     parser.add_argument("--details-out", type=Path, help="findings with messages")
     parser.add_argument(
+        "--reachability-evidence",
+        type=Path,
+        help="after a published release with no blockers, write which checks passed it "
+        "(commit the file as acceptance/validate/reachability-evidence.json)",
+    )
+    parser.add_argument(
         "--also-findings",
         type=Path,
         action="append",
@@ -447,6 +455,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                         {**finding.as_json(), "message": finding.message}
                         for finding in findings
                     ],
+                },
+            )
+        if args.reachability_evidence is not None:
+            if args.candidate or any(f.klass in BLOCKERS for f in findings):
+                raise ContractError(
+                    "reachability evidence needs a published generation with no blocker"
+                )
+            failed = {f.check_id for f in findings if f.klass != WARNING}
+            _write_json(
+                args.reachability_evidence,
+                {
+                    "schema": "validator-reachability-evidence-v1",
+                    "generation_id": generation_id,
+                    "cutoff": cutoff.isoformat(),
+                    "validator_commit": document["validator_commit"],
+                    "checks": sorted(name for name, _ in CHECKS if name not in failed),
                 },
             )
     except (OSError, ContractError, owner_view.build.ReconciliationError) as exc:
