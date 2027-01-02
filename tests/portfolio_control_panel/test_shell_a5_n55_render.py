@@ -33,6 +33,9 @@ verification).
 # ruff: noqa: F811  (the shared ``inputs`` fixture is imported, then used as a parameter)
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +49,13 @@ from test_portfolio_control_panel import (  # noqa: F401
     inputs,
     panel,
 )
-from test_shell_qc1_labels import _capital_payload, _cost_strategy, _run
+from test_shell_qc1_labels import (
+    HARNESS,
+    PANEL_ROOT,
+    _capital_payload,
+    _cost_strategy,
+    _run,
+)
 
 CUTOFF = "2026-09-17"
 
@@ -292,3 +301,60 @@ def test_real_panel_payload_renders_a5_n55_fields_when_the_producer_publishes_th
         )
     if row.get("account_live_cagr_annualization"):
         assert row["account_live_cagr_annualization"]["label"] in signals
+
+
+def test_benchmark_headline_is_the_compound_annual_difference(tmp_path: Path) -> None:
+    strategy = _cost_strategy(
+        benchmark_comparison_status="DESCRIPTIVE_EXACT_DATE_VERSION_RESOLVED",
+        benchmark_account_cumulative_return="0.7222",
+        benchmark_reference_cumulative_return="0.3061",
+        benchmark_active_return_annualized="0.2314",
+        benchmark_annualization=_label(label="two years", window_days=799),
+    )
+    table = _run(tmp_path, _capital_payload(strategy), "renderCapital")[
+        "#strategy-table"
+    ]["innerHTML"]
+
+    assert "compound annual return difference 15.21 pp" in table
+    assert "not a return difference) 23.1%" in table
+    assert "active annualized" not in table
+
+
+def test_dynamic_beta_chart_spaces_by_date_and_breaks_at_a_hole(tmp_path: Path) -> None:
+    dates = ["2025-01-01", "2025-01-02", "2025-01-03", "2025-12-31", "2026-01-01"]
+    row = {
+        "series_id": "S",
+        "estimator": "DYNAMIC_FLS",
+        "diagnostics": {
+            "dynamic": {
+                "exposure_path": [{"date": d, "betas": {"MKT": "1"}} for d in dates]
+            }
+        },
+    }
+    (tmp_path / "payload.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "calls.json").write_text(
+        json.dumps([{"fn": "dynamicAnalysisMarkup", "args": [row]}]), encoding="utf-8"
+    )
+    completed = subprocess.run(
+        [
+            str(shutil.which("node")),
+            str(HARNESS),
+            str(PANEL_ROOT / "app.js"),
+            str(tmp_path / "payload.json"),
+            "",
+            str(tmp_path / "calls.json"),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=True,
+    )
+    svg = json.loads(completed.stdout)["returns"][0]["value"]
+
+    assert svg.count("<polyline") == 2
+    assert "2025-01-03 to 2025-12-31" in svg
+    xs = [
+        float(p.split(",")[0]) for p in svg.split('points="')[2].split('"')[0].split()
+    ]
+    assert xs[0] > 890  # the late segment sits at the right end, not at 3/4 by position
