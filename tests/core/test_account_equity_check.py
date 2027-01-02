@@ -25,6 +25,10 @@ def _nav(account: str, provider: str, day: str, value: str) -> dict[str, object]
     return {
         "account_id": account,
         "provider_id": provider,
+        # Quantbase's account NAV is one fund's price history
+        "source_artifact_id": f"{account}_pricehistory.csv"
+        if provider == "quantbase"
+        else "nav.csv",
         "as_of_date": day,
         "nav": {"status": "AVAILABLE", "value": value},
     }

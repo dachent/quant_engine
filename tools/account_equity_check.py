@@ -21,7 +21,8 @@ TOLERANCE = Decimal("0.01")
 # dashboard, and the vendor's "Total" dashboard is that plus the closed funds (the
 # fund-facts builder refuses to build unless they add up).  So only the account's own
 # line is comparable with that NAV; the fund lines are held beside it, not inside it.
-LIVE_FUND_NAV_PROVIDERS = frozenset({"quantbase"})
+# the account NAV is one fund's price history, so money in any other fund is outside it
+LIVE_FUND_NAV_SOURCE = "_pricehistory.csv"
 
 
 def parent_of(account_id: str) -> str:
@@ -36,7 +37,7 @@ def live_fund_accounts(observations: Sequence[Mapping[str, Any]]) -> set[str]:
     return {
         str(item["account_id"])
         for item in observations
-        if str(item.get("provider_id", "")).casefold() in LIVE_FUND_NAV_PROVIDERS
+        if str(item.get("source_artifact_id", "")).endswith(LIVE_FUND_NAV_SOURCE)
     }
 
 
