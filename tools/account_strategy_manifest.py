@@ -5687,7 +5687,8 @@ def _mwr_payloads_from_governed_inputs(
             )
             assert cash_date is not None
             source_ids_by_date[cash_date.isoformat()].update(source_ids)
-        source_ids_by_date[end].update(item[0] for item in terminal_nav_sources)
+        # a last entry on the end date is the terminal valuation, with its own sources
+        terminal_ids = {item[0] for item in terminal_nav_sources}
         result = classify_xirr(cashflows)
         row.update(
             {
@@ -5705,10 +5706,12 @@ def _mwr_payloads_from_governed_inputs(
                         "date": day.isoformat(),
                         "amount": amount,
                         "source_record_ids": sorted(
-                            source_ids_by_date[day.isoformat()]
+                            terminal_ids
+                            if index == len(cashflows) - 1 and day.isoformat() == end
+                            else source_ids_by_date[day.isoformat()]
                         ),
                     }
-                    for day, amount in cashflows
+                    for index, (day, amount) in enumerate(cashflows)
                 ],
                 "mwr_label": (
                     "STRATEGY_EPOCH_MWR"

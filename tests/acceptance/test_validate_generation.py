@@ -3090,8 +3090,8 @@ def test_bad_span_fixture_fires_and_good_does_not(tmp_path: Path, case: str) -> 
 def test_dependence_stays_daily_only_and_the_benchmark_is_the_epoch_splice(
     tmp_path: Path,
 ) -> None:
-    """The dependence performance is daily-only by design (splicing it is a false
-    blocker). The benchmark account return of a receipt-carrying strategy is the
+    """A dependence performance that declares no accepted span is daily-only
+    (comparing it with the splice is a false blocker). The benchmark account return of a receipt-carrying strategy is the
     epoch splice since attribution splices it (453e514e): a daily-only benchmark is
     the stale shape and is caught."""
 
@@ -3119,6 +3119,25 @@ def test_dependence_stays_daily_only_and_the_benchmark_is_the_epoch_splice(
     assert ("returns.benchmark_account_return", checks.BLOCKER_INVARIANT) in [
         (f.check_id, f.klass) for f in bad
     ]
+
+
+@pytest.mark.parametrize(
+    ("value", "spans", "blocked"),
+    [("0.1", 1, False), ("0.25", 1, True), ("0.1", 0, True)],
+)
+def test_dependence_performance_with_accepted_spans_is_on_the_epoch_basis(
+    tmp_path: Path, value: str, spans: int, blocked: bool
+) -> None:
+    def dependence(report: dict[str, Any]) -> None:
+        modes = report["dependence_analysis"]["mode_summaries"]
+        modes["LIVE_ONLY"]["performance"]["Alpha"].update(
+            cumulative_return=value, accepted_spans=spans
+        )
+
+    findings = run(build(tmp_path, Spec(report=[_span_payload, dependence])))
+    assert blocked == any(
+        f.check_id == "returns.strategy_return_views_agree" for f in findings
+    )
 
 
 def test_splice_window_is_exact_at_span_edges_and_declines_inside(

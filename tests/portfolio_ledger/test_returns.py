@@ -586,7 +586,19 @@ def test_mwr_dates_date_only_legs_at_recognition_not_the_opening() -> None:
     assert flows == (
         (day("2026-01-21"), D("-35000")),
         (day("2026-01-23"), D("-4500")),
-        (day("2026-09-17"), D("60200")),
+        (day("2026-09-17"), D("200")),
+        (day("2026-09-17"), D("60000")),
+    )
+    # a closed account: the terminal-day withdrawal stays a flow before the zero value
+    assert mwr_cashflows(
+        OpeningPoint(day("2026-01-21"), D("100"), PRIOR),
+        [leg("-110", "2026-09-17")],
+        day("2026-09-17"),
+        D("0"),
+    ) == (
+        (day("2026-01-21"), D("-100")),
+        (day("2026-09-17"), D("110")),
+        (day("2026-09-17"), D("0")),
     )
 
 
