@@ -55,7 +55,7 @@
       "provider_counts": 63,
       "reconciliation_checks": 4005,
       "replication_analysis": 1557,
-      "strategy_basis_disclosure": 7771,
+      "strategy_basis_disclosure": 25714,
       "vendor_gap_fills": 1399,
       "strategy_concepts": 9502,
       "context_pack": 75462
@@ -111,7 +111,7 @@
     "provider_counts": 1000,
     "reconciliation_checks": 5000,
     "replication_analysis": 2000,
-    "strategy_basis_disclosure": 30000,
+    "strategy_basis_disclosure": 26000,
     "vendor_gap_fills": 2000,
     "strategy_concepts": 10000,
     "context_pack": 80000
@@ -119,7 +119,7 @@
   "justifications": {
     "invested_capital": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 1180217 B against 1083905 B committed (+96312 B; 1093236 B on the same inputs before the change). Events grow from 84 to 214 rows because each change of the broker margin debit is now a stated transfer out of the sleeve's own capital; without them borrowed money reads as owner money. Limit = measured + 1%, rounded up to 1000 B.",
     "reconciliation_checks": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 4005 B against 3085 B: one added check, account-equity-equals-sleeve-sum, with its per-account mismatch amounts and closed funds held outside the account value. Limit = measured + 1%, rounded up to 1000 B.",
-    "strategy_basis_disclosure": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 25714 B against 7640 B before the change (+18074 B): the money block holds the shared account's daily equity and flows and each sleeve's daily loan, which the Dollars view, the borrowed line and the sleeve-sum tie read. Limit 30000 B.",
+    "strategy_basis_disclosure": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 25714 B against 7640 B before the change (+18074 B): the money block holds the shared account's daily equity and flows and each sleeve's daily loan, which the Dollars view, the borrowed line and the sleeve-sum tie read. Limit = measured + 1%, rounded up to 1000 B.",
     "limitations": "R2.2 e78cb9f2 measured 12677 B against 11121 B at the B-integration measure (+1556 B) and 11056 B on the R2.1 panel. All growth is four existing limitation entries that now state the sleeve basis of p123-ai-factor, no entry is added and none is duplicated: flow timing bounds +527 B (the parent-account series its row is restated from), HWM member series +330 B (the sleeve series start and the days it carries no value), product perimeter +303 B (sleeve gains and entry-day differences), sleeve capital basis +461 B (gross allocations and margin-funded allocations). These disclose what changed under the restatement; trimming was declined. Limit = measured + 1%, rounded up to 1000 B by tools/panel_payload_size.py --raise-block limitations. F1 re-measure (carrier 9): F1 candidate 6a6bdb2e (qe-r3 world-F1, G2 preflight) measures 17869 B against 10752 B committed (+7117 B, +66%) in 68 entries. The growth is entries the F1 provider ledger bundle makes true: per-account ledger-closure and accepted-versus-proven statements (IBKR flow tie-out, Quantbase holdings snapshot at cutoff, Schwab empty position set), per-account counts of provider-ledger flows and transactions left out for lack of a strategy attribution, per-provider source-clock lines, and governed declarations (CAPTURED_NOT_ADMITTED, EXCLUDED_BY_RULING). No entry is duplicated; trimming was declined because each states a limit of the figures. Limit = measured + 5%, rounded up to 1000 B by tools/panel_payload_size.py --raise-block limitations.",
     "strategies": "int14 panel measured 177527 B against 175089 B at A5 (+2438 B, +1.4%) on the same inputs; no row or field was added in the int14 diff. The release B staged panel 8ee4e52c measures 177519 B (-8 B against int14), so the figure holds; this text does not claim anything about fields added by later code. Limit = measured + 1%, rounded up to 1000 B.",
     "performance": "New top-level block (distinct from performance_tab) carried since R2: 54048 B on R2 b216a53e, 54055 B on R2.1. It was unlisted and sat 4 KB over the 50000 B unlisted-block threshold, so the checker flagged it on every generation. Within 7 B between R2 and R2.1. Limit = committed + 3%, rounded up to 1000 B. Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 81042 B against 61661 B on the same inputs before the change (+19381 B): the series of the sleeves that shared the margin account are restated on equity. Limit = measured + 1%, rounded up to 1000 B.",
@@ -2533,6 +2533,19 @@
           "after": 4005,
           "previous_limit": 4000,
           "limit": 5000
+        }
+      }
+    },
+    {
+      "generation": "3535c2b26bc49051901c05a4b9f23bc40f86759d1868c1fa35758c849e8a38c6",
+      "margin": 0.01,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "strategy_basis_disclosure": {
+          "before": 7771,
+          "after": 25714,
+          "previous_limit": 30000,
+          "limit": 26000
         }
       }
     }
