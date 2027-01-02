@@ -39,7 +39,7 @@ from quant_engine.core import (
     read_generation_bundle,
 )
 from quant_engine.core.contracts import canonical_json_bytes
-from quant_engine.core import inventory_identity
+from quant_engine.core import inventory_identity, link_or_copy
 from quant_engine.core import InterpreterRefusal, require_current_interpreter
 from quant_engine.core import render_reuse_authorized, render_reuse_covers, reuse_check
 from portfolio_counted_producer import (
@@ -230,6 +230,19 @@ def _write_exact(path: Path, content: bytes) -> None:
         handle.write(content)
         handle.flush()
         os.fsync(handle.fileno())
+
+
+def _link_exact(path: Path, source: Path) -> None:
+    """``_write_exact`` of a file's own bytes, as a hard link where it can be."""
+
+    if os.path.lexists(_windows_api_path(path) if os.name == "nt" else path):
+        _write_exact(path, source.read_bytes())
+        return
+    os.makedirs(
+        _windows_api_path(path.parent) if os.name == "nt" else path.parent,
+        exist_ok=True,
+    )
+    link_or_copy(source, path)
 
 
 def _sha(path: Path) -> tuple[str, int]:
@@ -4479,7 +4492,7 @@ def _build_base_analytics(
     base_source = output_root / "base-input"
     frozen_base = attribution_bundle / "inputs" / "base"
     for source in sorted(path for path in frozen_base.rglob("*") if path.is_file()):
-        _write_exact(base_source / source.relative_to(frozen_base), source.read_bytes())
+        _link_exact(base_source / source.relative_to(frozen_base), source)
     factor_bytes = base_factor.read_bytes()
     base_spec_value = _load(base_spec, "base decomposition specification")
     if current_plan:

@@ -994,6 +994,11 @@
       1
     ],
     [
+      "release_cache_setup",
+      "release_sweep",
+      1
+    ],
+    [
       "release_capture",
       "capture_inventory",
       1
@@ -1126,6 +1131,11 @@
     [
       "release_driver",
       "release_second_pass",
+      1
+    ],
+    [
+      "release_driver",
+      "release_sweep",
       1
     ],
     [
@@ -1356,6 +1366,11 @@
     [
       "release_strategy_evidence",
       "portfolio_target_series",
+      1
+    ],
+    [
+      "release_sweep",
+      "release_archive",
       1
     ],
     [
