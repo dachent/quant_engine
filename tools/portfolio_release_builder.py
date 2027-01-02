@@ -3572,6 +3572,13 @@ def _governed_plan_sources(
         source_key: {} for source_key in source_lenses
     }
     expected_dispositions: list[dict[str, Any]] = []
+    # as the planner does: a scoped-out cell is fitted with the first assignment the
+    # plan declares for its source
+    lendable: dict[str, Mapping[str, Any]] = {}
+    for raw_strategy in strategies:
+        for item in raw_strategy.get("assignments", []):
+            if isinstance(item, dict):
+                lendable.setdefault(str(item.get("source_key")), item)
     assignment_keys_by_strategy: dict[str, set[str]] = {}
     disposition_cells_by_strategy: dict[str, dict[str, Mapping[str, Any]]] = {}
     for strategy_id, strategy in by_strategy_id.items():
@@ -3615,6 +3622,14 @@ def _governed_plan_sources(
                 raise VerticalBuildError("governed plan source disposition differs")
             disposition_cells_by_strategy[strategy_id][source_key] = cell
             assignment = strategy_assignments.get(source_key)
+            if (
+                assignment is None
+                and strategy_assignments
+                and _is_accepted_method_scope_non_applicable(
+                    strategy_id, source_key, cell
+                )
+            ):
+                assignment = lendable.get(source_key)
             factor_sets: list[list[str]] = []
             screened: set[str] = set()
             if assignment is not None:
