@@ -2,15 +2,15 @@
 //
 // usage: node measure_load.mjs --html <gen>/index.html [--control <control>/index.html]
 //          [--runs 3] [--idle-cpu 15] [--idle-wait 120] [--max-ratio 1.25]
-//          [--memory] [--lens-and-download] [--out result.json]
+//          [--memory] [--lens-and-export] [--out result.json]
 // env:   PLAYWRIGHT_MODULE (index.mjs), PLAYWRIGHT_EXECUTABLE_PATH (chrome binary)
 //
-// Exit codes: 0 ok, 1 verdict over ratio, 2 harness error, 3 watchdog, 4 lens/download step failed
+// Exit codes: 0 ok, 1 verdict over ratio, 2 harness error, 3 watchdog, 4 lens/export step failed
 // (the result file is written first, with `memory.failure`).
 //
 // Usable load = page.goto(file://...index.html#command, waitUntil "commit") until
 // #app[data-app-state="ready"] exists. No DOMContentLoaded, no paint. Clicks (lens mode,
-// download) are never part of it.
+// export link) are never part of it.
 //
 // Protocol (why the numbers can be trusted):
 //   1. Timing runs never run a sampler: a process-tree scan next to the load inflated
@@ -25,7 +25,6 @@
 //      the identical protocol. The verdict is the candidate/control ratio of the timed
 //      means, so a busy machine moves both.
 import { spawn } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -148,26 +147,25 @@ async function loadOnce(browser, html, extra) {
   return run;
 }
 
-// ---- lens + download step (#690) -------------------------------------------------------
-// The report link lives in the hidden `[data-view="data"]` section (view id `view-data`),
+// ---- lens + export-link step (#690) -------------------------------------------------------
+// The export link lives in the hidden `[data-view="data"]` section (view id `view-data`),
 // reached through `[data-nav="data"]`. Playwright `page.click` needs a visible, in-viewport
 // element and times out on nav items in the CDP-attached headless window, so every click
 // here is a DOM `.click()` on an element that is merely ATTACHED (no visibility needed).
 // Each step waits explicitly, retries a bounded number of times, and on exhaustion throws
-// a StepError naming the step; lensAndDownload turns that into `failure` in the result so
+// a StepError naming the step; lensAndExport turns that into `failure` in the result so
 // the harness still writes its result file and exits non-zero (fail closed).
 export const STEP_ATTEMPTS = 3;
 export const STEP_WAIT_MS = 30000;
 export const LENS_WAIT_MS = 600000;
-export const DOWNLOAD_WAIT_MS = 600000;
 const NAV_ATTRIBUTION = '[data-nav="attribution"]';
 const NAV_DATA = '[data-nav="data"]';
 const LENS_MODE = '[data-factor-evidence-mode="LIVE_PLUS_BACKTEST"]';
-const DOWNLOAD_LINK = 'a[data-download-filename="portfolio-report-data.json"]';
+const EXPORT_LINK = "a[data-export-zip]";
 
 export class StepError extends Error {
   constructor(step, message) {
-    super(`lens/download step "${step}" failed: ${message}`);
+    super(`lens/export step "${step}" failed: ${message}`);
     this.step = step;
   }
 }
@@ -222,36 +220,10 @@ export async function openView(page, nav, view, step, io) {
 export const realIo = {
   sleep,
   now: () => Date.now(),
-  makeDownloadDir: () => fs.mkdtempSync(path.join(os.tmpdir(), "panel-dl-")),
-  async allowDownloads(page, dir) {
-    const client = await page.context().newCDPSession(page);
-    await client.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir });
-  },
-  listDir: (dir) => fs.readdirSync(dir),
-  sizeOf: (file) => fs.statSync(file).size,
-  readFile: (file) => fs.readFileSync(file),
-  removeTree,
 };
 
-// A finished download is a file without the in-progress suffix whose size stopped moving.
-export async function awaitDownload(dir, io, timeoutMs = DOWNLOAD_WAIT_MS) {
-  const started = io.now();
-  let previous = null;
-  while (io.now() - started < timeoutMs) {
-    await io.sleep(250);
-    const name = io.listDir(dir).find((n) => !n.endsWith(".crdownload"));
-    if (name) {
-      const size = io.sizeOf(path.join(dir, name));
-      if (previous && previous.name === name && previous.size === size) return name;
-      previous = { name, size };
-    }
-  }
-  return null;
-}
-
-export async function lensAndDownload(page, io = realIo) {
+export async function lensAndExport(page, io = realIo) {
   const out = {};
-  let dir = null;
   try {
     await openView(page, NAV_ATTRIBUTION, "attribution", "open attribution view", io);
     const t1 = io.now();
@@ -272,23 +244,15 @@ export async function lensAndDownload(page, io = realIo) {
     }
     out.lens_open_ms = io.now() - t1;
     await openView(page, NAV_DATA, "data", "open data view", io);
-    dir = io.makeDownloadDir();
-    await io.allowDownloads(page, dir);
-    const t2 = io.now();
-    await domClick(page, DOWNLOAD_LINK, "click report download link", io);
-    const file = await awaitDownload(dir, io);
-    if (!file) throw new StepError("wait for download", `no completed file within ${DOWNLOAD_WAIT_MS} ms`);
-    const bytes = io.readFile(path.join(dir, file));
-    out.download_ms = io.now() - t2;
-    out.download_bytes = bytes.length;
-    out.download_sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    // The zip is written after the panel is published, so the link is not followed.
+    await attempts("find export link", STEP_ATTEMPTS, async () => {
+      await page.waitForSelector(EXPORT_LINK, { state: "attached", timeout: STEP_WAIT_MS });
+    }, io.sleep);
   } catch (error) {
     out.failure = {
       step: (error && error.step) || "unexpected",
       message: String((error && error.message) || error).slice(0, 500),
     };
-  } finally {
-    if (dir) io.removeTree(dir);
   }
   return out;
 }
@@ -335,14 +299,14 @@ async function measureMemory(pw, executable, html, options) {
   const session = await launch(pw, executable, options.port);
   let run;
   try {
-    run = await loadOnce(session.browser, html, options.lensAndDownload ? lensAndDownload : null);
+    run = await loadOnce(session.browser, html, options.lensAndExport ? lensAndExport : null);
     await sleep(1500);
   } finally {
     await session.close();
     sampler.stop();
   }
   const peak = { peak_rss_mb: sampler.samples.length ? Math.max(...sampler.samples) : null };
-  // A failed lens/download step is recorded, never thrown: the result file is still written.
+  // A failed lens/export step is recorded, never thrown: the result file is still written.
   return { ...run, ...peak, ...(run.failure ? { failure: run.failure } : {}) };
 }
 
@@ -359,7 +323,7 @@ function parseArgs(argv) {
     idleWait: Number(get("--idle-wait", "120")),
     maxRatio: Number(get("--max-ratio", "1.25")),
     memory: argv.includes("--memory"),
-    lensAndDownload: argv.includes("--lens-and-download"),
+    lensAndExport: argv.includes("--lens-and-export"),
     out: get("--out"),
     port: Number(get("--port", "9333")),
   };

@@ -777,10 +777,11 @@ def test_the_stage_order_is_the_order_pass_26_ran_them() -> None:
         *pass26[pass26.index("replica-copy") + 1 :],
         "release-note",  # reads the real lane's findings, so it needs no diagnostic pass
     ]
-    assert ids[-5:] == [
+    assert ids[-6:] == [
         "commit",
         "post-commit-verify",
         "archive",
+        "export",
         "release-record",
         "pack-evidence",
     ]

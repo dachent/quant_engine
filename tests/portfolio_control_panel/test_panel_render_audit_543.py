@@ -2105,29 +2105,6 @@ def test_F37_remediation_routes_by_item_id_and_reads_freshness_fields_from_cover
 # ---- F40 / F47: the download error and the view selector ---------------------------------
 
 
-def test_F40_a_failed_embedded_download_shows_a_toast_not_only_a_console_line() -> None:
-    app = (PANEL_ROOT / "app.js").read_bytes().decode("utf-8")
-    body = app[
-        app.index("function bindEmbeddedDownloads") : app.index("function init()")
-    ]
-    assert body.count("showToast(") == 2
-    assert re.search(
-        r'console\.error\("Embedded download payload could not be decoded\.", error\);\s+showToast\(',
-        body,
-    )
-    assert re.search(
-        r'console\.error\("Embedded download metadata is invalid\."\);\s+showToast\(',
-        body,
-    )
-    # #540: chunks are decoded one at a time (never joined into one string), the
-    # gzip report is inflated with DecompressionStream, and the inflated length
-    # must equal the declared raw size.
-    assert "EMBEDDED_DOWNLOAD_MAX_CHUNKS" in body
-    assert "chunks.join(" not in body
-    assert 'new DecompressionStream("gzip")' in body
-    assert "blob.size !== rawBytes" in body
-
-
 def test_F47_a_hash_with_quotes_cannot_break_the_view_selector(tmp_path: Path) -> None:
     selector = call(tmp_path, base(), "viewSelector", 'x"] , [data-view="y')
     assert selector.startswith('[data-view="') and selector.endswith('"]')

@@ -149,6 +149,15 @@ Stage `archive` (release mode, full ceremony, requires `post-commit-verify`; `pa
 reasons are in `docs/decision-refresh-runbook.md`, sections 7 and 11. `{config_file}` in the stage's command is the path of the run
 configuration, which the driver supplies itself.
 
+## The export zip
+
+Stage `export` (release mode, full ceremony, requires `archive`; `pack-evidence` requires it) runs
+`tools/release_export.py create`. It writes one zip, `dataPortfolio/exports/qe-export-<cutoff>-<report sha12>.zip`,
+with the archived inputs, every published generation, the same numbers as Parquet and CSV with a data
+dictionary, the code commit and a sha256 per member. Website login data is never copied. The panel links to
+that file instead of embedding the report, so the link works once the stage has run. Prove an export against a
+panel generation with `python tools/release_export.py verify <zip> --panel <generation>`.
+
 ## State
 
 `<cycle>/release-driver-state.json` records per stage its status, code identity, seconds,

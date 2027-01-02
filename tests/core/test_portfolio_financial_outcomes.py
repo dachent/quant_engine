@@ -9,6 +9,8 @@ import importlib
 import importlib.util
 import json
 import re
+import base64
+import gzip
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +29,22 @@ from quant_engine.core import (
 from quant_engine.core import pipeline
 from quant_engine.core.contracts import canonical_json_bytes
 from quant_engine.core.publication import stage_generation, stage_generation_bundle
+
+
+def _legacy_embed(relative_path: str, content: bytes) -> str:
+    """The pre-export-zip form of a download carried inside index.html (still readable)."""
+
+    gzipped = relative_path == "downloads/portfolio-report-data.json"
+    prefix = "download-payload-report-" + ("json" if gzipped else "xlsx")
+    payload = base64.b64encode(
+        gzip.compress(content, mtime=0) if gzipped else content
+    ).decode("ascii")
+    chunks = [payload[i : i + 65_536] for i in range(0, len(payload), 65_536)]
+    return f'<a data-download-payload-prefix="{prefix}"></a>' + "".join(
+        f'<script type="application/octet-stream" id="{prefix}-{i:05d}" '
+        f'data-download-encoding="{"gzip" if gzipped else "identity"}">{chunk}</script>'
+        for i, chunk in enumerate(chunks)
+    )
 
 
 def test_consumer_uses_exact_root_file_when_normalized_alias_also_exists(tmp_path):
@@ -1165,9 +1183,7 @@ def _consumer_world(
     if panel_carries in ("file", "both", "both_corrupt"):
         panel_files["downloads/portfolio-report-data.json"] = report_bytes
     if panel_carries != "file":
-        link = panel_producer._report_download_link(
-            panel_producer.REPORT_DOWNLOAD, "Download report data", report_bytes
-        )
+        link = _legacy_embed(panel_producer.REPORT_DOWNLOAD, report_bytes)
         if panel_carries == "both_corrupt":
             link = re.sub(
                 r"(>)[A-Za-z0-9+/=]+(</script>)",

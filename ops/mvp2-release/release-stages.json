@@ -2474,6 +2474,38 @@
       "only_ceremony": "full"
     },
     {
+      "id": "export",
+      "explicit": true,
+      "requires": [
+        "archive"
+      ],
+      "only_mode": "release",
+      "argv": [
+        "{python}",
+        "{tools}/release_export.py",
+        "create",
+        "--config",
+        "{config_file}",
+        "--spec",
+        "{prod_spec}",
+        "--archive-root",
+        "{source_workspace}/evidence/release-archives",
+        "--out",
+        "{cycle}/release-export.json"
+      ],
+      "outputs": [
+        "{cycle}/release-export.json"
+      ],
+      "checks": [
+        {
+          "json": "{cycle}/release-export.json",
+          "path": "status",
+          "equals": "VERIFIED"
+        }
+      ],
+      "only_ceremony": "full"
+    },
+    {
       "id": "release-record",
       "explicit": true,
       "requires": [
@@ -2501,6 +2533,7 @@
       "requires": [
         "post-commit-verify",
         "archive",
+        "export",
         "release-record"
       ],
       "only_mode": "release",
@@ -2520,6 +2553,7 @@
         "laneout",
         "replica-production",
         "post-commit",
+        "release-export.json",
         "release-archive.json",
         "--exclude",
         "logs/pack-evidence.*",
