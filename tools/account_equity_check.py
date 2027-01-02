@@ -42,7 +42,8 @@ def live_fund_accounts(observations: Sequence[Mapping[str, Any]]) -> set[str]:
 
 
 def epoch_values(
-    rows: Sequence[Mapping[str, Any]], live_fund: set[str] = frozenset()
+    rows: Sequence[Mapping[str, Any]],
+    live_fund: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, Decimal]]:
     """Per parent account and day, the sum of its strategy rows' trace values.
 

@@ -1167,7 +1167,14 @@ def _facts_inputs(
     return inputs, parent
 
 
-def _expected_margin_loans(sleeves, flows, carried, figures, days, parent_id):
+def _expected_margin_loans(
+    sleeves: list[dict[str, Any]],
+    flows: list[dict[str, Any]],
+    carried: Any,
+    figures: Any,
+    days: Any,
+    parent_id: str,
+) -> None:
     """Re-derive the account debit carried by each sleeve and take it out of its NAV.
 
     A day's debit is the sleeves' assets above the account NAV.  The sleeves open at

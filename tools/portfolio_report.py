@@ -9582,14 +9582,14 @@ def _account_equity_check_row(
     """Every account's strategy values plus idle cash against the broker's equity."""
 
     document = None if facts is None else facts.document
-    rows = [
+    rows: list[Mapping[Any, Any]] = [
         row
         for row in (manifest_rows if isinstance(manifest_rows, list) else [])
         if isinstance(row, Mapping)
         and (row.get("observation_trace") or {}).get("links")
     ]
     if not rows and document is not None:
-        rows = account_equity_check.facts_rows(document)
+        rows = list(account_equity_check.facts_rows(document))
     if not rows:
         return None
     if not any(
