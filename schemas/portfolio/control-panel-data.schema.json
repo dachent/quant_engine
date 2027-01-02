@@ -4292,6 +4292,7 @@
         "surface": { "type": "string", "minLength": 1 },
         "series_id": { "type": "string", "minLength": 1 },
         "status": { "const": "AVAILABLE" },
+        "flags": { "type": "array", "items": { "enum": ["MODEL_FAILED_HOLDOUT_TEST", "FACTOR_SET_BUILT_FOR_ANOTHER_MARKET"] } },
         "window": {
           "type": "object",
           "additionalProperties": false,

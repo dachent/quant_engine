@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
+from pathlib import Path
 
 import portfolio_control_panel as panel
 import pytest
@@ -134,3 +136,15 @@ def test_the_batched_long_only_solver_matches_the_fit() -> None:
     for row, intercept in zip(series, got, strict=True):
         one = decomposition._fit(x, row, constraint="LONG_ONLY_SUM_TO_ONE", ridge=0.0)
         assert intercept == pytest.approx(one.intercept, abs=1e-8)
+
+
+def test_every_cell_flag_is_admitted_by_the_panel_schema() -> None:
+    schema = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "schemas/portfolio/control-panel-data.schema.json"
+        ).read_text("utf-8")
+    )
+    allowed = schema["$defs"]["orthorisk_cell_available"]["properties"]["flags"]
+    flags = risk._flags({"status": "DIAGNOSTIC_ONLY", "out_of_market": True})
+    assert len(flags) == 2 and set(flags) <= set(allowed["items"]["enum"])

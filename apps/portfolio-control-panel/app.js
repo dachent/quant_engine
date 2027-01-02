@@ -2474,7 +2474,7 @@
       : !cell.components
         ? `<div class="callout callout-neutral">Unavailable: ${safe(humanStatus(cell.reason || "UNAVAILABLE"))}.</div>`
         : `${(cell.flags || []).map((flag) => `<div class="callout callout-warning">${safe(humanStatus(flag))}: shown for information, left out of the all-strategies roll-up.</div>`).join("")}${oraComponentBars(cell.components)}<p class="cell-secondary">Bars are shares of the explained variance. ${safe(block.definition || "")}</p>${oraClosureStrip(cell)}${oraEvidenceLine(cell, block)}`;
-    const coefficients = row.orthogonal_attribution?.mode_coefficients;
+    const coefficients = fittedOrthogonal(row)?.mode_coefficients;
     const loadings = coefficients && !Array.isArray(coefficients) && Object.keys(coefficients).length
       ? `<h4>Mode loadings (training window)</h4><div class="risk-loadings">${Object.entries(coefficients).map(([name, value]) => `<span><b>${safe(name)}</b> ${decimal(value)}</span>`).join("")}</div><p class="cell-secondary">Static fit: one loading per mode for the whole period.</p>`
       : "";
@@ -2484,8 +2484,11 @@
 
   const ORTHOGONAL_DATED_ROW_CAP = 120;
 
+  // A fit that failed the holdout test keeps its orthogonalization under diagnostic_detail.
+  const fittedOrthogonal = (row) => (row?.status === "DIAGNOSTIC_ONLY" ? row.diagnostic_detail?.orthogonal_attribution : row?.orthogonal_attribution);
+
   function orthogonalAttributionMarkup(row) {
-    const attribution = row.orthogonal_attribution;
+    const attribution = fittedOrthogonal(row);
     if (!attribution) return "";
     const identity = row.analytics_identities?.orthogonal || {};
     const interval = row.interval_association || {};
