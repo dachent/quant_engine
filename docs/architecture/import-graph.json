@@ -345,6 +345,11 @@
     ],
     [
       "portfolio_attribution",
+      "portfolio_alpha_range",
+      1
+    ],
+    [
+      "portfolio_attribution",
       "portfolio_current_dependence",
       1
     ],
@@ -499,6 +504,11 @@
       1
     ],
     [
+      "portfolio_decomposition",
+      "portfolio_alpha_range",
+      1
+    ],
+    [
       "portfolio_driver_map",
       "portfolio_diligence_rubric",
       1
@@ -576,6 +586,11 @@
     [
       "portfolio_hwm_selected_inputs",
       "portfolio_financial_mvp_contract",
+      1
+    ],
+    [
+      "portfolio_implementation_reconciliation",
+      "portfolio_alpha_range",
       1
     ],
     [
@@ -726,6 +741,11 @@
     [
       "portfolio_release_builder",
       "portfolio_private_stage",
+      1
+    ],
+    [
+      "portfolio_replication",
+      "portfolio_alpha_range",
       1
     ],
     [
