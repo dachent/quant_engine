@@ -2556,6 +2556,8 @@ def _surface_population(
             if surface == "DYNAMIC_FLS"
             else common_keys
         )
+        if "other_market" in expected:
+            expected_keys = expected_keys | {"other_market"}
         if set(raw_model) != expected_keys or any(
             raw_model.get(key) != value
             for key, value in expected.items()
