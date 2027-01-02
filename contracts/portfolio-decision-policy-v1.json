@@ -9,7 +9,7 @@
     {"id": "SR2", "text": "A partial or accepted-gap source on a live account is an error, not an accepted gap: find the data, derive it with closure checks, then name the exact pull that is missing.", "source": "owner standing rule, 2026-10"},
     {"id": "SR3", "text": "After-tax reporting equals pre-tax reporting; this is not a gap.", "source": "owner confirmation 2026-11-12"},
     {"id": "SR4", "text": "Never propose dropping or descoping a strategy to close a data gap.", "source": "owner standing rule"},
-    {"id": "SR5", "text": "The 15% drawdown limit is the owner's. The high-water-mark index is the official drawdown measure; flag any later material change to it.", "source": "OWNER-RULINGS-2026-11-17 items 1 and 4"},
+    {"id": "SR5", "text": "The 15% drawdown limit is the owner's. The official drawdown measure is money: the shortfall of cumulative net gain (NAV less net contributions, every funded epoch) from its running peak, over the capital at that peak; flag any later material change to it.", "source": "OWNER-RULINGS-2026-11-17 items 1 and 4"},
     {"id": "SR6", "text": "Backtest history counts as loss evidence in the restated stress number; the owner may overturn this.", "source": "control ruling 2026-11-16, OWNER-RULINGS-2026-11-17 item 4"},
     {"id": "SR7", "text": "Give every time and ETA to the owner in CST (UTC-6).", "source": "owner standing rule, 2026-11-11"}
   ],
@@ -17,11 +17,11 @@
   "limit": {
     "drawdown_limit": "0.15",
     "normal_below": "0.10",
-    "measure": "PORT_HWM_INDEX_DRAWDOWN_FROM_HIGH_WATER_MARK",
+    "measure": "CUMULATIVE_NET_GAIN_SHORTFALL_OVER_CAPITAL_AT_PEAK",
     "acceptance": {
-      "ruling": "OWNER-RULINGS-2026-11-17 item 1",
-      "accepted_on": "2026-11-17",
-      "note": "753 daily points through 2026-11-06; two missing daily points filled by span returns. If a later release materially changes the index, flag the change to the owner."
+      "ruling": "Owner instruction of 2027-01-01: the high-water mark is a money figure",
+      "accepted_on": "2027-01-01",
+      "note": "Replaces the time-weighted index, which omitted the closed epochs. The index is detail only."
     },
     "zones": {
       "NORMAL": "No restriction.",

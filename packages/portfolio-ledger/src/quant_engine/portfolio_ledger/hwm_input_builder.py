@@ -228,7 +228,12 @@ def build_governed_hwm_inputs(
             )
         day = _date(obs.get("date"), "capital date")
         capital = _decimal_text(obs.get("closing_capital_usd"), "closing_capital_usd")
-        if Decimal(capital) <= 0:
+        # a strategy that closed ends with nothing left: zero only closes its last day
+        ends = member_rows[strategy_id].get("effective_end")
+        closed_flat = (
+            Decimal(capital) == 0 and ends is not None and day.isoformat() >= ends
+        )
+        if Decimal(capital) <= 0 and not closed_flat:
             raise HwmInputBuilderError(
                 f"builder capital must be positive for {strategy_id}"
             )

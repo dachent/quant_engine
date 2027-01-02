@@ -70,26 +70,39 @@ def test_cost_label_is_the_status_and_the_amount_over_its_period(
     assert "Unknown model subscription cost · annual amount not published" in table
 
 
-def test_risk_kpi_shows_the_candidate_pending_acceptance_with_the_reason(
+def _money_kpi(**over: Any) -> dict[str, Any]:
+    return {
+        "value": "61313.51",
+        "hwm": "61313.51",
+        "drawdown": "-0.098978",
+        "hwm_date": "2026-06-02",
+        "current_gain_usd": "16224.37",
+        "shortfall_usd": "45089.14",
+        "capital_at_hwm_usd": "455546.89",
+        "maximum_drawdown": "-0.177178",
+        "maximum_drawdown_usd": "80712.76",
+        "maximum_drawdown_date": "2026-11-21",
+        "check_status": "TIED_TO_EPOCH_GAINS",
+        "warnings": [],
+        "window_start": "2024-07-24",
+        "complete_through": "2026-12-24",
+        **over,
+    }
+
+
+def test_risk_kpi_shows_the_money_high_water_mark(
     tmp_path: Path,
 ) -> None:
     advisory = _risk_payload()["advisory"]
     candidate = _hwm_candidate()
-    candidate["kpi"] = {
-        "value": "143.7000",
-        "hwm": "150.0000",
-        "drawdown": "-0.0500",
-        "label": candidate.get("label"),
-        "window_start": "2024-10-15",
-        "window_end": "2026-09-17",
-        "index_points": 703,
-        "gated_status": {
+    candidate["kpi"] = _money_kpi(
+        gated_status={
             "policy_id": "PORT-HWM-3",
             "hwm_numerical_status": "UNAVAILABLE",
             "hwm_numerical_reason": "MISSING_DAILY_POINT_CAN_HIDE_PEAK",
         },
-        "missing_daily_points": [{"strategy": "Robuxio", "date": "2026-01-27"}],
-    }
+        missing_daily_points=[{"strategy": "Robuxio", "date": "2026-01-27"}],
+    )
     advisory["hwm_candidate"] = candidate
     dom = _run(
         tmp_path,
@@ -98,51 +111,32 @@ def test_risk_kpi_shows_the_candidate_pending_acceptance_with_the_reason(
     )
     kpis = _flat(dom, "#risk-kpis")
 
-    # F1: the big number is the current index and says so; the HWM keeps its own label
-    assert "Systematic index, current 143.7000" in kpis
-    assert "Systematic HWM 143.7000" not in kpis
-    assert "check pending" in kpis
-    assert "HWM 150.0000 (check pending)" in kpis and "drawdown -5.00%" in kpis
-    assert "150.0000" not in kpis.split("HWM 150.0000")[0]
-    assert "703 daily points" in kpis
+    assert "High-water mark, cumulative net gain $61,313.51" in kpis
+    assert "Reached Jun 2, 2026. Now $16,224.37: $45,089.14 below, 9.90%" in kpis
+    assert "Maximum drawdown $80,712.76 (17.72%)" in kpis
+    assert "Ties to the epoch gains to the cent." in kpis
+    assert "Systematic index" not in kpis
     assert "Missing daily points: Robuxio Jan 27, 2026" in kpis
     assert "Systematic HWM Unavailable" not in kpis
 
 
-def test_risk_kpi_title_follows_the_kpi_fields_not_a_fixed_number(
-    tmp_path: Path,
-) -> None:
-    """F1: swapping the synthetic index and HWM moves the numbers, never the labels."""
-
-    for index, hwm in (("101.2500", "120.5000"), ("88.0000", "99.0000")):
-        advisory = _risk_payload()["advisory"]
-        candidate = _hwm_candidate()
-        candidate["kpi"] = {"value": index, "hwm": hwm, "drawdown": "-0.1000"}
-        advisory["hwm_candidate"] = candidate
-        dom = _run(
-            tmp_path,
-            _risk_payload(advisory=advisory, hwm_governed_proof=_governed_proof()),
-            "renderRisk",
-        )
-        kpis = _flat(dom, "#risk-kpis")
-        assert f"Systematic index, current {index}" in kpis
-        assert f"HWM {hwm} (" in kpis
-        assert f"Systematic HWM {index}" not in kpis
-
-
-def test_risk_kpi_without_the_kpi_block_reads_the_candidate_fields(
+def test_risk_kpi_states_the_difference_when_the_figure_does_not_tie(
     tmp_path: Path,
 ) -> None:
     advisory = _risk_payload()["advisory"]
-    advisory["hwm_candidate"] = _hwm_candidate()
+    candidate = _hwm_candidate()
+    candidate["kpi"] = _money_kpi(
+        check_status="WARN", warnings=["difference -1.00 USD"]
+    )
+    advisory["hwm_candidate"] = candidate
     dom = _run(
         tmp_path,
         _risk_payload(advisory=advisory, hwm_governed_proof=_governed_proof()),
         "renderRisk",
     )
-
     kpis = _flat(dom, "#risk-kpis")
-    assert "Systematic index, current " in kpis and "check pending" in kpis
+    assert "WARNING: difference -1.00 USD." in kpis
+    assert "Ties to the epoch gains" not in kpis
 
 
 def _alpha_series(context: dict[str, Any] | None, net_status: str) -> dict[str, Any]:
@@ -371,6 +365,7 @@ def test_hwm_acceptance_wording_is_the_payloads_own_state_not_a_literal(
     candidate = _hwm_candidate()
     candidate["financial_acceptance"] = "HELD_FOR_SIGN_OFF"
     candidate["status"] = "CANDIDATE_HELD_FOR_SIGN_OFF"
+    candidate["kpi"] = _money_kpi()
     advisory["hwm_candidate"] = candidate
     proof = _governed_proof()
     proof["financial_acceptance"] = "HELD_FOR_SIGN_OFF"
@@ -382,8 +377,9 @@ def test_hwm_acceptance_wording_is_the_payloads_own_state_not_a_literal(
     kpis = _flat(dom, "#risk-kpis")
     card = _flat(dom, "#hwm-status")
 
-    assert "candidate shown, held for sign off" in kpis
-    assert "GOVERNED REAL DATA \u2014 HELD FOR SIGN OFF" in card
+    assert "High-water mark, cumulative net gain" in kpis
+    assert "NOT THE HIGH-WATER MARK) \u2014 HELD FOR SIGN OFF" in card
+    assert "candidate shown, held for sign off" in card
     assert "check pending" not in (kpis + card).lower()
 
 

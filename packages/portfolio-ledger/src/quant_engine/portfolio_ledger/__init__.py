@@ -11,7 +11,6 @@ from quant_engine.portfolio_ledger.allocation import (
 )
 
 from quant_engine.portfolio_ledger.hwm_gap_bounds import (
-    ACCEPTED_SERIES_SHA256,
     CHECK_PASSED,
     CHECK_PENDING,
     apply_hwm_series_check,
@@ -130,6 +129,7 @@ from quant_engine.portfolio_ledger.returns import (
     mwr_cashflows,
     opening_point,
     splice_spans,
+    on_common_grid,
     summed_value_composite,
     xirr,
 )
@@ -147,7 +147,6 @@ __version__ = "0.2.0"
 __all__ = [
     "run_observation_identity",
     "assess_gap_bounds_document",
-    "ACCEPTED_SERIES_SHA256",
     "CHECK_PASSED",
     "CHECK_PENDING",
     "apply_hwm_series_check",
@@ -251,6 +250,7 @@ __all__ = [
     "reconcile_position_values",
     "reconcile_allocation_bridge",
     "splice_spans",
+    "on_common_grid",
     "summed_value_composite",
     "ValuePeriod",
     "validate_hwm_inputs_envelope",

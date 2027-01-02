@@ -8732,7 +8732,7 @@ def _hwm_claims_acceptance(ctx: Context) -> bool:
 
 
 def _hwm_acceptance_gaps(ctx: Context) -> list[str]:
-    """E2 clears only when the reference series, the gap bounds and the proof all agree
+    """E2 clears only when the proof agrees with the epochs and the gap bounds
     (acceptance/validate/hwm_acceptance.py); a non-empty list is why it does not."""
 
     root = (
@@ -8740,27 +8740,17 @@ def _hwm_acceptance_gaps(ctx: Context) -> list[str]:
         if ctx.repo_root is not None
         else Path(__file__).resolve().parents[2]
     )
-
-    def read_bytes(name: str) -> bytes | None:
-        try:
-            return (root / "contracts" / name).read_bytes()
-        except OSError:
-            return None
-
-    def read(name: str) -> Any:
-        raw = read_bytes(name)
-        try:
-            return json.loads(raw) if raw is not None else None
-        except ValueError:
-            return None
-
-    record_raw = read_bytes("portfolio-hwm-accepted-series-v1.json")
+    try:
+        bounds = json.loads(
+            (root / "contracts" / "portfolio-hwm-gap-bounds-v1.json").read_bytes()
+        )
+    except (OSError, ValueError):
+        bounds = None
     return hwm_acceptance.verify_acceptance(
         _hwm_proof(ctx),
         node(ctx.panel, "advisory", "hwm_candidate", "kpi", "missing_daily_points"),
-        read("portfolio-hwm-accepted-series-v1.json"),
-        read("portfolio-hwm-gap-bounds-v1.json"),
-        hashlib.sha256(record_raw).hexdigest() if record_raw is not None else None,
+        rows(node(ctx.panel, "account_manifest"), "rows"),
+        bounds,
     )
 
 

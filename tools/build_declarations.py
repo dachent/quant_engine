@@ -269,12 +269,6 @@ DECLARATIONS: tuple[Declaration, ...] = (
         None,
         "census of open assignments, changed only with an owner decision",
     ),
-    Declaration(
-        "repo",
-        "contracts/portfolio-hwm-accepted-series-v1.json",
-        None,
-        "reference series a new proof must reproduce; else it reads CHECK_PENDING",
-    ),
     *(
         Declaration("repo", f"contracts/{name}.json", None, "its date is authorship")
         for name in (

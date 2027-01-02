@@ -38,12 +38,15 @@ without preserving stale calculations or hard-coded operator conclusions.
   verifier validates the closed object and accounts for the three strategies as
   causal, policy-unavailable or stale.
 - The governed PORT-HWM-4 number appears as `advisory.hwm_candidate`. It publishes when it
-  passes a mechanical check (no owner acceptance per cutoff): its index reproduces every day of
-  `contracts/portfolio-hwm-accepted-series-v1.json` (the 2026-11-06 series) within 1e-6, its
-  high-water mark is the running maximum, its drawdowns recompute, and every span-filled day has
+  passes a mechanical check (no owner acceptance per cutoff): its index starts on the first
+  funded day of any epoch and stays within 1% of the summed values of every epoch, closed ones
+  included, on every common date, its high-water mark is the running maximum, its drawdowns
+  recompute, and every span-filled day has
   a bound. Passed: `hwm_summary` carries the number (also without an `hwm_inputs` envelope).
-  Failed: the run warns, the state reads `CHECK_PENDING` and E2 names the reason. A restatement
-  is accepted by a reviewed update of that file and its pin, with the reason in the commit.
+  Failed: the run warns, the state reads `CHECK_PENDING` and E2 names the reason.
+  The portfolio high-water mark itself is money (`portfolio_money_hwm`): the running peak of
+  cumulative net gain, NAV less net contributions, over every funded epoch. The index above is
+  detail only.
   A strategy whose missing days are all bounded keeps its drawdown figures, read from the
   linked path; an intraday-unobserved trough on a missing day is not in the maximum.
 - The numerical HWM composite (the `hwm_inputs` envelope) is reconciled

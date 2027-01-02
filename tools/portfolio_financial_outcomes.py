@@ -2037,6 +2037,7 @@ def _verify_consumers(
         hwm_bytes["calendar_authority"],
         hwm_bytes["provider_admission_receipt"],
         product_contract_bytes=contract_path.read_bytes(),
+        epoch_rows=(dashboard.get("account_manifest") or {}).get("rows"),
     )
     if (
         report.get("hwm_governed_proof") != projected_hwm
