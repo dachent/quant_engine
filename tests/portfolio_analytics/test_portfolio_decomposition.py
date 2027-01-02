@@ -2514,3 +2514,37 @@ def test_an_all_model_series_backtest_then_model_live_flags_its_alpha_as_simulat
     assert alpha["net_annualized"] is not None and alpha["gross_annualized"] is None
     assert alpha["net_status"] == "DIAGNOSTIC_ONLY_SIMULATED_RETURNS"
     assert alpha["gross_status"] == "UNAVAILABLE_MODEL_RETURN_BASIS"
+
+
+def test_an_other_market_fit_skips_unmatched_factor_days_and_in_scope_still_refuses(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source"
+    target_path, days = _write_sources(source)
+    closed = days[10]
+    rows = list(csv.reader(target_path.read_text(encoding="utf-8").splitlines()))
+    with target_path.open("w", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerows(r for r in rows if r[1] != closed.isoformat())
+    open_days = [day for day in days if day != closed]
+    spec_path = _spec(source, target_path, days)
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    policy = spec["target_source"]["interval_policy"]
+    policy["session_schedule_labels"]["synthetic-strategy"] = [
+        day.isoformat() for day in open_days
+    ]
+
+    def build() -> dict[str, Any]:
+        spec_path.write_text(
+            json.dumps(spec, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        return decomposition.build_decomposition(spec_path, source)[0]
+
+    with pytest.raises(decomposition.DecompositionError, match="no admitted target"):
+        build()
+    spec["models"][0]["other_market"] = True
+    receipts = _available(build())["interval_association"]["rejected_buckets"]
+    assert [item["reason"] for item in receipts] == [
+        "NO_TARGET_SESSION_OTHER_MARKET",
+        "TARGET_SPANS_UNMATCHED_FACTOR_DAY",
+    ]

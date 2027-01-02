@@ -116,3 +116,21 @@ def test_alpha_ranges_match_hac_repeat_exactly_and_refuse_short_samples() -> Non
         ranges.single_factor_range(y[:10], x[:10, 0], 252)["status"]
         == "UNAVAILABLE_TOO_FEW_OBSERVATIONS"
     )
+
+
+def test_the_batched_long_only_solver_matches_the_fit() -> None:
+    import numpy as np
+    import portfolio_decomposition as decomposition
+
+    generator = np.random.default_rng(11)
+    x = generator.normal(0.0, 0.01, (90, 3))
+    series = np.stack(
+        [
+            x @ np.array(w) + generator.normal(0.0, 0.004, 90)
+            for w in ([0.2, 0.3, 0.5], [1.0, 0.0, 0.0])
+        ]
+    )
+    got = decomposition._simplex_intercepts(x, series, 0.0)
+    for row, intercept in zip(series, got, strict=True):
+        one = decomposition._fit(x, row, constraint="LONG_ONLY_SUM_TO_ONE", ridge=0.0)
+        assert intercept == pytest.approx(one.intercept, abs=1e-8)

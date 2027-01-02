@@ -3674,6 +3674,12 @@ def _governed_plan_sources(
                             "governed model identity is duplicated"
                         )
                     expected_models[source_key][base_model_id] = {
+                        **(
+                            {"other_market": True}
+                            if source_key
+                            not in assignment_keys_by_strategy[strategy_id]
+                            else {}
+                        ),
                         "cost_coverage": "INCOMPLETE",
                         "cv_folds": cv_folds,
                         "factor_ids": factor_set,

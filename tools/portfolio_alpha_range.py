@@ -27,12 +27,12 @@ def unavailable(status: str) -> dict[str, Any]:
 
 
 def _unsupported(count: int, effective_parameters: float) -> str | None:
-    if count < MINIMUM_OBSERVATIONS or count - effective_parameters < (
-        MINIMUM_DEGREES_OF_FREEDOM
-    ):
+    if count < MINIMUM_OBSERVATIONS:
         return "UNAVAILABLE_TOO_FEW_OBSERVATIONS"
     if effective_parameters > count / 2:
         return "UNAVAILABLE_PATH_TOO_FLEXIBLE"
+    if count - effective_parameters < MINIMUM_DEGREES_OF_FREEDOM:
+        return "UNAVAILABLE_TOO_FEW_OBSERVATIONS"
     return None
 
 
@@ -84,14 +84,17 @@ def linear_range(
 def bootstrap_range(
     fitted: np.ndarray,
     residuals: np.ndarray,
-    refit: Callable[[np.ndarray], float],
+    refit: Callable[[np.ndarray], np.ndarray],
     effective_parameters: float,
     periods_per_year: int,
     *,
     seed: str,
     selected: bool,
 ) -> dict[str, Any]:
-    """Moving-block residual bootstrap that re-runs the estimator on each draw."""
+    """Moving-block residual bootstrap that re-runs the estimator on each draw.
+
+    ``refit`` takes one return series per row and gives one intercept per row.
+    """
 
     count = len(residuals)
     reason = _unsupported(count, effective_parameters)
@@ -101,12 +104,13 @@ def bootstrap_range(
     centred = residuals - float(np.mean(residuals))
     generator = np.random.default_rng(int(seed[:16], 16))
     blocks = math.ceil(count / block)
-    estimate = refit(fitted + residuals)
-    draws = []
+    series = [fitted + residuals]
     for _ in range(RESAMPLES):
         starts = generator.integers(0, count - block + 1, size=blocks)
         index = (starts[:, None] + np.arange(block)).ravel()[:count]
-        draws.append(refit(fitted + centred[index]) - estimate)
+        series.append(fitted + centred[index])
+    intercepts = refit(np.stack(series))
+    draws = intercepts[1:] - intercepts[0]
     low, high = np.quantile(draws, (0.025, 0.975)) * periods_per_year
     return _available(
         "MOVING_BLOCK_RESIDUAL_BOOTSTRAP", float(low), float(high), selected

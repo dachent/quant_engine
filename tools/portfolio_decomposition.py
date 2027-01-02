@@ -191,6 +191,8 @@ class ModelDefinition:
     parsimony_tolerance: float
     estimator: str
     smoothness_candidates: tuple[float, ...]
+    # a pairing outside the strategy's own market, whose trading days differ
+    other_market: bool = False
 
 
 @dataclass(frozen=True)
@@ -436,6 +438,10 @@ def _model_definition(value: Mapping[str, Any], index: int) -> ModelDefinition:
         expected_keys.add("estimator")
     if "as_of_date" in value:
         expected_keys.add("as_of_date")
+    if "other_market" in value:
+        if value["other_market"] is not True:
+            raise DecompositionError(f"{name}.other_market must be true when present")
+        expected_keys.add("other_market")
     if estimator == "DYNAMIC_FLS":
         expected_keys.add("smoothness_candidates")
     _strict_keys(
@@ -534,6 +540,7 @@ def _model_definition(value: Mapping[str, Any], index: int) -> ModelDefinition:
         ),
         estimator=estimator,
         smoothness_candidates=smoothness,
+        other_market="other_market" in value,
     )
 
 
@@ -2837,6 +2844,41 @@ def _annualize_coefficient_standard_error(
     return periodic_standard_error * periods_per_year
 
 
+def _simplex_intercepts(
+    matrix: FloatArray, targets: FloatArray, ridge: float
+) -> FloatArray:
+    """``_fit``'s long-only intercept for many return series over one factor matrix.
+
+    The same problem solved for every row at once, with momentum.
+    """
+
+    centered = matrix - np.mean(matrix, axis=0)
+    quadratic = centered.T @ centered + ridge * np.eye(matrix.shape[1])
+    linear = (targets - np.mean(targets, axis=1, keepdims=True)) @ centered
+    lipschitz = max(2.0 * float(np.linalg.eigvalsh(quadratic)[-1]), 1e-12)
+    rows, factors = linear.shape
+    positions = np.arange(1, factors + 1, dtype=np.float64)
+    weights = np.full((rows, factors), 1.0 / factors)
+    point, momentum = weights, 1.0
+    for _ in range(20_000):
+        stepped = point - 2.0 * (point @ quadratic - linear) / lipschitz
+        # project each row on the simplex, as _project_simplex does for one
+        ordered = -np.sort(-stepped, axis=1)
+        cumulative = np.cumsum(ordered, axis=1) - 1.0
+        support = np.sum(ordered - cumulative / positions > 0.0, axis=1)
+        threshold = cumulative[np.arange(rows), support - 1] / support
+        updated = np.maximum(stepped - threshold[:, None], 0.0)
+        if float(np.max(np.abs(updated - weights))) <= 1e-10:
+            weights = updated
+            break
+        following = (1.0 + math.sqrt(1.0 + 4.0 * momentum * momentum)) / 2.0
+        point = updated + (momentum - 1.0) / following * (updated - weights)
+        weights, momentum = updated, following
+    else:
+        raise DecompositionError("constrained regression did not converge")
+    return cast(FloatArray, np.mean(targets - weights @ matrix.T, axis=1))
+
+
 def _static_alpha_range(
     matrix: FloatArray,
     target: FloatArray,
@@ -2850,9 +2892,7 @@ def _static_alpha_range(
         return alpha_range.bootstrap_range(
             predicted,
             target - predicted,
-            lambda drawn: (
-                _fit(matrix, drawn, constraint=constraint, ridge=ridge).intercept
-            ),
+            lambda series: _simplex_intercepts(matrix, series, ridge),
             matrix.shape[1] + 1.0,
             periods_per_year,
             seed=_data_digest(matrix, target),
@@ -3557,6 +3597,7 @@ def _factor_anchor_observations(
     bucket_receipts: list[dict[str, object]] = []
     rejected_bucket_receipts: list[dict[str, object]] = []
     assigned: set[date] = set()
+    unmatched_factor_day = False
     for left, right in zip(anchors, anchors[1:]):
         source_gap: tuple[Mapping[str, object], Mapping[str, object]] | None = None
         for prior_segment, next_segment in zip(
@@ -3685,9 +3726,35 @@ def _factor_anchor_observations(
                 continue
             if not bucket_intersects_target_scope:
                 continue
+            if model.other_market:
+                # the factor's market traded and the strategy's did not
+                unmatched_factor_day = True
+                rejected_bucket_receipts.append(
+                    {
+                        "factor_anchor": right.isoformat(),
+                        "prior_factor_anchor": left.isoformat(),
+                        "reason": "NO_TARGET_SESSION_OTHER_MARKET",
+                        "target_labels": [],
+                    }
+                )
+                continue
             raise DecompositionError(
                 f"factor anchor {right.isoformat()} has no admitted target labels"
             )
+        if unmatched_factor_day:
+            # this return spans the unmatched factor day too: pairing it with one
+            # factor period would misattribute it, so it is left out as well
+            unmatched_factor_day = False
+            assigned.update(labels)
+            rejected_bucket_receipts.append(
+                {
+                    "factor_anchor": right.isoformat(),
+                    "prior_factor_anchor": left.isoformat(),
+                    "reason": "TARGET_SPANS_UNMATCHED_FACTOR_DAY",
+                    "target_labels": [label.isoformat() for label in labels],
+                }
+            )
+            continue
         if policy.target_calendar == "SESSION_LABELLED":
             unscheduled = [day for day in off_schedule_days if left < day <= right]
             if unscheduled:

@@ -2551,7 +2551,10 @@ def build_bundle(
                 if source_key in lendable and _is_accepted_method_scope_non_applicable(
                     strategy_id, source_key, cell
                 ):
-                    assignments[source_key] = dict(lendable[source_key])
+                    assignments[source_key] = {
+                        **lendable[source_key],
+                        "other_market": True,
+                    }
         for source_key, source_plan in source_plans.items():
             universe_id = _text(source_plan.get("universe_id"), "source.universe_id")
             universe = universes.get(universe_id)
@@ -2772,6 +2775,11 @@ def build_bundle(
                 )
                 model_blueprints.append(
                     {
+                        **(
+                            {"other_market": True}
+                            if assignment.get("other_market")
+                            else {}
+                        ),
                         "as_of_date": model_as_of.isoformat(),
                         "constraint": constraint,
                         "cost_coverage": "INCOMPLETE",
