@@ -156,6 +156,8 @@ _PATH_STAGES = {
     "tools/release_measurements.py": [],
     _CORRELATION: ["analytics", "report", "panel"],
     "tools/portfolio_counted_producer.py": ["analytics", "report", "panel"],
+    # The 95% alpha ranges the decomposition writes.
+    "tools/portfolio_alpha_range.py": ["analytics", "report", "panel"],
     # The implementation reconciliation and return-attribution builders write the
     # two hash-bound contracts the report reads, and the report imports the
     # reconciliation module for the P123 policy evidence.  A change to either
