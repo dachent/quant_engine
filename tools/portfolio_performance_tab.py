@@ -106,12 +106,12 @@ _REQUIRED_PULL_BASE: Final[dict[str, Any]] = {
         "cutoff, so they are not a total-return series and are not used"
     ),
     "admission": "hash-bound input plus a place in CORE_BENCHMARKS and the plan manifest",
-    "approval": "the owner's direct approval of the pull",
+    "approval": "read-only price pull",
 }
 
 
 def required_pull(cutoff: Any) -> dict[str, Any]:
-    """The pull the owner must approve, ending at the build's cutoff.
+    """The pull that would close the gap, ending at the build's cutoff.
 
     An absent cutoff yields a null end date, which the verifier rejects.
 

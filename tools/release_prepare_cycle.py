@@ -6,7 +6,7 @@ other arguments, and ``--cutoff``.  Written under ``--out`` (normally the new wo
 file create-only:
 
   cycle-manifest.<name>.json
-  in/quantbase-rollback-<cutoff>.json           refused if the fund traded after the cutoff
+  in/quantbase-rollback-<cutoff>.json           the rows after the cutoff, which the ledger rolls back
   in/quantbase-position-closes-*                from the Yahoo pull
   in/account-financing-declaration-<cutoff>.json  previous facts, windows moved to the cutoff
   in/pred-spec-<mmdd>.json                      previous preparation spec on the new base bundle
@@ -15,7 +15,8 @@ file create-only:
   <previous capture folder, redated>/zero-financing/      (with ``--zero-financing``)
 
 Judgements are not made here.  The account facility facts, strategy evidence, admission policy and
-the owner's cutoff instruction are carried or passed in; a changed judgement is edited by the owner.
+the owner's cutoff instruction are carried or passed in.  Nothing here asks for a hand
+declaration or a ruling: an unexpected case warns, and the downstream checks state the gap.
 """
 
 from __future__ import annotations
@@ -101,31 +102,47 @@ class Cycle:
         return day
 
     def quantbase_rollback(self) -> None:
+        import provider_ledger as ledger
+
         folder = self.a.quantbase_csv
         title = _json(self.previous["quantbase_rollback"])["fund_title"]
-        with (folder / "account_activity.csv").open(encoding="utf-8-sig") as handle:
-            late = [
-                row
-                for row in csv.DictReader(handle)
-                if any(
-                    (v or "")[:10] > self.cutoff and (v or "")[4:5] == "-"
-                    for v in row.values()
-                )
-            ]
+        snapshot = self.snapshot_day()
+
+        def after(day: str) -> bool:
+            return bool(self.cutoff < day <= snapshot)
+
+        # Exactly the rows the ledger counts as after the cutoff; it rolls them back and
+        # refuses a roll-back that does not close.
         with (folder / "volatis_strategy_rebalance_history.csv").open(
             encoding="utf-8-sig"
         ) as handle:
-            late += [r for r in csv.DictReader(handle) if r["date"] > self.cutoff]
-        if late:
-            raise PrepareError(
-                f"quantbase traded after {self.cutoff}: declare the rollback by hand: {late[:2]}"
+            rebalances = [
+                {k: r[k].strip() for k in ("date", "symbol", "proportion")}
+                for r in csv.DictReader(handle)
+                if after(r["date"])
+            ]
+        activity = []
+        with (folder / "account_activity.csv").open(encoding="utf-8-sig") as handle:
+            for row in csv.DictReader(handle):
+                day = ledger.quantbase_activity_day(row)
+                if day is not None and after(day.isoformat()):
+                    activity.append(
+                        {
+                            k: str(row.get(k) or "").strip()
+                            for k in ("id", "activity_type", "symbol", "quantity")
+                        }
+                    )
+        if rebalances or activity:
+            print(
+                f"WARNING: quantbase traded after {self.cutoff}: rolling back "
+                f"{len(rebalances)} rebalance and {len(activity)} activity rows"
             )
         value = {
             "cutoff": self.cutoff,
-            "snapshot_day": self.snapshot_day(),
+            "snapshot_day": snapshot,
             "fund_title": title,
-            "rebalances": [],
-            "activity": [],
+            "rebalances": rebalances,
+            "activity": activity,
         }
         self.write(f"in/quantbase-rollback-{self.cutoff}.json", _dump(value))
 
@@ -173,9 +190,12 @@ class Cycle:
             if not windows:
                 continue
             if windows[-1]["end"] != before:
-                raise PrepareError(
-                    f"a window ends {windows[-1]['end']}, not {before}: declare it by hand"
+                # a closed window stays closed; days past it read as a gap downstream
+                print(
+                    f"WARNING: {role['sleeve_alias']}: window ends {windows[-1]['end']},"
+                    f" not {before}; not extended"
                 )
+                continue
             windows[-1]["end"] = self.cutoff
             if role["nav_authority"] == "STATEMENT":
                 role["evidence_ref"] += (
@@ -333,15 +353,20 @@ class Cycle:
         }
 
     def margin_balances(self, provider: str, account: str) -> dict[str, str]:
-        """Zero borrowing is the only case written; anything else is declared by hand."""
+        """The balance subject to interest the page shows.  A non-zero one is recorded
+        with a warning: the zero-financing rules then refuse to prove no borrowing."""
 
         page = self.a.zero_financing / f"{provider}-balances-{account}.txt"
         text = page.read_text(encoding="utf-8", errors="replace")
-        if not re.search(r"Balance Subject to Interest\s+\$0\.00(?!\d)", text):
+        found = re.search(r"Balance Subject to Interest\s+\$([\d,]+\.\d\d)(?!\d)", text)
+        if not found:
             raise PrepareError(
-                f"{page} shows no zero balance subject to interest: declare it by hand"
+                f"{page} shows no balance subject to interest: recapture"
             )
-        return {"margin_loan_balance": "0.00", "balance_subject_to_interest": "0.00"}
+        value = found[1].replace(",", "")
+        if value != "0.00":
+            print(f"WARNING: {provider} shows {value} subject to interest")
+        return {"margin_loan_balance": value, "balance_subject_to_interest": value}
 
     def driver_binding(self, provider: str) -> dict[str, str]:
         """This cutoff's capture-driver bundle, when the capture wrote one with a cash

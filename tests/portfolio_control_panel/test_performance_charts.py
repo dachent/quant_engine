@@ -190,7 +190,7 @@ def _payload() -> dict[str, Any]:
             {"strategy_id": "beta", "strategy_name": "Beta"},
         ],
         "hwm_governed_proof": {
-            "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+            "financial_acceptance": "CHECK_PENDING",
             "index_path": [
                 {"as_of": "2026-01-02", "index": "100"},
                 {"as_of": "2026-01-05", "index": "105"},
@@ -299,7 +299,7 @@ def test_value_chart_overlays_benchmark_dollars_and_fills_the_trailing_table(
     assert "SPXL, total return Unavailable" in trailing
     assert "daily series not admitted" in trailing
     readout = _plain(dom, "#perf-value-readout")
-    assert "candidate (pending owner acceptance)" in readout
+    assert "candidate (check pending)" in readout
     assert "$154" in readout
 
 

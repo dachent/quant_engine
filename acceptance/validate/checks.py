@@ -8727,12 +8727,12 @@ def _hwm_claims_acceptance(ctx: Context) -> bool:
     proof = _hwm_proof(ctx)
     return (
         proof is not None
-        and proof.get("financial_acceptance") == hwm_acceptance.OWNER_ACCEPTED
+        and proof.get("financial_acceptance") == hwm_acceptance.CHECK_PASSED
     )
 
 
 def _hwm_acceptance_gaps(ctx: Context) -> list[str]:
-    """E2 clears only when the owner's record, the gap bounds and the proof all agree
+    """E2 clears only when the reference series, the gap bounds and the proof all agree
     (acceptance/validate/hwm_acceptance.py); a non-empty list is why it does not."""
 
     root = (
@@ -8754,11 +8754,11 @@ def _hwm_acceptance_gaps(ctx: Context) -> list[str]:
         except ValueError:
             return None
 
-    record_raw = read_bytes("portfolio-hwm-owner-acceptance-v1.json")
+    record_raw = read_bytes("portfolio-hwm-accepted-series-v1.json")
     return hwm_acceptance.verify_acceptance(
         _hwm_proof(ctx),
         node(ctx.panel, "advisory", "hwm_candidate", "kpi", "missing_daily_points"),
-        read("portfolio-hwm-owner-acceptance-v1.json"),
+        read("portfolio-hwm-accepted-series-v1.json"),
         read("portfolio-hwm-gap-bounds-v1.json"),
         hashlib.sha256(record_raw).hexdigest() if record_raw is not None else None,
     )
@@ -8798,7 +8798,7 @@ def check_completeness(ctx: Context) -> Iterator[Finding]:
                 "hwm_numerical_status": status,
                 "reason": node(ctx.report, "hwm_summary", "hwm_numerical_reason"),
                 **(
-                    {"owner_acceptance_not_covering": acceptance_gaps}
+                    {"series_check_failures": acceptance_gaps}
                     if _hwm_claims_acceptance(ctx)
                     else {}
                 ),
@@ -9001,7 +9001,7 @@ def check_completeness(ctx: Context) -> Iterator[Finding]:
 # The only reasons under which a producer's NOT_LEVERED may narrow E8: the declaration
 # plus observed cash days showing no debit (tools/account_financing.classify).
 # Owner ruling (#894): a retirement account's interest-free settled debit (the producer's
-# INCIDENTAL_DEBIT / SETTLED_DEBIT_NO_INTEREST state, declared NONE_BY_ACCOUNT_TYPE) is not
+# INCIDENTAL_DEBIT / SETTLED_DEBIT_NO_INTEREST state, derived from interest-free days) is not
 # borrowing, so it leaves E8 scope like NOT_LEVERED: the one exception to the rule that an
 # INCIDENTAL_DEBIT account stays applicable.  Any other INCIDENTAL_DEBIT still does.
 _SETTLED_DEBIT_REASONS = frozenset({"SETTLED_DEBIT_NO_INTEREST"})

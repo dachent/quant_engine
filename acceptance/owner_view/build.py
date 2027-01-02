@@ -23,31 +23,27 @@ CHECKER_BUG = "CHECKER_BUG"
 BUILDER_NOT_WIRED = "BUILDER_NOT_WIRED"
 NOT_APPLICABLE = "NOT_APPLICABLE"
 ACCEPTED_BY_DESIGN = "ACCEPTED_BY_DESIGN"
-NEEDS_OWNER_DECISION = "NEEDS_OWNER_DECISION"
 
 OWNER_CLASSES = (
-    NEEDS_OWNER_DECISION,
     REAL_DATA_GAP,
     BUILDER_NOT_WIRED,
     ACCEPTED_BY_DESIGN,
     CHECKER_BUG,
     NOT_APPLICABLE,
 )
-# display order: stop first, then anything unclassified, then the six
+# display order: stop first, then anything unclassified, then the five.  No class asks the
+# owner anything: a refresh never waits on a ruling (a check warns instead).
 ORDER = (BLOCKER, UNCLASSIFIED, *OWNER_CLASSES)
 WORDS = {
     BLOCKER: "Wrong number: release stops",
     UNCLASSIFIED: "Unclassified: treat as a real problem",
-    NEEDS_OWNER_DECISION: "Needs your decision",
     REAL_DATA_GAP: "Real data gap",
     BUILDER_NOT_WIRED: "Not built or not wired",
     ACCEPTED_BY_DESIGN: "Accepted by design (owner record named)",
     CHECKER_BUG: "Checker bug (the rule is wrong)",
     NOT_APPLICABLE: "Does not apply",
 }
-REAL = frozenset(
-    {BLOCKER, UNCLASSIFIED, NEEDS_OWNER_DECISION, REAL_DATA_GAP, BUILDER_NOT_WIRED}
-)
+REAL = frozenset({BLOCKER, UNCLASSIFIED, REAL_DATA_GAP, BUILDER_NOT_WIRED})
 KIND_WORDS = {"real": "Real", "checker": "Checker", "accepted": "Accepted"}
 _REQUIRED = ("what", "fix", "who", "how_long")
 _TEMPLATE = re.compile(r"\{([A-Za-z0-9_.]+)\}")
@@ -88,7 +84,7 @@ def _entry_errors(position: int, entry: Any) -> list[str]:
         return [f"{label}: owner_view is not an object"]
     klass = block.get("owner_class")
     if klass not in OWNER_CLASSES:
-        return [f"{label}: owner_class {klass!r} is not one of the six"]
+        return [f"{label}: owner_class {klass!r} is not one of the five"]
     errors: list[str] = []
     if not isinstance(entry.get("defect"), str) or not entry["defect"].strip():
         errors.append(
@@ -108,21 +104,10 @@ def _entry_errors(position: int, entry: Any) -> list[str]:
     when = block.get("when", {})
     if not isinstance(when, Mapping) or not all(isinstance(k, str) for k in when):
         errors.append(f"{label}: when must be an object with string keys")
-    if "decision" in block and klass != NEEDS_OWNER_DECISION:
-        errors.append(f"{label}: only a NEEDS_OWNER_DECISION entry carries a decision")
+    if "decision" in block:
+        errors.append(f"{label}: no entry may ask the owner; warn from a check instead")
     if "owner_record" in block and not _text(block["owner_record"]):
         errors.append(f"{label}: owner_record must be non-blank text")
-    if klass == NEEDS_OWNER_DECISION:
-        decision = block.get("decision")
-        decision = decision if isinstance(decision, Mapping) else {}
-        options = decision.get("options")
-        if (
-            not isinstance(options, list)
-            or not _text(decision.get("question"))
-            or not 2 <= len(options) <= 3
-            or not all(_text(o) for o in options)
-        ):
-            errors.append(f"{label}: a decision needs a question and 2-3 options")
     if klass == ACCEPTED_BY_DESIGN and not (
         _text(block.get("owner_record")) and _iso(block.get("reviewed_on"))
     ):
@@ -275,7 +260,6 @@ def _item(
             "what_all": message or f"{finding.get('check_id')}: not classified yet.",
             "where": entity,
             "number_affected": "unknown",
-            "decision": None,
             "fix": "classify this finding in the register, or fix the cause",
             "who": "validator owner",
             "how_long": "unknown",
@@ -299,7 +283,6 @@ def _item(
         ),
         "where": _fill(str(block.get("where") or entity), facts),
         "number_affected": number,
-        "decision": block.get("decision"),
         "fix": _fill(block["fix"], facts),
         "who": block["who"],
         "how_long": block["how_long"],
@@ -484,7 +467,7 @@ def verdict(view: Mapping[str, Any]) -> str:
     head = (
         f"{view['source_findings']} validator rows became {len(view['items'])} items: "
         f"{c[UNCLASSIFIED]} unclassified (counted as real), "
-        f"{c[NEEDS_OWNER_DECISION]} need your decision, {c[REAL_DATA_GAP]} real data "
+        f"{c[REAL_DATA_GAP]} real data "
         f"gaps, {c[BUILDER_NOT_WIRED]} not built or wired, {c[ACCEPTED_BY_DESIGN]} "
         f"accepted by design, {c[CHECKER_BUG]} checker bugs, {c[NOT_APPLICABLE]} do not "
         "apply."
@@ -507,7 +490,6 @@ def _group(items: Sequence[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
             item["overdue"],
             item.get("owner_record"),
             item["since"],
-            json.dumps(item.get("decision"), sort_keys=True),
         )
         groups.setdefault(key, []).append(item)
     return list(groups.values())
@@ -538,12 +520,6 @@ def render_markdown(view: Mapping[str, Any]) -> str:
                 f"  - {first['real_or_checker'].capitalize()}. Fix: {first['fix']} "
                 f"({first['who']}; {first['how_long']})"
             )
-            decision = first.get("decision")
-            if decision:
-                options = " / ".join(
-                    f"({chr(97 + n)}) {o}" for n, o in enumerate(decision["options"])
-                )
-                lines.append(f"  - Decision: {decision['question']} {options}")
             if first.get("owner_record"):
                 lines.append(f"  - Owner record: {first['owner_record']}")
             ids = first["ref"]

@@ -15158,7 +15158,7 @@ def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
 
     proof = _qc1p_governed_proof(monkeypatch)
     assert proof["status"] == "AVAILABLE"
-    assert proof["financial_acceptance"] == "PENDING_OWNER_ACCEPTANCE"
+    assert proof["financial_acceptance"] == "CHECK_PENDING"
     summary = {
         "hwm_numerical_status": "UNAVAILABLE",
         "hwm_numerical_reason": "MISSING_DAILY_POINT_CAN_HIDE_PEAK",
@@ -15190,7 +15190,7 @@ def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
         "drawdown": format(
             Decimal(proof["current_drawdown"]).quantize(Decimal("0.0001")), "f"
         ),
-        "label": "Governed PORT-HWM-4 candidate, pending owner acceptance",
+        "label": "Governed PORT-HWM-4 candidate, check not passed",
         "perimeter": "SYSTEMATIC_EX_RESERVE",
         "return_basis": proof["return_basis"],
         "index_points": len(path),
@@ -15214,7 +15214,7 @@ def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
     assert panel._hwm_candidate(proof, summary)["kpi"]["missing_daily_points"] == []
 
     assert candidate == {
-        "status": "CANDIDATE_PENDING_OWNER_ACCEPTANCE",
+        "status": "CANDIDATE_CHECK_PENDING",
         "policy_id": "PORT-HWM-4",
         "current_drawdown": proof["current_drawdown"],
         "maximum_drawdown": proof["maximum_drawdown"],
@@ -15222,11 +15222,11 @@ def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
         "current_hwm": proof["current_hwm"],
         "complete_through": proof["complete_through"],
         "evaluated_on": proof["evaluated_on"],
-        "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+        "financial_acceptance": "CHECK_PENDING",
         "not_accepted_reason": "MISSING_DAILY_POINT_CAN_HIDE_PEAK",
         "not_accepted_register": "E2",
         "receipt_sha256": proof["receipt_sha256"],
-        "label": "Governed PORT-HWM-4 candidate, pending owner acceptance",
+        "label": "Governed PORT-HWM-4 candidate, check not passed",
     }
 
 
@@ -15275,7 +15275,7 @@ def test_the_built_panel_publishes_the_candidate_and_leaves_the_status_alone(
     data = _candidate_data(candidate)
 
     published = data["advisory"]["hwm_candidate"]
-    assert published["status"] == "CANDIDATE_PENDING_OWNER_ACCEPTANCE"
+    assert published["status"] == "CANDIDATE_CHECK_PENDING"
     assert published["current_index"] == proof["current_index"]
     assert published["maximum_drawdown"] == proof["maximum_drawdown"]
     assert published["not_accepted_reason"] is None

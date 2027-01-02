@@ -101,10 +101,8 @@ def test_risk_kpi_shows_the_candidate_pending_acceptance_with_the_reason(
     # F1: the big number is the current index and says so; the HWM keeps its own label
     assert "Systematic index, current 143.7000" in kpis
     assert "Systematic HWM 143.7000" not in kpis
-    assert "pending owner acceptance" in kpis
-    assert (
-        "HWM 150.0000 (pending owner acceptance)" in kpis and "drawdown -5.00%" in kpis
-    )
+    assert "check pending" in kpis
+    assert "HWM 150.0000 (check pending)" in kpis and "drawdown -5.00%" in kpis
     assert "150.0000" not in kpis.split("HWM 150.0000")[0]
     assert "703 daily points" in kpis
     assert "Missing daily points: Robuxio Jan 27, 2026" in kpis
@@ -144,7 +142,7 @@ def test_risk_kpi_without_the_kpi_block_reads_the_candidate_fields(
     )
 
     kpis = _flat(dom, "#risk-kpis")
-    assert "Systematic index, current " in kpis and "pending owner acceptance" in kpis
+    assert "Systematic index, current " in kpis and "check pending" in kpis
 
 
 def _alpha_series(context: dict[str, Any] | None, net_status: str) -> dict[str, Any]:
@@ -386,7 +384,7 @@ def test_hwm_acceptance_wording_is_the_payloads_own_state_not_a_literal(
 
     assert "candidate shown, held for sign off" in kpis
     assert "GOVERNED REAL DATA \u2014 HELD FOR SIGN OFF" in card
-    assert "pending owner acceptance" not in (kpis + card).lower()
+    assert "check pending" not in (kpis + card).lower()
 
 
 def test_strategy_rows_carry_the_producers_return_scope_label(tmp_path: Path) -> None:
