@@ -40,6 +40,7 @@ from quant_engine.portfolio_ledger.value_basis_bounds import (
 )
 from build_sleeve_account_facts import NO_STATEMENT_WEEKDAYS
 import strategy_basis
+from portfolio_alpha_range import single_factor_range
 from portfolio_report import (
     ReportValidationError,
     fees_status_for_cost,
@@ -877,6 +878,19 @@ def _comparison_metrics(
     return {
         "account_cumulative_return": _decimal_text(account_cumulative),
         "active_return_annualized": _decimal_text(active_return),
+        # the intercept of the same one-factor regression the beta comes from
+        "alpha_annualized": _decimal_text(
+            None
+            if beta is None
+            else (
+                statistics.fmean(account_values)
+                - beta * statistics.fmean(reference_values)
+            )
+            * periods_per_year
+        ),
+        "alpha_range_95": single_factor_range(
+            account_values, reference_values, periods_per_year
+        ),
         "beta": _decimal_text(beta),
         "correlation": _decimal_text(correlation),
         "cumulative_gap": _decimal_text(account_cumulative - reference_cumulative),

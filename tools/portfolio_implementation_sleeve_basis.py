@@ -770,6 +770,8 @@ def strategy_block(
         "account_cumulative_return": metrics["account_cumulative_return"],
         "account_minus_model_cumulative": metrics["account_minus_model_cumulative"],
         "annualized_tracking_error": metrics["annualized_tracking_error"],
+        "alpha_to_model_annualized": metrics["alpha_to_model_annualized"],
+        "alpha_to_model_range_95": metrics["alpha_to_model_range_95"],
         "beta_to_model": metrics["beta_to_model"],
         "daily_return_correlation": metrics["daily_return_correlation"],
         "down_capture": metrics["down_capture"],

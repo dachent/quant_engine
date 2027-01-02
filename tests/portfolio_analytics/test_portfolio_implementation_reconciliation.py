@@ -1534,6 +1534,8 @@ def test_relative_metrics_output_shape_is_the_sealed_v1_shape() -> None:
     assert set(result) == {
         "account_cumulative_return",
         "account_minus_model_cumulative",
+        "alpha_to_model_annualized",
+        "alpha_to_model_range_95",
         "annualized_tracking_error",
         "beta_to_model",
         "daily_return_correlation",

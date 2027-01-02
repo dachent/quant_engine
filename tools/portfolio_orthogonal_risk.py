@@ -186,10 +186,30 @@ class _Refusal(Exception):
     """A row that cannot be attributed; carries the named reason."""
 
 
+def _attribution(series: Mapping[str, Any]) -> Any:
+    """The row's receipt; a fit that failed the holdout test keeps it under detail."""
+
+    if series.get("status") == "DIAGNOSTIC_ONLY":
+        detail = series.get("diagnostic_detail") or {}
+        return detail.get("orthogonal_attribution")
+    return series.get("orthogonal_attribution")
+
+
+def _flags(series: Mapping[str, Any]) -> list[str]:
+    """Why a row is shown with a warning and left out of the roll-up."""
+
+    flags = []
+    if series.get("status") == "DIAGNOSTIC_ONLY":
+        flags.append("MODEL_FAILED_HOLDOUT_TEST")
+    if series.get("out_of_market"):
+        flags.append("FACTOR_SET_BUILT_FOR_ANOTHER_MARKET")
+    return flags
+
+
 def _train_rows(
     series: Mapping[str, Any],
 ) -> tuple[list[str], list[Fraction], list[Fraction], dict[str, list[Fraction]]]:
-    attribution = series["orthogonal_attribution"]
+    attribution = _attribution(series)
     association = series.get("interval_association")
     if not isinstance(association, Mapping):
         raise _Refusal("INTERVAL_ASSOCIATION_ABSENT")
@@ -267,7 +287,7 @@ def _closure(
 def _check_published(
     series: Mapping[str, Any], parts: Mapping[str, Any], count: int
 ) -> None:
-    attribution = series["orthogonal_attribution"]
+    attribution = _attribution(series)
     budget = attribution["train_fitted_risk_budget"]
     limit = AGREEMENT_TOLERANCE * parts["total"]
     published_euler = budget["euler_allocations"]
@@ -340,6 +360,8 @@ def _number(value: Any) -> float | None:
 
 def _alpha_block(series: Mapping[str, Any]) -> dict[str, Any]:
     alpha = series.get("alpha")
+    if series.get("status") == "DIAGNOSTIC_ONLY":
+        alpha = (series.get("diagnostic_detail") or {}).get("alpha")
     if not isinstance(alpha, Mapping):
         return {
             "net": None,
@@ -360,6 +382,7 @@ def _alpha_block(series: Mapping[str, Any]) -> dict[str, Any]:
             )
     return {
         "net": _number(net),
+        "range_95": alpha.get("range_95"),
         "se": _number(error),
         "t": t_stat,
         "t_status": status,
@@ -403,7 +426,7 @@ def _unavailable_reason(series: Mapping[str, Any]) -> str | None:
         if isinstance(reasons, list) and reasons:
             return str(reasons[0])
         return f"SERIES_{series.get('status')}"
-    attribution = series.get("orthogonal_attribution")
+    attribution = _attribution(series)
     if not isinstance(attribution, Mapping):
         return "ORTHOGONAL_ATTRIBUTION_NOT_PUBLISHED"
     if attribution.get("status") != "AVAILABLE":
@@ -439,6 +462,8 @@ def _cell(
             coverage = series.get("coverage") or {}
             diagnostics = series["diagnostics"]
             holdout = diagnostics.get("holdout") or {}
+            if _flags(series):
+                cell["flags"] = _flags(series)
             cell.update(
                 {
                     "status": "AVAILABLE",
@@ -690,6 +715,11 @@ def _iter_rows(
     rows: list[tuple[Mapping[str, Any], str, Mapping[str, Any]]] = []
     for lens in lenses or []:
         surfaces = lens.get("surfaces") or {}
+        if not surfaces:
+            # a lens without surfaces still has fitted rows
+            for series in lens.get("series") or []:
+                dynamic = series.get("estimator") == "DYNAMIC_FLS"
+                rows.append((lens, "DYNAMIC_FLS" if dynamic else "STATIC", series))
         for surface in sorted(surfaces):
             for series in surfaces[surface].get("series") or []:
                 rows.append((lens, surface, series))
@@ -727,11 +757,16 @@ def build_orthogonal_risk_attribution(data: Mapping[str, Any]) -> dict[str, Any]
             available = [
                 (cell, arrays_by_cell[_key(cell)])
                 for cell in members
-                if cell["status"] == "AVAILABLE"
+                if cell["status"] == "AVAILABLE" and not cell.get("flags")
             ]
             if not available:
                 continue
-            unavailable = [cell for cell in members if cell["status"] != "AVAILABLE"]
+            # a flagged fit has its own cell but never enters the roll-up
+            unavailable = [
+                {**cell, "reason": cell["flags"][0]} if cell.get("flags") else cell
+                for cell in members
+                if cell["status"] != "AVAILABLE" or cell.get("flags")
+            ]
             aggregates.append(
                 _aggregate(
                     available,
@@ -941,6 +976,7 @@ def _verify_aggregate(
         cell
         for cell in cells
         if cell["status"] == "AVAILABLE"
+        and not cell.get("flags")
         and (cell["lens_id"], cell["source_key"], cell["surface"])
         == (aggregate["lens_id"], aggregate["source_key"], aggregate["surface"])
         and cell["series_id"] in ids

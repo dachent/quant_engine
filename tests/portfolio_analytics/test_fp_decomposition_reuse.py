@@ -529,6 +529,9 @@ def test_decomposition_input_key_binds_consumed_methodology_and_helper_bytes(
     identity = decomposition._consumed_producer_identity()
     assert decomposition._input_key(spec, source_root) == key
     assert identity == {
+        "alpha_range": hashlib.sha256(
+            Path(decomposition.alpha_range.__file__).read_bytes()
+        ).hexdigest(),
         "canonical_json": hashlib.sha256(
             Path(decomposition.canonical_json_bytes.__code__.co_filename).read_bytes()
         ).hexdigest(),

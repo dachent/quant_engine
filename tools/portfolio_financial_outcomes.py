@@ -239,6 +239,7 @@ def _displayed_alpha_alternatives(
                 and isinstance(context, Mapping)
                 and context.get("status") == "AVAILABLE"
                 and row.get("status") in {"AVAILABLE", "DIAGNOSTIC_ONLY"}
+                and not row.get("out_of_market")
             ):
                 found.append(
                     {

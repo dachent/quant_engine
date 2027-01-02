@@ -30,6 +30,8 @@ from quant_engine.core import (
     stage_generation,
 )
 from quant_engine.core.contracts import canonical_json_bytes
+import numpy as np
+from portfolio_alpha_range import linear_range
 
 
 BUILDER_VERSION: Final = "0.1.0"
@@ -248,6 +250,13 @@ def _metrics(
         else _mean(residuals) / residual_std * annual_root
     )
     return {
+        "residual_alpha_range_95": linear_range(
+            np.full(len(residuals), 1.0 / len(residuals)),
+            np.array(residuals, dtype=np.float64) - float(_mean(residuals)),
+            1.0,
+            periods_per_year,
+            selected=False,
+        ),
         "annualized_descriptive_residual_alpha": _decimal_text(
             _mean(residuals) * Decimal(periods_per_year)
         ),

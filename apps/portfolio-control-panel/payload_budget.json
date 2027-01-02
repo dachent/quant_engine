@@ -1,12 +1,12 @@
 {
   "basis": "committed_bytes is the measured figure of each block as last raised, and the base of the code ceiling (1.5 x, acceptance/validate/payload_rule.py). Block limits are the reviewed floor: measured + 1 percent rounded up to 1000 B, or up to measured + 5 percent where a justification below records a deliberate raise (release F1, carrier 9: every block re-raised with tools/panel_payload_size.py --raise-all --margin 0.05 on the F1 candidate 6a6bdb2e, so every block carries 5 percent). The physical floors carry at least 5 percent of the limit as headroom over the F1 figures (history entry 6a6bdb2e). Weekly growth is NOT edited here: lint.payload_size computes each limit from the previous committed release (#893), but that relative rule never goes below these floors and never above the ceiling. Raise a floor only by rerunning tools/panel_payload_size.py --raise-all in the change that deliberately grows a block.",
   "committed_bytes": {
-    "total_physical": 438043661,
-    "index_html": 50371122,
-    "dashboard_data_json": 288439398,
-    "dashboard_data_js": 45776547,
+    "total_physical": 605771579,
+    "index_html": 82241528,
+    "dashboard_data_json": 451078114,
+    "dashboard_data_js": 71881347,
     "blocks": {
-      "decomposition_lenses": 222984833,
+      "decomposition_lenses": 370471567,
       "weekly_returns": 35390805,
       "leverage_disclosures": 36747331,
       "factor_analysis": 2729839,
@@ -19,7 +19,7 @@
       "strategies": 179502,
       "hwm_governed_proof": 128894,
       "performance_tab": 393204,
-      "orthogonal_risk_attribution": 169425,
+      "orthogonal_risk_attribution": 270904,
       "strategy_underwriting": 90483,
       "model_vs_actual": 246334,
       "account_summary": 4934,
@@ -62,7 +62,7 @@
     }
   },
   "blocks": {
-    "decomposition_lenses": 234135000,
+    "decomposition_lenses": 374177000,
     "weekly_returns": 37161000,
     "leverage_disclosures": 38585000,
     "factor_analysis": 2867000,
@@ -75,7 +75,7 @@
     "strategies": 189000,
     "hwm_governed_proof": 136000,
     "performance_tab": 413000,
-    "orthogonal_risk_attribution": 172000,
+    "orthogonal_risk_attribution": 274000,
     "strategy_underwriting": 96000,
     "model_vs_actual": 259000,
     "account_summary": 6000,
@@ -140,10 +140,10 @@
   "unlisted_block_max_bytes": 50000,
   "other_blocks_max_bytes": 400000,
   "physical": {
-    "total_bytes": 442425000,
-    "index_html_bytes": 53169000,
-    "dashboard_data_json_bytes": 321282000,
-    "dashboard_data_js_bytes": 50764000
+    "total_bytes": 636061000,
+    "index_html_bytes": 86354000,
+    "dashboard_data_json_bytes": 473633000,
+    "dashboard_data_js_bytes": 75476000
   },
   "fixture": {
     "basis": "performance_tab built from the eight-week panel of tests/portfolio_control_panel/test_performance_tab.py measured 9549 B at R2 (schema 2) and 15898 B on r21-integration (schema 3: union grid, benchmark series); guards block shape in CI, where no real generation exists",
@@ -2546,6 +2546,56 @@
           "after": 25714,
           "previous_limit": 30000,
           "limit": 26000
+        }
+      }
+    },
+    {
+      "generation": "8cb1f704a5aa6626233585208b4ebab8a4883eda50571c5ec8da07dde7610b55",
+      "margin": 0.01,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "decomposition_lenses": {
+          "before": 222984833,
+          "after": 370471567,
+          "previous_limit": 234135000,
+          "limit": 374177000
+        },
+        "orthogonal_risk_attribution": {
+          "before": 169425,
+          "after": 270904,
+          "previous_limit": 172000,
+          "limit": 274000
+        }
+      }
+    },
+    {
+      "generation": "8cb1f704a5aa6626233585208b4ebab8a4883eda50571c5ec8da07dde7610b55",
+      "margin": 0.05,
+      "reason": "flagged and other-market regressions are fitted, orthogonalized and ranged: 175 lens rows with fits against 80",
+      "physical": {
+        "total_bytes": {
+          "before": 438043661,
+          "after": 605771579,
+          "previous_limit": 442425000,
+          "limit": 636061000
+        },
+        "index_html_bytes": {
+          "before": 50371122,
+          "after": 82241528,
+          "previous_limit": 53169000,
+          "limit": 86354000
+        },
+        "dashboard_data_json_bytes": {
+          "before": 288439398,
+          "after": 451078114,
+          "previous_limit": 321282000,
+          "limit": 473633000
+        },
+        "dashboard_data_js_bytes": {
+          "before": 45776547,
+          "after": 71881347,
+          "previous_limit": 50764000,
+          "limit": 75476000
         }
       }
     }

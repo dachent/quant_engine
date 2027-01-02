@@ -4311,6 +4311,7 @@
         "surface": { "type": "string", "minLength": 1 },
         "series_id": { "type": "string", "minLength": 1 },
         "status": { "const": "AVAILABLE" },
+        "flags": { "type": "array", "items": { "enum": ["MODEL_FAILED_HOLDOUT_TEST", "FACTOR_SET_BUILT_FOR_ANOTHER_MARKET"] } },
         "window": {
           "type": "object",
           "additionalProperties": false,
@@ -4339,6 +4340,7 @@
               "required": ["net", "se", "t", "t_status"],
               "properties": {
                 "net": { "$ref": "#/$defs/orthorisk_num" },
+                "range_95": { "type": ["object", "null"] },
                 "se": { "$ref": "#/$defs/orthorisk_num" },
                 "t": { "$ref": "#/$defs/orthorisk_num" },
                 "t_status": { "type": "string", "minLength": 1 }
@@ -5019,6 +5021,13 @@
             "null"
           ]
         },
+        "benchmark_alpha_range_95": {"type": ["object", "null"]},
+        "benchmark_alpha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "benchmark_beta": {
           "type": [
             "string",
@@ -5154,6 +5163,13 @@
           ]
         },
         "provider_information_ratio": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_alpha_range_95": {"type": ["object", "null"]},
+        "provider_alpha": {
           "type": [
             "string",
             "null"
