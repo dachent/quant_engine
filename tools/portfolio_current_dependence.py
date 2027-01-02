@@ -336,6 +336,62 @@ def _accepted_spans(
     return result
 
 
+def _history_spans(
+    coverage_content: bytes, policy: Mapping[str, Any], complete_through: date
+) -> tuple[dict[str, list[dict[str, str]]], list[str]]:
+    """The accepted spans of the history coverage, and the ones it cannot supply.
+
+    ``epoch_hpr_receipts`` is the authority the weekly returns already compound: daily
+    path times spans is the epoch return.  A series whose receipt does not close that
+    way has a span missing, which is named rather than guessed.
+    """
+
+    series = {
+        str(row["strategy_id"]): str(row["series_id"])
+        for row in _objects(policy.get("series"), "dependence policy series")
+    }
+    coverage = _json_bytes(coverage_content, "history coverage")
+    result: dict[str, list[dict[str, str]]] = {}
+    missing: list[str] = []
+    for item in _objects(coverage.get("epoch_hpr_receipts", []), "epoch HPR receipts"):
+        series_id = series.get(str(item.get("strategy_id")))
+        if series_id is None or item.get("evidence_layer") != "ACCOUNT_LIVE":
+            continue
+        receipt = _object(item.get("receipt"), "epoch HPR receipt")
+        spans = [
+            {
+                "end_date": _day(raw.get("span_end_date"), "span end").isoformat(),
+                "return": _text(raw.get("return"), "span return"),
+                "start_date": _day(
+                    raw.get("span_start_date"), "span start"
+                ).isoformat(),
+            }
+            for raw in _objects(receipt.get("span_return_receipts"), "span receipts")
+        ]
+        with localcontext() as context:
+            context.prec = 50
+            wealth = 1 + Decimal(str(receipt.get("daily_cumulative_return")))
+            for span in spans:
+                wealth *= 1 + Decimal(span["return"])
+            gap = wealth - 1 - Decimal(str(receipt.get("epoch_cumulative_return")))
+        if not abs(gap) <= Decimal("1e-18"):
+            missing.append(
+                f"{series_id}: the accepted spans do not reproduce the epoch return"
+            )
+            continue
+        for span in spans:
+            if span["end_date"] > complete_through.isoformat():
+                missing.append(
+                    f"{series_id}: the span {span['start_date']} to {span['end_date']} "
+                    "ends after the data cutoff"
+                )
+            else:
+                result.setdefault(series_id, []).append(span)
+    for series_spans in result.values():
+        series_spans.sort(key=lambda span: span["start_date"])
+    return result, missing
+
+
 def _selected_input_authority(selected: Mapping[str, Path]) -> dict[str, Any]:
     ledger_root = selected["provider_ledger_generation_root"]
     manifest = _regular_file(
@@ -1685,6 +1741,14 @@ def build_source(
             evaluated_on=evaluated_on,
             selected=selected,
         )
+    unrecovered_spans: list[str] = []
+    # An explicitly selected receipt wins; otherwise the history says what the spans are.
+    if selected is not None and "accepted_return_spans_path" not in selected:
+        accepted_spans, unrecovered_spans = _history_spans(
+            history_coverage_content, policy, complete_through
+        )
+        for item in unrecovered_spans:
+            print(f"WARNING: accepted return span missing: {item}", file=sys.stderr)
     policy = _restated_policy(policy, projection, accepted_spans)
     policy_series = _objects(policy.get("series"), "dependence policy series")
     unknown_span_series = set(accepted_spans) - {
@@ -1954,6 +2018,7 @@ def build_source(
         "schema_version": 2 if selected_authority is not None else SCHEMA_VERSION,
         "spec_sha256": _sha256(spec_content),
         "spec_size_bytes": len(spec_content),
+        **({"unrecovered_spans": unrecovered_spans} if unrecovered_spans else {}),
         "returns_sha256": _sha256(returns_content),
         "returns_size_bytes": len(returns_content),
         "segments_sha256": _sha256(segments_content),
