@@ -11,7 +11,7 @@
       "leverage_disclosures": 36747331,
       "factor_analysis": 2729839,
       "account_manifest": 1891180,
-      "invested_capital": 1083905,
+      "invested_capital": 1180217,
       "positions": 269765,
       "dependence_modes": 288091,
       "dependence_analysis": 141980,
@@ -47,13 +47,13 @@
       "meta": 6448,
       "observation_windows": 3452,
       "panel_schema_version": 2,
-      "performance": 61649,
+      "performance": 81042,
       "portfolio_mwr_annualised": 456,
       "portfolio_twr_cumulative": 1278,
       "position_snapshots": 336,
       "provenance": 11471,
       "provider_counts": 63,
-      "reconciliation_checks": 3085,
+      "reconciliation_checks": 4005,
       "replication_analysis": 1557,
       "strategy_basis_disclosure": 7771,
       "vendor_gap_fills": 1399,
@@ -67,7 +67,7 @@
     "leverage_disclosures": 38585000,
     "factor_analysis": 2867000,
     "account_manifest": 1986000,
-    "invested_capital": 1139000,
+    "invested_capital": 1193000,
     "positions": 284000,
     "dependence_modes": 303000,
     "dependence_analysis": 150000,
@@ -103,13 +103,13 @@
     "meta": 7000,
     "observation_windows": 4000,
     "panel_schema_version": 1000,
-    "performance": 65000,
+    "performance": 82000,
     "portfolio_mwr_annualised": 1000,
     "portfolio_twr_cumulative": 2000,
     "position_snapshots": 1000,
     "provenance": 13000,
     "provider_counts": 1000,
-    "reconciliation_checks": 4000,
+    "reconciliation_checks": 5000,
     "replication_analysis": 2000,
     "strategy_basis_disclosure": 30000,
     "vendor_gap_fills": 2000,
@@ -117,9 +117,12 @@
     "context_pack": 80000
   },
   "justifications": {
+    "invested_capital": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 1180217 B against 1083905 B committed (+96312 B; 1093236 B on the same inputs before the change). Events grow from 84 to 214 rows because each change of the broker margin debit is now a stated transfer out of the sleeve's own capital; without them borrowed money reads as owner money. Limit = measured + 1%, rounded up to 1000 B.",
+    "reconciliation_checks": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 4005 B against 3085 B: one added check, account-equity-equals-sleeve-sum, with its per-account mismatch amounts and closed funds held outside the account value. Limit = measured + 1%, rounded up to 1000 B.",
+    "strategy_basis_disclosure": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 25714 B against 7640 B before the change (+18074 B): the money block holds the shared account's daily equity and flows and each sleeve's daily loan, which the Dollars view, the borrowed line and the sleeve-sum tie read. Limit 30000 B.",
     "limitations": "R2.2 e78cb9f2 measured 12677 B against 11121 B at the B-integration measure (+1556 B) and 11056 B on the R2.1 panel. All growth is four existing limitation entries that now state the sleeve basis of p123-ai-factor, no entry is added and none is duplicated: flow timing bounds +527 B (the parent-account series its row is restated from), HWM member series +330 B (the sleeve series start and the days it carries no value), product perimeter +303 B (sleeve gains and entry-day differences), sleeve capital basis +461 B (gross allocations and margin-funded allocations). These disclose what changed under the restatement; trimming was declined. Limit = measured + 1%, rounded up to 1000 B by tools/panel_payload_size.py --raise-block limitations. F1 re-measure (carrier 9): F1 candidate 6a6bdb2e (qe-r3 world-F1, G2 preflight) measures 17869 B against 10752 B committed (+7117 B, +66%) in 68 entries. The growth is entries the F1 provider ledger bundle makes true: per-account ledger-closure and accepted-versus-proven statements (IBKR flow tie-out, Quantbase holdings snapshot at cutoff, Schwab empty position set), per-account counts of provider-ledger flows and transactions left out for lack of a strategy attribution, per-provider source-clock lines, and governed declarations (CAPTURED_NOT_ADMITTED, EXCLUDED_BY_RULING). No entry is duplicated; trimming was declined because each states a limit of the figures. Limit = measured + 5%, rounded up to 1000 B by tools/panel_payload_size.py --raise-block limitations.",
     "strategies": "int14 panel measured 177527 B against 175089 B at A5 (+2438 B, +1.4%) on the same inputs; no row or field was added in the int14 diff. The release B staged panel 8ee4e52c measures 177519 B (-8 B against int14), so the figure holds; this text does not claim anything about fields added by later code. Limit = measured + 1%, rounded up to 1000 B.",
-    "performance": "New top-level block (distinct from performance_tab) carried since R2: 54048 B on R2 b216a53e, 54055 B on R2.1. It was unlisted and sat 4 KB over the 50000 B unlisted-block threshold, so the checker flagged it on every generation. Within 7 B between R2 and R2.1. Limit = committed + 3%, rounded up to 1000 B.",
+    "performance": "New top-level block (distinct from performance_tab) carried since R2: 54048 B on R2 b216a53e, 54055 B on R2.1. It was unlisted and sat 4 KB over the 50000 B unlisted-block threshold, so the checker flagged it on every generation. Within 7 B between R2 and R2.1. Limit = committed + 3%, rounded up to 1000 B. Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 81042 B against 61661 B on the same inputs before the change (+19381 B): the series of the sleeves that shared the margin account are restated on equity. Limit = measured + 1%, rounded up to 1000 B.",
     "performance_tab": "R2.1 re-measure 381004 B (schema 3: union grid, flow-matched benchmarks), against 375785 B on the r21-integration panel the previous limit was cut from. The limit is re-cut at committed + 3% (393000 B, was 388000 B at 98.2% of committed) so the block has the same headroom every other block has.",
     "weekly_returns": "R2.1 re-measure 27773144 B against 27317555 B at R2 (+1.7%). Per-observation series are the block this budget exists to watch, so the limit is re-cut at committed + 3% (28607000 B, was 28138000 B at 97.4% of committed); further growth needs its own reason. Raised for the monthly and annual returns tab (cutoff 2026-12-18 refresh, owner-approved 2026-12-20): month and year returns are additive period_returns per series plus period_axes, estimated +6.8 MB (+24%) on a 27.3 MB real weekly payload, about 34.8 MB; no series or observation is duplicated and trimming was declined because the months and years are the requested disclosure. Limit set to the estimate + about 3%, rounded to 1000 B (36000000 B), and to be re-cut with tools/panel_payload_size.py --raise-block weekly_returns once the real build is measured.",
     "strategy_underwriting": "int14 panel measured 89805 B against 84723 B at A5 (+5082 B, +6.0%), all in rows (83799 -> 88881 B) with no row or field added in the int14 diff; the cause is data in the same inputs. The release B staged panel 8ee4e52c measures 89814 B (+9 B against int14); this text does not claim anything about fields added by later code. Limit = measured + 1%, rounded up to 1000 B.",
@@ -2491,6 +2494,45 @@
           "after": 2619,
           "previous_limit": 2000,
           "limit": 3000
+        }
+      }
+    },
+    {
+      "generation": "3535c2b26bc49051901c05a4b9f23bc40f86759d1868c1fa35758c849e8a38c6",
+      "margin": 0.01,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "invested_capital": {
+          "before": 1083905,
+          "after": 1180217,
+          "previous_limit": 1139000,
+          "limit": 1193000
+        }
+      }
+    },
+    {
+      "generation": "3535c2b26bc49051901c05a4b9f23bc40f86759d1868c1fa35758c849e8a38c6",
+      "margin": 0.01,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "performance": {
+          "before": 61649,
+          "after": 81042,
+          "previous_limit": 65000,
+          "limit": 82000
+        }
+      }
+    },
+    {
+      "generation": "3535c2b26bc49051901c05a4b9f23bc40f86759d1868c1fa35758c849e8a38c6",
+      "margin": 0.01,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "reconciliation_checks": {
+          "before": 3085,
+          "after": 4005,
+          "previous_limit": 4000,
+          "limit": 5000
         }
       }
     }

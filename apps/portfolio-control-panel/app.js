@@ -3252,19 +3252,22 @@
     const periods = keys.map((key) => periodHeading(key));
     const years = selectedPeriod === "month" ? [...new Set(periods.map((period) => period.slice(0, 4)))] : [];
     const yearSum = (cells, year) => [...cells].filter(([period]) => period.startsWith(year)).reduce((sum, [, value]) => sum + value, 0);
+    const yearCell = (cells, year) => `<td class="numeric">${[...cells.keys()].some((period) => period.startsWith(year)) ? currency(yearSum(cells, year)) : "—"}</td>`;
     const totals = new Map();
     const body = names.map(([id, name]) => {
       const cells = money.strategies.get(id);
       const pnl = new Map([...cells].map(([period, cell]) => [period, cell.pnl]));
       pnl.forEach((value, period) => totals.set(period, (totals.get(period) || 0) + value));
-      return `<tr><th scope="row"><span class="cell-primary">${safe(name)}</span></th>${periods.map((period) => `<td>${cells.has(period) ? `<button type="button" class="weekly-cell ${pnl.get(period) < 0 ? "is-negative" : "is-positive"}" data-money-strategy="${safe(id)}" data-money-key="${safe(period)}">${currency(pnl.get(period))}</button>` : "—"}</td>`).join("")}${years.map((year) => `<td class="numeric">${currency(yearSum(pnl, year))}</td>`).join("")}</tr>`;
+      return `<tr><th scope="row"><span class="cell-primary">${safe(name)}</span></th>${periods.map((period) => `<td>${cells.has(period) ? `<button type="button" class="weekly-cell ${pnl.get(period) < 0 ? "is-negative" : "is-positive"}" data-money-strategy="${safe(id)}" data-money-key="${safe(period)}">${currency(pnl.get(period))}</button>` : "—"}</td>`).join("")}${years.map((year) => yearCell(pnl, year)).join("")}</tr>`;
     }).join("");
-    const line = (label, values) => `<tr><th scope="row"><strong>${label}</strong></th>${periods.map((period) => `<td class="numeric">${values.has(period) ? currency(values.get(period)) : "—"}</td>`).join("")}${years.map((year) => `<td class="numeric">${currency(yearSum(values, year))}</td>`).join("")}</tr>`;
+    const line = (label, values) => `<tr><th scope="row"><strong>${label}</strong></th>${periods.map((period) => `<td class="numeric">${values.has(period) ? currency(values.get(period)) : "—"}</td>`).join("")}${years.map((year) => yearCell(values, year)).join("")}</tr>`;
     const portfolio = periodPortfolioMoney();
     const gaps = query ? [] : periods.filter((period) => portfolio.has(period) && Math.abs((totals.get(period) || 0) - portfolio.get(period)) > 1);
     const other = new Map([...money.account].map(([period, total]) => [period, total.pnl - total.sleeves]));
+    // the strategies hold no idle cash: the account's change is their sum plus what it earned or paid outside them
+    const equityChange = new Map([...portfolio].map(([period, value]) => [period, value + (other.get(period) || 0)]));
     const warning = gaps.length ? `<div class="callout callout-danger">WARNING: the strategy rows do not add to the portfolio equity change: ${gaps.map((period) => `${safe(period)} differs by ${currency((totals.get(period) || 0) - portfolio.get(period))}`).join("; ")}.</div>` : "";
-    $("#monthly-table").innerHTML = `${warning}<table class="weekly-table"><caption>Dollar profit and loss, live only: end equity less start equity less net external flows, borrowed money excluded. Backtest months have no dollars and are blank.</caption><thead><tr><th scope="col">Strategy</th>${periods.map((period) => `<th scope="col">${safe(period)}</th>`).join("")}${years.map((year) => `<th scope="col">${safe(year)} total</th>`).join("")}</tr></thead><tbody>${body}${line("Strategy total", totals)}${line("Portfolio equity change", portfolio)}${money.account.size ? line("Shared account: cash and other", other) : ""}</tbody></table>`;
+    $("#monthly-table").innerHTML = `${warning}<table class="weekly-table"><caption>Dollar profit and loss, live only: end equity less start equity less net external flows, borrowed money excluded. Backtest months have no dollars and are blank.</caption><thead><tr><th scope="col">Strategy</th>${periods.map((period) => `<th scope="col">${safe(period)}</th>`).join("")}${years.map((year) => `<th scope="col">${safe(year)} total</th>`).join("")}</tr></thead><tbody>${body}${line("Strategy total", totals)}${money.account.size ? line("Shared account: cash and other", other) : ""}${line("Portfolio equity change", equityChange)}</tbody></table>`;
     $$("[data-money-strategy]").forEach((button) => button.addEventListener("click", () => {
       selectedMoneyCell = { id: button.dataset.moneyStrategy, key: button.dataset.moneyKey };
       renderMoneyDetail();
