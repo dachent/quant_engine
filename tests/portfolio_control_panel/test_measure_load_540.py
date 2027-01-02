@@ -119,20 +119,18 @@ def test_cleanup_tolerates_a_held_profile_but_not_other_errors() -> None:
     assert out["opts"]["maxRetries"] >= 10 and out["opts"]["retryDelay"] >= 200
 
 
-# #690: the lens/download step against a panel model whose report link sits in a hidden
+# #690: the lens/export step against a panel model whose export link sits in a hidden
 # view. The fake page refuses a visibility-gated click (like Playwright's `page.click` on
 # a nav item outside the viewport) and only honours attached-element DOM clicks.
 _LENS = """
-import { lensAndDownload, PAGE, STEP_ATTEMPTS } from %(harness)s;
-import crypto from "node:crypto";
-const BODY = Buffer.from("report-bytes");
-function build({ linkInHiddenView = true, brokenNav = null, lensNeverReady = false, noDownload = false, lensDisabled = false }) {
+import { lensAndExport, PAGE, STEP_ATTEMPTS } from %(harness)s;
+function build({ linkInHiddenView = true, brokenNav = null, lensNeverReady = false, noLink = false, lensDisabled = false }) {
   const log = [];
-  const state = { view: "command", lazy: "idle", files: new Map(), navFailures: 0 };
+  const state = { view: "command", lazy: "idle", navFailures: 0 };
   const exists = (sel) => {
     if (sel.startsWith("[data-nav=")) return true;
     if (sel.includes("evidence-mode")) return state.view === "attribution" || !linkInHiddenView;
-    if (sel.startsWith("a[data-download-filename")) return true; // attached, hidden unless view=data
+    if (sel === "a[data-export-zip]") return !noLink; // attached, hidden unless view=data
     return false;
   };
   const page = {
@@ -153,9 +151,6 @@ function build({ linkInHiddenView = true, brokenNav = null, lensNeverReady = fal
           if (lensDisabled) return false; // el.disabled: the real click() is a no-op
           state.lazy = lensNeverReady ? "loading" : "ready";
           state.pressed = true;
-        } else if (arg.startsWith("a[data-download")) {
-          if (state.view !== "data") return false;
-          if (!noDownload) state.files.set("portfolio-report-data.json", BODY);
         }
         return true;
       }
@@ -177,39 +172,31 @@ function build({ linkInHiddenView = true, brokenNav = null, lensNeverReady = fal
   const io = {
     sleep: async (ms) => { clock += ms; },
     now: () => clock,
-    makeDownloadDir: () => "dl",
-    allowDownloads: async () => {},
-    listDir: () => [...state.files.keys()],
-    sizeOf: () => BODY.length,
-    readFile: () => BODY,
-    removeTree: () => { log.push(["cleanup"]); },
   };
   return { page, io, state, log };
 }
 const out = {};
 {
   const r = build({});
-  const res = await lensAndDownload(r.page, r.io);
-  out.ok = { res, view: r.state.view, cleaned: r.log.some((l) => l[0] === "cleanup"),
-    sha: crypto.createHash("sha256").update(BODY).digest("hex") };
+  const res = await lensAndExport(r.page, r.io);
+  out.ok = { res, view: r.state.view };
   out.nav_order = r.log.filter((l) => l[0] === "click").map((l) => l[1]);
 }
 {
   const r = build({ brokenNav: '[data-nav="data"]' });
-  out.retry = await lensAndDownload(r.page, r.io);
+  out.retry = await lensAndExport(r.page, r.io);
 }
 {
   const r = build({ lensNeverReady: true });
-  out.lens = await lensAndDownload(r.page, r.io);
+  out.lens = await lensAndExport(r.page, r.io);
 }
 {
-  const r = build({ noDownload: true });
-  out.nodl = await lensAndDownload(r.page, r.io);
+  const r = build({ noLink: true });
+  out.nodl = await lensAndExport(r.page, r.io);
 }
 {
   const r = build({ lensDisabled: true });
-  out.disabled = await lensAndDownload(r.page, r.io);
-  out.disabled_downloaded = r.state.files.size;
+  out.disabled = await lensAndExport(r.page, r.io);
 }
 out.attempts = STEP_ATTEMPTS;
 process.stdout.write(JSON.stringify(out));
@@ -235,35 +222,25 @@ def _run_lens(nav_failures: int) -> dict[str, object]:
     return json.loads(done.stdout)  # type: ignore[no-any-return]
 
 
-def test_lens_and_download_reaches_the_report_link_in_the_hidden_data_view() -> None:
+def test_lens_and_export_reaches_the_link_in_the_hidden_data_view() -> None:
     out = _run_lens(nav_failures=1)
     ok = out["ok"]
     assert "failure" not in ok["res"]
-    assert ok["view"] == "data" and ok["cleaned"] is True
-    assert ok["res"]["download_bytes"] == len(b"report-bytes")
-    assert ok["res"]["download_sha256"] == ok["sha"]
-    assert ok["res"]["lens_open_ms"] >= 0 and ok["res"]["download_ms"] >= 0
-    # The data view is reached by its documented nav selector before the download click.
-    clicks = out["nav_order"]
-    assert clicks.index('[data-nav="data"]') < clicks.index(
-        'a[data-download-filename="portfolio-report-data.json"]'
-    )
+    assert ok["view"] == "data" and ok["res"]["lens_open_ms"] >= 0
+    assert out["nav_order"][-1] == '[data-nav="data"]'
 
 
-def test_lens_and_download_retries_a_flaky_nav_click_then_succeeds() -> None:
+def test_lens_and_export_retries_a_flaky_nav_click_then_succeeds() -> None:
     out = _run_lens(nav_failures=1)
     assert "failure" not in out["retry"]
-    assert out["retry"]["download_bytes"] == len(b"report-bytes")
 
 
-def test_lens_and_download_fails_closed_with_a_named_step() -> None:
+def test_lens_and_export_fails_closed_with_a_named_step() -> None:
     out = _run_lens(nav_failures=99)
     assert out["retry"]["failure"]["step"] == "open data view"
     assert "failed" in out["retry"]["failure"]["message"]
-    assert "download_sha256" not in out["retry"]
     assert out["lens"]["failure"]["step"] == "wait for lens data"
-    assert out["nodl"]["failure"]["step"] == "wait for download"
-    # a disabled (unavailable) lens button is a failed click, and nothing is downloaded
+    assert out["nodl"]["failure"]["step"] == "find export link"
+    # a disabled (unavailable) lens button is a failed click
     assert out["disabled"]["failure"]["step"] == "select LIVE_PLUS_BACKTEST lens"
     assert "disabled" in out["disabled"]["failure"]["message"]
-    assert out["disabled_downloaded"] == 0

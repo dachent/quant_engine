@@ -1263,6 +1263,36 @@ def test_report_neither_beside_nor_inside_the_page_is_unreadable(
         load_generation(gen_dir)
 
 
+def test_a_page_without_the_report_reads_the_report_generation_it_names(
+    tmp_path: Path,
+) -> None:
+    with_file = build(tmp_path / "file", Spec())
+    report = (with_file / "downloads" / "portfolio-report-data.json").read_bytes()
+    gen_dir = build(tmp_path / "bare", Spec())
+    (gen_dir / "downloads" / "portfolio-report-data.json").unlink()
+    (gen_dir / "index.html").write_bytes(b"<!doctype html>")
+    report_id = "a" * 64
+    for name, key, attribute, value in (
+        ("candidate.json", None, "report_generation_id", report_id),
+        (
+            "data/dashboard_data.json",
+            "meta",
+            "report_sha256",
+            hashlib.sha256(report).hexdigest(),
+        ),
+    ):
+        document = json.loads((gen_dir / name).read_bytes())
+        (document[key] if key else document)[attribute] = value
+        (gen_dir / name).write_text(json.dumps(document), encoding="utf-8")
+    source = gen_dir.parent.parent.parent / "reporting" / "generations" / report_id
+    source.mkdir(parents=True)
+    (source / "portfolio-report-data.json").write_bytes(report)
+    assert load_generation(gen_dir).report == load_generation(with_file).report
+    (source / "portfolio-report-data.json").write_bytes(report + b" ")
+    with pytest.raises(GenerationError, match="neither beside the page nor embedded"):
+        load_generation(gen_dir)
+
+
 def test_corrupt_gzip_part_in_the_data_script_is_unreadable(tmp_path: Path) -> None:
     gen_dir = build(tmp_path, Spec(parts_script="bad-gzip"))
     with pytest.raises(GenerationError, match="dashboard_data.js part"):

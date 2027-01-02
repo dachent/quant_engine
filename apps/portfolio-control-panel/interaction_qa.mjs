@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -208,86 +208,18 @@ if (!epochOnly) {
     { first_keyboard_target: firstKeyboardTarget, skip_target: skipTarget },
   ));
   await page.locator('[data-nav="data"]').click();
-  // No workbook download is expected. The owner placed Excel and all workbook
-  // work on permanent hold on 2026-09-19, so the panel no longer carries
-  // `downloads/portfolio-report.xlsx` or the base64 payload elements described
-  // below. This list keyed off `invested_capital`, which is still produced, so
-  // the loop waited forever on a `download` event for a link the page does not
-  // contain and failed the panel stage with a bare TimeoutError.
-  const downloads = ["downloads/portfolio-report-data.json"];
-  const downloadDirectory = path.join(path.dirname(output), "downloads");
-  await mkdir(downloadDirectory, { recursive: true });
-  for (const relative of downloads) {
-    const link = page.locator(`a[download][href="${relative}"]`);
-    // The report is embedded gzip-compressed and inflated on click, so the
-    // `download` event fires after the inflate, not at the click.
-    const pendingDownload = page.waitForEvent("download", { timeout: 300_000 });
-    await link.click();
-    const download = await pendingDownload;
-    const destination = path.join(downloadDirectory, path.basename(relative));
-    await download.saveAs(destination);
-    const downloaded = await readFile(destination);
-    const actualSha256 = createHash("sha256").update(downloaded).digest("hex");
-    // The saved copy only exists to be hashed. Its digest and size are recorded
-    // in this check's evidence, and keeping a 330 MB duplicate of the report in
-    // every published generation's qa/ directory carries no further proof.
-    await rm(destination, { force: true });
-    await rmdir(downloadDirectory).catch(() => {});
-    // A download that is written beside the page is checked against the
-    // candidate's file inventory. The workbook is not: it is carried only as
-    // base64 payload elements inside the page, because an .xlsx sitting in a
-    // published generation gets rewritten in place by the SharePoint sync
-    // client, which silently changes the bytes of a content-addressed
-    // artifact. Its expected digest therefore comes from the payload the page
-    // actually carries. That the payload IS the selected workbook is already
-    // established upstream by the panel's `report_workbook` binding and the
-    // workbook parity receipt; what remains to prove here is that the download
-    // path reconstructs it faithfully, which is what this check is named for.
-    // The report is also carried only inside the page (#540): its digest is the one
-    // `candidate.json` records for the embedded bytes, so a download that inflates
-    // wrongly cannot agree with it.
-    const recordedEmbedded = candidateRecord.embedded_artifacts?.[relative]?.sha256;
-    const inInventory = Object.prototype.hasOwnProperty.call(
-      candidateRecord.artifact_sha256, relative,
-    );
-    const expectedSha256 = inInventory
-      ? candidateRecord.artifact_sha256[relative]
-      : recordedEmbedded ?? await page.evaluate(async (href) => {
-        const link = document.querySelector(`a[download][href="${href}"]`);
-        const prefix = link?.getAttribute("data-download-payload-prefix");
-        const count = Number(link?.getAttribute("data-download-chunk-count"));
-        if (!prefix || !Number.isInteger(count) || count < 1) return null;
-        let base64 = "";
-        for (let index = 0; index < count; index += 1) {
-          const element = document.getElementById(
-            `${prefix}-${String(index).padStart(5, "0")}`,
-          );
-          if (!element) return null;
-          base64 += element.textContent;
-        }
-        const binary = atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let index = 0; index < binary.length; index += 1) {
-          bytes[index] = binary.charCodeAt(index);
-        }
-        const digest = await crypto.subtle.digest("SHA-256", bytes);
-        return Array.from(new Uint8Array(digest))
-          .map((byte) => byte.toString(16).padStart(2, "0"))
-          .join("");
-      }, relative);
-    checks.push(check(
-      `Download delivers the selected ${path.basename(relative)}`,
-      expectedSha256 !== null && actualSha256 === expectedSha256,
-      {
-        relative_path: relative,
-        sha256: actualSha256,
-        size_bytes: downloaded.length,
-        expected_source: inInventory
-          ? "candidate_artifact_inventory"
-          : recordedEmbedded ? "candidate_embedded_artifact_record" : "embedded_payload",
-      },
-    ));
-  }
+  // The page carries no report bytes. Its one download is a link to the release's
+  // export zip, which the release writes after the panel is published, so the link
+  // is checked and the file is not opened.
+  const exportName = `qe-export-${dashboardData.meta.portfolio_as_of}-${dashboardData.meta.report_sha256.slice(0, 12)}.zip`;
+  const exportHrefs = await page.locator("a[data-export-zip]").evaluateAll(
+    (links) => links.map((link) => link.getAttribute("href")),
+  );
+  checks.push(check(
+    "The data view links to this release's export zip",
+    exportHrefs.length === 1 && exportHrefs[0] === `../../../exports/${exportName}`,
+    { hrefs: exportHrefs, expected: `../../../exports/${exportName}` },
+  ));
   await page.locator('[data-nav="command"]').click();
 }
 if (externalManifestPath) {

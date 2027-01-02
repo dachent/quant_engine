@@ -13,7 +13,6 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 import gzip
 import hashlib
 import importlib
-from html import escape as html_escape
 from html.parser import HTMLParser
 from importlib import import_module
 import json
@@ -53,6 +52,7 @@ from quant_engine.core.contracts import canonical_json_bytes
 from quant_engine.portfolio_ledger import shared_provider_live_blocks
 from quant_engine.core import inventory_identity
 import context_pack
+from panel_display_form import BLOCKS, drop_keys, export_name, unshown_keys
 import portfolio_decision
 import recommendation_log
 from quant_engine.core import reuse_render, reuse_verified_render
@@ -340,21 +340,11 @@ _DOWNLOAD_METADATA: Final = {
         "download-payload-report-xlsx",
     ),
 }
-_DOWNLOAD_BASE64_CHUNK_SIZE: Final = 65_536
-# Must equal `EMBEDDED_DOWNLOAD_MAX_CHUNKS` in apps/portfolio-control-panel/app.js.
-# A test pins the two together. The renderer decodes chunk by chunk and never
-# joins them into one string, so this is a sanity bound on the embedded payload
-# (about 512 MiB of base64), not a V8 string limit.
-_DOWNLOAD_MAX_BASE64_CHUNKS: Final = 8191
-# The report JSON is embedded gzip-compressed: it is ~10x smaller (332 MB ->
-# 34 MB) and the page inflates it with `DecompressionStream` on click, so the
-# direct `file://` route needs no sibling file and no network. The workbook is
-# an .xlsx, already a zip container, and stays byte-identical.
-_DOWNLOAD_ENCODINGS: Final = {REPORT_DOWNLOAD: "gzip", WORKBOOK_DOWNLOAD: "identity"}
+# Generations built before the export zip carried the report (gzip) or workbook inside
+# index.html. Nothing writes that form now; `embedded_download_bytes` still reads it.
 _DOWNLOAD_GZIP_LEVEL: Final = 6
-# Build-time size budget for the page that carries the downloads. index.html
-# was 444 MB with the uncompressed report embedded; compressed it is ~47 MB.
-_INDEX_HTML_MAX_BYTES: Final = 96 * 1024 * 1024
+# Build-time size budget for the page itself.
+_INDEX_HTML_MAX_BYTES: Final = 2 * 1024 * 1024
 # `data/dashboard_data.js` carries the panel payload as gzip parts that are
 # byte-exact slices of `data/dashboard_data.json` (head + lazy + tail in order).
 # The LIVE_PLUS_BACKTEST lens array is ~73% of the payload and is parsed only
@@ -365,6 +355,10 @@ _PANEL_PART_MAX_RAW_BYTES: Final = 400 * 1024 * 1024
 _PANEL_SCRIPT_MAX_BYTES: Final = 160 * 1024 * 1024
 _PANEL_SCRIPT_GLOBAL: Final = "PORTFOLIO_DATA_PARTS"
 _DOWNLOAD_PLACEHOLDER: Final = b"<!-- REPORT_DOWNLOADS -->"
+# From <panel root>/generations/<id>/index.html to <panel root>/../exports/.
+_EXPORT_LINK: Final = re.compile(
+    r"\.\./\.\./\.\./exports/qe-export-\d{4}-\d{2}-\d{2}-[0-9a-f]{12}\.zip"
+)
 _ALLOWED_FRONTEND_REFERENCES: Final = (
     ("link", "href", "styles.css"),
     ("link", "href", "analytics.css"),
@@ -513,6 +507,8 @@ def _closed_frontend_resources(candidate_dir: Path) -> tuple[bool, object]:
         )
         if offered:
             expected[("a", "href", relative)] += 1
+    exports = [r for r in parser.references if _EXPORT_LINK.fullmatch(r[2])]
+    expected.update(exports[:1])
     css_has_dynamic_resource = _css_has_dynamic_resource(styles)
     is_closed = (
         actual == expected
@@ -1335,55 +1331,6 @@ def _report_candidate(
     )
 
 
-def _report_downloads(
-    report_path: Path,
-    report_identity: Mapping[str, str | None],
-    report_root: Path | None,
-    *,
-    require_workbook: bool,
-) -> tuple[dict[str, bytes], dict[str, tuple[Path, str]]]:
-    """Deliver the selected report and its existing, report-bound workbook."""
-    report_bytes, report_sha256 = _read_snapshot(report_path, "report download")
-    if report_sha256 != report_identity["sha256"]:
-        raise ControlPanelValidationError("report download changed after selection")
-    files = {REPORT_DOWNLOAD: report_bytes}
-    bindings: dict[str, tuple[Path, str]] = {}
-    if not require_workbook:
-        return files, bindings
-    workbook_dir = (
-        report_root / "deliveries" / str(report_identity["generation_id"])
-        if report_root is not None
-        else report_path.parent
-    )
-    workbook_path = workbook_dir / "portfolio-report.xlsx"
-    if report_root is None and (workbook_dir / "excel" / workbook_path.name).exists():
-        workbook_path = workbook_dir / "excel" / workbook_path.name
-    if not workbook_path.exists() and not require_workbook:
-        return files, bindings
-    report_producer = import_module("portfolio_report")
-    workbook_bytes, workbook_sha256 = _read_snapshot(workbook_path, "workbook download")
-    if report_root is not None:
-        delivery_path = workbook_dir / report_producer.REPORT_DELIVERY_NAME
-        receipt_bytes, receipt_sha256 = _read_snapshot(delivery_path, "report delivery")
-        delivery = report_producer.inspect_report_delivery(
-            report_root, str(report_identity["generation_id"]), workbook_dir
-        )
-        if (
-            delivery["workbook_status"] != "EXACT_NON_AUTHORITY"
-            or delivery["actual_workbook_sha256"] != workbook_sha256
-            or delivery["report_data_sha256"] != report_sha256
-            or _read_snapshot(delivery_path, "report delivery")[0] != receipt_bytes
-        ):
-            raise ControlPanelValidationError(
-                "workbook delivery differs from selected report"
-            )
-        bindings["report_delivery"] = (delivery_path, receipt_sha256)
-    report_producer._workbook_parity_receipt(report_bytes, workbook_bytes)
-    files[WORKBOOK_DOWNLOAD] = workbook_bytes
-    bindings["report_workbook"] = (workbook_path, workbook_sha256)
-    return files, bindings
-
-
 def embedded_download_bytes(html: str, relative_path: str) -> bytes:
     """Recover a download the page carries inline rather than as a file.
 
@@ -1569,9 +1516,19 @@ def _panel_data_parts(
     return [("head", False, head), ("lazy", True, lazy_bytes), ("tail", False, tail)]
 
 
-def _panel_data_script(data: Mapping[str, Any], data_bytes: bytes) -> bytes:
-    """`data/dashboard_data.js`: the panel payload as gzip parts, not one 364 MB literal."""
+def _panel_data_script(
+    data: Mapping[str, Any], data_bytes: bytes, app_js: str | None = None
+) -> bytes:
+    """`data/dashboard_data.js`: the panel payload as gzip parts, not one 364 MB literal.
 
+    With `app_js` the page's copy leaves out the fields that script never names
+    (`panel_display_form`); `data_bytes` stays the complete published payload.
+    """
+
+    dropped = [] if app_js is None else unshown_keys(data, app_js)
+    if dropped:
+        data = drop_keys(data, dropped)
+        data_bytes = canonical_json_bytes(data)
     parts = _panel_data_parts(data, data_bytes)
     # The renderer joins head + "[]" + tail into one string before JSON.parse, so
     # the eager parts are bounded together, not only one by one.
@@ -1613,6 +1570,7 @@ def _panel_data_script(data: Mapping[str, Any], data_bytes: bytes) -> bytes:
         )
     ]
     descriptor = {
+        "display_drop": {"blocks": list(BLOCKS), "keys": dropped},
         "encoding": "gzip",
         "lazy_pointer": list(_PANEL_LAZY_POINTER),
         "parts": described,
@@ -1631,51 +1589,6 @@ def _panel_data_script(data: Mapping[str, Any], data_bytes: bytes) -> bytes:
             f"{len(script)} bytes > {_PANEL_SCRIPT_MAX_BYTES}"
         )
     return script
-
-
-def _report_download_link(relative_path: str, label: str, content: bytes) -> str:
-    """Render one fixed local-file-safe download with its exact selected bytes."""
-    metadata = _DOWNLOAD_METADATA.get(relative_path)
-    if metadata is None or not isinstance(content, bytes) or not content:
-        raise ControlPanelValidationError("report download link input differs")
-    filename, mime_type, payload_prefix = metadata
-    encoding = _DOWNLOAD_ENCODINGS[relative_path]
-    carried = (
-        gzip.compress(content, compresslevel=_DOWNLOAD_GZIP_LEVEL, mtime=0)
-        if encoding == "gzip"
-        else content
-    )
-    payload = base64.b64encode(carried).decode("ascii")
-    chunks = [
-        payload[index : index + _DOWNLOAD_BASE64_CHUNK_SIZE]
-        for index in range(0, len(payload), _DOWNLOAD_BASE64_CHUNK_SIZE)
-    ]
-    if len(chunks) > _DOWNLOAD_MAX_BASE64_CHUNKS:
-        # Refuse here rather than emit a panel whose own download handler will
-        # reject its metadata. Nothing bounded this before, so the producer
-        # could publish an inert link and the cost surfaced six stages later as
-        # a bare interaction-QA timeout naming nothing.
-        raise ControlPanelValidationError(
-            "report download payload exceeds the embedded download chunk cap: "
-            f"{relative_path} needs {len(chunks)} chunks, the renderer accepts "
-            f"{_DOWNLOAD_MAX_BASE64_CHUNKS}"
-        )
-    link = (
-        f'<a class="ghost-button" href="{relative_path}" download="{filename}" '
-        f'data-download-filename="{filename}" data-download-mime="{mime_type}" '
-        f'data-download-payload-prefix="{payload_prefix}" '
-        f'data-download-encoding="{encoding}" '
-        f'data-download-raw-bytes="{len(content)}" '
-        f'data-download-chunk-count="{len(chunks)}">{html_escape(label)}</a>'
-    )
-    payload_elements = "".join(
-        f'<script type="application/octet-stream" '
-        f'id="{payload_prefix}-{index:05d}" data-download-filename="{filename}" '
-        f'data-download-encoding="{encoding}" '
-        f'data-download-chunk-index="{index}">{chunk}</script>'
-        for index, chunk in enumerate(chunks)
-    )
-    return link + payload_elements
 
 
 def _verified_strategy_history_contract(
@@ -14102,60 +14015,36 @@ def _rendered_files_live(
     # nothing, so build the script beside them. It is awaited before use.
     script_pool = ThreadPoolExecutor(max_workers=1)
     script_started = time.monotonic()
-    script_future = script_pool.submit(_panel_data_script, wire_data, data_bytes)
+    script_future = script_pool.submit(
+        _panel_data_script,
+        wire_data,
+        data_bytes,
+        template_files["app.js"].decode("utf-8"),
+    )
     if candidate_driver_map_content is not None:
         files["data/candidate-driver-map.json"] = candidate_driver_map_content
-    downloads, download_bindings = _report_downloads(
-        report_path,
-        report_identity,
-        report_root,
-        require_workbook=False,
-    )
     if files["index.html"].count(_DOWNLOAD_PLACEHOLDER) != 1:
         raise ControlPanelValidationError("report download template location differs")
-    links_started = time.monotonic()
-    links = [
-        _report_download_link(relative, label, downloads[relative])
-        for relative, label in (
-            (REPORT_DOWNLOAD, "Download report data"),
-            (WORKBOOK_DOWNLOAD, "Download Excel workbook"),
-        )
-        if relative in downloads
-    ]
-    _note_stage(
-        "panel download embedding",
-        links_started,
-        sum(len(downloads[relative]) for relative in downloads),
+    report_bytes, report_sha256 = _read_snapshot(report_path, "report")
+    if report_sha256 != report_identity["sha256"]:
+        raise ControlPanelValidationError("report changed after selection")
+    export = export_name(data["meta"]["portfolio_as_of"], report_sha256)
+    link = (
+        f'<a class="ghost-button" data-export-zip href="../../../exports/{export}">'
+        "Download export zip</a> <span>All raw inputs, tables and reports for this "
+        f"release: dataPortfolio/exports/{export}, written after the release commits.</span>"
     )
     files["data/dashboard_data.js"] = script_future.result()
     script_pool.shutdown()
     _note_stage("panel data script", script_started, len(data_bytes))
     files["index.html"] = files["index.html"].replace(
-        _DOWNLOAD_PLACEHOLDER, " ".join(links).encode("utf-8")
+        _DOWNLOAD_PLACEHOLDER, link.encode("utf-8")
     )
     if len(files["index.html"]) > _INDEX_HTML_MAX_BYTES:
         raise ControlPanelValidationError(
             "index.html exceeds the panel size budget: "
             f"{len(files['index.html'])} bytes > {_INDEX_HTML_MAX_BYTES}"
         )
-    # Neither download is written beside the page. Both are served from the
-    # base64 payload inlined above: `app.js` intercepts the click and rebuilds the
-    # file from those chunks, and only reads the href as an identifier.
-    #
-    # The workbook: an .xlsx in the generation directory is pure liability -- the
-    # production roots live under a SharePoint sync root, and the sync client
-    # rewrites Office documents in place, injecting `customXml` document
-    # properties. That silently changes bytes inside a published,
-    # content-addressed generation: it is what left the 2026-08-16 report pointer
-    # unverifiable, and what made two byte-identical copies of this workbook
-    # diverge from each other during materialisation.
-    #
-    # The report JSON (#540): the page already carries it byte for byte, the
-    # report generation it came from stays hash-bound by `meta.report_sha256` and
-    # the `report` input binding, and `candidate.json` records the embedded
-    # digest in `embedded_artifacts`. A second 330 MB copy under `downloads/`
-    # added no proof and doubled the generation. Readers take it from the page
-    # through `embedded_download_bytes`.
     bound_inputs: dict[str, tuple[Path, str]] = {
         "report": (report_path, report_identity_values["sha256"]),
         "decomposition": (decomposition_path, decomposition_identity["sha256"]),
@@ -14197,7 +14086,6 @@ def _rendered_files_live(
             authority_snapshots[ACCOUNT_MANIFEST_SCHEMA][1],
         ),
     }
-    bound_inputs.update(download_bindings)
     if strategy_history_binding is not None:
         bound_inputs["strategy_history_contract"] = strategy_history_binding
     if invested_capital_input_generation_path is not None:
@@ -14420,23 +14308,6 @@ def _panel_id(files: Mapping[str, bytes]) -> str:
     return hashlib.sha256(canonical_json_bytes(identity)).hexdigest()
 
 
-def _embedded_artifact_records(files: Mapping[str, bytes]) -> dict[str, Any]:
-    """Digest and size of each download the page carries instead of a file."""
-
-    html = files["index.html"].decode("utf-8")
-    records: dict[str, Any] = {}
-    for relative, (_name, _mime, prefix) in sorted(_DOWNLOAD_METADATA.items()):
-        if relative in files or f'data-download-payload-prefix="{prefix}"' not in html:
-            continue
-        content = embedded_download_bytes(html, relative)
-        records[relative] = {
-            "encoding": _DOWNLOAD_ENCODINGS[relative],
-            "sha256": hashlib.sha256(content).hexdigest(),
-            "size_bytes": len(content),
-        }
-    return records
-
-
 def _candidate_record(
     files: Mapping[str, bytes], data: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -14455,7 +14326,6 @@ def _candidate_record(
         "portfolio_as_of": data["meta"]["portfolio_as_of"],
         "correlation_generation_id": data["meta"]["correlation_generation_id"],
         "decomposition_generation_id": data["meta"]["decomposition_generation_id"],
-        "embedded_artifacts": _embedded_artifact_records(files),
         "report_generation_id": data["meta"]["report_generation_id"],
         "state": "STAGED",
     }

@@ -1964,10 +1964,42 @@ def check_artifact_hashes(ctx: Context) -> Iterator[Finding]:
             )
 
 
+def _check_display_copy(ctx: Context) -> Iterator[Finding]:
+    """The page's data is the published data less fields that ``app.js`` never names."""
+
+    assert ctx.gen.scan.panel_script_dropped is not None
+    blocks, keys = ctx.gen.scan.panel_script_dropped
+    dropped = frozenset(keys)
+
+    def drop(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: drop(v) for k, v in value.items() if k not in dropped}
+        if isinstance(value, list):
+            return [drop(item) for item in value]
+        return value
+
+    expected = {k: drop(v) if k in blocks else v for k, v in ctx.gen.panel.items()}
+    named = sorted(dropped & set(re.findall(r"[A-Za-z_]\w*", ctx.gen.app_js or "")))
+    if named or ctx.gen.scan.panel_script_data != expected:
+        yield _finding(
+            "identity.embedded_payload_copies",
+            BLOCKER_AUTHORITY,
+            PANEL_SCRIPT,
+            {"dropped_but_named_by_app": named[:10]},
+            {"payload": "the published panel payload less unnamed fields"},
+            PANEL_SCRIPT,
+            "window.PORTFOLIO_DATA",
+            (),
+            "the rendered data script does not carry the published panel payload",
+        )
+
+
 def check_embedded_payload_copies(ctx: Context) -> Iterator[Finding]:
     scan = ctx.gen.scan
     panel_sha = scan.stripped_sha256.get(PANEL)
-    if PANEL_SCRIPT in scan.files and scan.panel_script_payload_sha256 != panel_sha:
+    if scan.panel_script_dropped is not None:
+        yield from _check_display_copy(ctx)
+    elif PANEL_SCRIPT in scan.files and scan.panel_script_payload_sha256 != panel_sha:
         yield _finding(
             "identity.embedded_payload_copies",
             BLOCKER_AUTHORITY,

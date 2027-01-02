@@ -263,6 +263,9 @@ _PATH_STAGES = {
     "tools/release_evidence_pack.py": [],
     # copies a committed release's inputs and fits to an archive after the commit; no delivery artifact
     "tools/release_archive.py": [],
+    # writes the export zip of a committed release; no delivery artifact
+    "tools/release_export.py": [],
+    "tools/release_export_tables.py": [],
     "tools/release_prepare_cycle.py": [],
     "tools/release_cycle_recipe.py": [],
     "tools/release_cycle_builders.py": [],
@@ -376,6 +379,8 @@ _PATH_STAGES = {
     "tools/series_label.py": ["report", "panel"],
     # Decisions: pure builders the panel calls (decision block, context pack, recommendation log).
     "tools/context_pack.py": ["panel"],
+    # which fields the page's data copy keeps, and the export link's name
+    "tools/panel_display_form.py": ["panel"],
     "tools/portfolio_decision.py": ["panel"],
     "tools/recommendation_log.py": ["panel"],
     # R2 (registry nine -> fifteen): the economic return-source registry and its

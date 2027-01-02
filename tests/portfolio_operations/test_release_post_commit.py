@@ -460,6 +460,7 @@ def test_the_manifest_and_graph_wire_the_stage_after_commit() -> None:
     assert stages["pack-evidence"]["requires"] == [
         "post-commit-verify",
         "archive",
+        "export",
         "release-record",
     ]
     argv = " ".join(item for item in post["argv"] if isinstance(item, str))

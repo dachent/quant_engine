@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from panel_display_form import drop_keys
 from quant_engine.core import (
     AdapterIdentity,
     CoverageClaim,
@@ -7298,125 +7299,6 @@ def test_candidate_driver_map_requires_fixed_cardinality_and_no_authority(
         panel._candidate_driver_map(path)
 
 
-def test_report_download_preserves_selected_bytes_and_rejects_drift(
-    tmp_path: Path,
-) -> None:
-    report_path = tmp_path / "portfolio-report-data.json"
-    content = b'{"report_schema_version":1}\n'
-    report_path.write_bytes(content)
-    identity = {
-        "generation_id": "candidate",
-        "sha256": hashlib.sha256(content).hexdigest(),
-    }
-    files, bindings = panel._report_downloads(
-        report_path, identity, None, require_workbook=False
-    )
-    assert files == {panel.REPORT_DOWNLOAD: content}
-    assert bindings == {}
-    report_path.write_bytes(content + b" ")
-    with pytest.raises(
-        panel.ControlPanelValidationError, match="changed after selection"
-    ):
-        panel._report_downloads(report_path, identity, None, require_workbook=False)
-
-
-@pytest.mark.parametrize(
-    ("relative_path", "label", "content", "filename", "mime_type", "payload_id"),
-    [
-        (
-            panel.REPORT_DOWNLOAD,
-            "Download report data",
-            b'{"report_schema_version":1}\n',
-            "portfolio-report-data.json",
-            "application/json",
-            "download-payload-report-json",
-        ),
-        (
-            panel.WORKBOOK_DOWNLOAD,
-            "Download Excel workbook",
-            b"PK\x03\x04\x00\xffsynthetic-workbook" + (b"x" * 70_000),
-            "portfolio-report.xlsx",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "download-payload-report-xlsx",
-        ),
-    ],
-    ids=("json", "xlsx-large"),
-)
-def test_report_download_link_embeds_exact_bytes_for_local_file_blob_download(
-    relative_path: str,
-    label: str,
-    content: bytes,
-    filename: str,
-    mime_type: str,
-    payload_id: str,
-) -> None:
-    link = panel._report_download_link(relative_path, label, content)
-
-    assert f'href="{relative_path}"' in link
-    assert f'download="{filename}"' in link
-    assert f'data-download-filename="{filename}"' in link
-    assert f'data-download-mime="{mime_type}"' in link
-    encoding = "gzip" if relative_path == panel.REPORT_DOWNLOAD else "identity"
-    assert f'data-download-encoding="{encoding}"' in link
-    assert f'data-download-raw-bytes="{len(content)}"' in link
-    carried = (
-        gzip.compress(content, compresslevel=panel._DOWNLOAD_GZIP_LEVEL, mtime=0)
-        if encoding == "gzip"
-        else content
-    )
-    payload = base64.b64encode(carried).decode("ascii")
-    chunks = [
-        payload[index : index + panel._DOWNLOAD_BASE64_CHUNK_SIZE]
-        for index in range(0, len(payload), panel._DOWNLOAD_BASE64_CHUNK_SIZE)
-    ]
-    assert f'data-download-payload-prefix="{payload_id}"' in link
-    assert f'data-download-chunk-count="{len(chunks)}"' in link
-    for index, chunk in enumerate(chunks):
-        assert (
-            f'<script type="application/octet-stream" '
-            f'id="{payload_id}-{index:05d}" data-download-filename="{filename}" '
-            f'data-download-encoding="{encoding}" '
-            f'data-download-chunk-index="{index}">{chunk}</script>' in link
-        )
-    assert "data-download-base64=" not in link
-    assert content.decode("latin-1", errors="ignore") not in link
-    assert panel.embedded_download_bytes(link, relative_path) == content
-
-    renderer = (panel.DEFAULT_TEMPLATE_ROOT / "app.js").read_text(encoding="utf-8")
-    assert 'getAttribute("data-download-payload-prefix")' in renderer
-    assert 'getAttribute("data-download-chunk-count")' in renderer
-    assert ".textContent" in renderer
-    assert "URL.createObjectURL" in renderer
-    assert "URL.revokeObjectURL" in renderer
-
-
-def test_report_download_link_rejects_unfixed_or_empty_payload() -> None:
-    with pytest.raises(
-        panel.ControlPanelValidationError, match="report download link input differs"
-    ):
-        panel._report_download_link("downloads/unexpected.bin", "Download", b"value")
-    with pytest.raises(
-        panel.ControlPanelValidationError, match="report download link input differs"
-    ):
-        panel._report_download_link(panel.REPORT_DOWNLOAD, "Download report data", b"")
-
-
-def test_financial_download_requires_actual_workbook(tmp_path: Path) -> None:
-    report_path = tmp_path / "portfolio-report-data.json"
-    content = b'{"report_schema_version":1}\n'
-    report_path.write_bytes(content)
-    with pytest.raises(panel.ControlPanelValidationError, match="workbook download"):
-        panel._report_downloads(
-            report_path,
-            {
-                "generation_id": "candidate",
-                "sha256": hashlib.sha256(content).hexdigest(),
-            },
-            None,
-            require_workbook=True,
-        )
-
-
 def test_renderer_discloses_operational_freshness_and_provider_authority() -> None:
     renderer = (panel.DEFAULT_TEMPLATE_ROOT / "app.js").read_text(encoding="utf-8")
     template = (panel.DEFAULT_TEMPLATE_ROOT / "index.html").read_text(encoding="utf-8")
@@ -11391,18 +11273,16 @@ def test_render_snapshots_core_inputs_once_and_binds_emitted_bytes(
         )
     # #540: the report is carried only inside the page, so it is not among `files`.
     assert panel.REPORT_DOWNLOAD not in files
-    expected_downloads = {panel.REPORT_DOWNLOAD: _selected_report_bytes(inputs)}
-    expected_links = " ".join(
-        panel._report_download_link(relative, label, expected_downloads[relative])
-        for relative, label in (
-            (panel.REPORT_DOWNLOAD, "Download report data"),
-            (panel.WORKBOOK_DOWNLOAD, "Download Excel workbook"),
-        )
-        if relative in expected_downloads
-    ).encode("utf-8")
-    assert files["index.html"] == expected_template_bytes["index.html"].replace(
-        panel._DOWNLOAD_PLACEHOLDER, expected_links
+    export = panel.export_name(
+        json.loads(files["data/dashboard_data.json"])["meta"]["portfolio_as_of"],
+        hashlib.sha256(_selected_report_bytes(inputs)).hexdigest(),
     )
+    assert f'href="../../../exports/{export}"'.encode() in files["index.html"]
+    before, after = expected_template_bytes["index.html"].split(
+        panel._DOWNLOAD_PLACEHOLDER
+    )
+    assert files["index.html"].startswith(before)
+    assert files["index.html"].endswith(after)
     for name in ("analytics.css", "app.js"):
         assert files[name] == expected_template_bytes[name]
     assert files["styles.css"] == expected_styles
@@ -13557,73 +13437,25 @@ def test_panel_mwr_projection_rejects_label_perimeter_mismatch() -> None:
         panel._validate_mwr_perimeter([row])
 
 
-def test_embedded_download_chunk_cap_is_one_shared_constant() -> None:
-    """The producer's cap and the renderer's cap must be the same number.
+def _legacy_embed(relative_path: str, content: bytes) -> str:
+    """The pre-export-zip form of a download carried inside index.html (still readable)."""
 
-    Nothing bounded the producer, so it emitted a 6612-chunk payload against a
-    renderer that refused anything over 4096. The panel published an inert
-    download link and the cost surfaced six stages later, in the attended panel
-    stage, as an interaction-QA timeout that named nothing.
-
-    8191 is the mechanism's ceiling rather than a policy choice: the renderer
-    joins every chunk into one string and V8's MAX_STRING_LENGTH is 536870888,
-    so 8192 chunks of 65536 raise RangeError there whatever these say.
-    """
-
-    renderer = (panel.DEFAULT_TEMPLATE_ROOT / "app.js").read_text(encoding="utf-8")
-    match = re.search(r"EMBEDDED_DOWNLOAD_MAX_CHUNKS = (\d+);", renderer)
-    assert match is not None, "the renderer no longer declares a chunk cap"
-    assert int(match.group(1)) == panel._DOWNLOAD_MAX_BASE64_CHUNKS, (
-        "the renderer and the producer disagree about the embedded download "
-        "chunk cap, so the producer can emit a panel that refuses its own "
-        "download metadata"
+    gzipped = relative_path == "downloads/portfolio-report-data.json"
+    prefix = "download-payload-report-" + ("json" if gzipped else "xlsx")
+    payload = base64.b64encode(
+        gzip.compress(content, mtime=0) if gzipped else content
+    ).decode("ascii")
+    chunks = [payload[i : i + 65_536] for i in range(0, len(payload), 65_536)]
+    return f'<a data-download-payload-prefix="{prefix}"></a>' + "".join(
+        f'<script type="application/octet-stream" id="{prefix}-{i:05d}" '
+        f'data-download-encoding="{"gzip" if gzipped else "identity"}">{chunk}</script>'
+        for i, chunk in enumerate(chunks)
     )
-
-    size = re.search(r"EMBEDDED_DOWNLOAD_CHUNK_SIZE = (\d+);", renderer)
-    assert size is not None
-    assert int(size.group(1)) == panel._DOWNLOAD_BASE64_CHUNK_SIZE
-    assert (
-        panel._DOWNLOAD_MAX_BASE64_CHUNKS * panel._DOWNLOAD_BASE64_CHUNK_SIZE
-        <= 536_870_888
-    ), "the cap admits a payload the renderer's string join cannot hold"
-
-
-def test_report_download_link_refuses_a_payload_over_the_chunk_cap() -> None:
-    """A payload the renderer would reject must not reach a published panel."""
-
-    # The workbook is carried byte-identical, so its chunk count is its size.
-    oversized = b"x" * (
-        (panel._DOWNLOAD_MAX_BASE64_CHUNKS + 1) * panel._DOWNLOAD_BASE64_CHUNK_SIZE
-    )
-    with pytest.raises(
-        panel.ControlPanelValidationError,
-        match="exceeds the embedded download chunk cap",
-    ):
-        panel._report_download_link(panel.WORKBOOK_DOWNLOAD, "Workbook", oversized)
-
-
-def test_embedded_report_is_compressed_and_round_trips_exactly() -> None:
-    """The 332 MB report is carried gzip-compressed; every reader gets the same bytes."""
-
-    content = json.dumps(
-        {
-            "rows": [
-                {"date": f"2026-01-{day:02d}", "value": day / 7} for day in range(1, 29)
-            ]
-            * 400
-        }
-    ).encode("utf-8")
-    link = panel._report_download_link(panel.REPORT_DOWNLOAD, "Report", content)
-
-    assert panel.embedded_download_bytes(link, panel.REPORT_DOWNLOAD) == content
-    assert len(link) < len(content) // 4, "the embedded payload is not compressed"
-    again = panel._report_download_link(panel.REPORT_DOWNLOAD, "Report", content)
-    assert again == link, "the embedded payload is not deterministic"
 
 
 def test_embedded_download_encoding_and_gzip_integrity_are_enforced() -> None:
     content = b'{"report_schema_version":1}\n' * 50
-    link = panel._report_download_link(panel.REPORT_DOWNLOAD, "Report", content)
+    link = _legacy_embed(panel.REPORT_DOWNLOAD, content)
 
     # a payload without the attribute is a pre-#540 file's own bytes, never inflated
     stripped = link.replace(' data-download-encoding="gzip"', "")
@@ -13651,32 +13483,6 @@ def test_embedded_download_encoding_and_gzip_integrity_are_enforced() -> None:
         )
         with pytest.raises(panel.ControlPanelValidationError, match="not valid gzip"):
             panel.embedded_download_bytes(forged, panel.REPORT_DOWNLOAD)
-
-
-def test_built_panel_embeds_the_report_gzipped_and_enforces_the_size_budget(
-    inputs: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """#540: the page carries the compressed report and refuses to outgrow its budget."""
-
-    arguments = (inputs["report"], inputs["legacy"], inputs["output"])
-    keywords = {
-        "freshness_health_path": inputs["freshness"],
-        "baseline_root": inputs["baseline"],
-        "weekly_returns_root": inputs["weekly"],
-    }
-    candidate = panel.build_candidate(*arguments, **keywords)
-    html = (Path(str(candidate["candidate_dir"])) / "index.html").read_text(
-        encoding="utf-8"
-    )
-    assert 'data-download-encoding="gzip"' in html
-    report = _selected_report_bytes(inputs)
-    assert panel.embedded_download_bytes(html, panel.REPORT_DOWNLOAD) == report
-    assert f'data-download-raw-bytes="{len(report)}"' in html
-
-    monkeypatch.setattr(panel, "_INDEX_HTML_MAX_BYTES", 1024)
-    with pytest.raises(panel.ControlPanelValidationError, match="size budget"):
-        panel.build_candidate(*arguments, **keywords)
 
 
 def _inflate_panel_script(script: bytes) -> tuple[dict[str, Any], bytes]:
@@ -13788,38 +13594,6 @@ def test_panel_data_script_refuses_oversized_parts_and_an_ambiguous_slice(
         panel._panel_data_script(ambiguous, canonical_json_bytes(ambiguous))
 
 
-def test_built_panel_carries_the_report_only_inside_index_html(
-    inputs: dict[str, Any],
-) -> None:
-    """#540: no downloads/ copy; candidate.json records the embedded digest and size."""
-
-    candidate = panel.build_candidate(
-        inputs["report"],
-        inputs["legacy"],
-        inputs["output"],
-        freshness_health_path=inputs["freshness"],
-        baseline_root=inputs["baseline"],
-        weekly_returns_root=inputs["weekly"],
-    )
-    directory = Path(str(candidate["candidate_dir"]))
-    assert not (directory / "downloads").exists()
-    record = json.loads((directory / "candidate.json").read_text(encoding="utf-8"))
-    assert panel.REPORT_DOWNLOAD not in record["artifact_sha256"]
-    html = (directory / "index.html").read_text(encoding="utf-8")
-    embedded = panel.embedded_download_bytes(html, panel.REPORT_DOWNLOAD)
-    assert record["embedded_artifacts"] == {
-        panel.REPORT_DOWNLOAD: {
-            "encoding": "gzip",
-            "sha256": hashlib.sha256(embedded).hexdigest(),
-            "size_bytes": len(embedded),
-        }
-    }
-    data = json.loads(
-        (directory / "data" / "dashboard_data.json").read_text(encoding="utf-8")
-    )
-    assert data["meta"]["report_sha256"] == hashlib.sha256(embedded).hexdigest()
-
-
 def test_built_panel_data_script_carries_exactly_the_published_json(
     inputs: dict[str, Any],
 ) -> None:
@@ -13835,7 +13609,13 @@ def test_built_panel_data_script_carries_exactly_the_published_json(
     descriptor, raw = _inflate_panel_script(
         (directory / "data" / "dashboard_data.js").read_bytes()
     )
-    assert raw == (directory / "data" / "dashboard_data.json").read_bytes()
+    published = (directory / "data" / "dashboard_data.json").read_bytes()
+    dropped = descriptor.get("display_drop", {}).get("keys", [])
+    assert raw == (
+        canonical_json_bytes(drop_keys(json.loads(published), dropped))
+        if dropped
+        else published
+    )
     assert descriptor["encoding"] == "gzip" and descriptor["version"] == 1
 
 
@@ -14339,11 +14119,10 @@ try {
     return json.loads(result.stdout)
 
 
-def _run_g2_lazy_view_probe(html: Path, download_path: Path) -> dict[str, object]:
+def _run_g2_lazy_view_probe(html: Path) -> dict[str, object]:
     """Exercise every routed view in Chromium with temporary renderer instrumentation."""
     node, playwright_module, executable = require_browser_runtime(REPOSITORY_ROOT)
     probe = r"""
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
@@ -14375,17 +14154,11 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-view="capital"]')?.classList.contains("is-active"));
   const contextSummary = (await page.locator("#context-summary").textContent())?.trim();
   await page.locator('[data-nav="data"]').click();
-  const candidate = JSON.parse(await readFile(new URL("candidate.json", htmlUrl), "utf8"));
-  const pending = page.waitForEvent("download");
-  await page.locator('a[download][href="downloads/portfolio-report-data.json"]').click();
-  const download = await pending;
-  await download.saveAs(process.env.G2_DOWNLOAD_PATH);
-  const actualDownloadSha256 = createHash("sha256").update(await readFile(process.env.G2_DOWNLOAD_PATH)).digest("hex");
+  const exportHref = await page.locator("a[data-export-zip]").getAttribute("href");
   results.push({
     accountLabel,
-    actualDownloadSha256,
     contextSummary,
-    expectedDownloadSha256: candidate.embedded_artifacts["downloads/portfolio-report-data.json"].sha256,
+    exportHref,
   });
   await page.close();
   console.log(JSON.stringify(results));
@@ -14394,7 +14167,6 @@ try {
     env = dict(os.environ)
     env["PLAYWRIGHT_MODULE"] = str(playwright_module)
     env["PLAYWRIGHT_EXECUTABLE_PATH"] = str(Path(executable).resolve())
-    env["G2_DOWNLOAD_PATH"] = str(download_path)
     env["G2_PANEL_HTML"] = str(html.resolve())
     result = subprocess.run(
         [node, "--input-type=module", "-e", probe],
@@ -14449,9 +14221,7 @@ def test_g2_lazy_view_renders_only_direct_hash_and_refreshes_hidden_context(
         )
     app_path.write_text(renderer, encoding="utf-8")
 
-    evidence = _run_g2_lazy_view_probe(
-        candidate / "index.html", tmp_path / "download.json"
-    )
+    evidence = _run_g2_lazy_view_probe(candidate / "index.html")
     routed = evidence["results"][:-1]
     assert isinstance(routed, list)
     for row in routed:
@@ -14459,7 +14229,7 @@ def test_g2_lazy_view_renders_only_direct_hash_and_refreshes_hidden_context(
         assert row["active"] is True
         assert row["calls"] == {"render" + row["view"].title(): 1}
     download = evidence["results"][-1]
-    assert download["actualDownloadSha256"] == download["expectedDownloadSha256"]
+    assert download["exportHref"].startswith("../../../exports/qe-export-")
     assert download["accountLabel"] in download["contextSummary"]
 
 
@@ -16364,3 +16134,22 @@ def test_capital_identity_counts_unallocated_systematic_cash() -> None:
     assert module._capital_identity_problems(data) == [
         "systematic capital differs from the sum of the strategy rows"
     ]
+
+
+def test_panel_data_script_leaves_out_only_fields_the_page_never_names() -> None:
+    data = {
+        "decomposition_lenses": {"rows": [{"shown_value": 1, "source_hash": "x"}]},
+        "leverage_disclosures": [{"MKT_RF": 1, "p123-eu": 2, "source_hash": "y"}],
+        "meta": {"source_hash": "kept outside the blocks"},
+    }
+    full = canonical_json_bytes(data)
+    descriptor, raw = _inflate_panel_script(
+        panel._panel_data_script(data, full, "row.shown_value")
+    )
+    assert descriptor["display_drop"]["keys"] == ["source_hash"]
+    assert json.loads(raw) == {
+        "decomposition_lenses": {"rows": [{"shown_value": 1}]},
+        "leverage_disclosures": [{"MKT_RF": 1, "p123-eu": 2}],
+        "meta": {"source_hash": "kept outside the blocks"},
+    }
+    assert data["leverage_disclosures"][0]["source_hash"] == "y", "input untouched"

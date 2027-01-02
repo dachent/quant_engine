@@ -549,7 +549,7 @@ Load, unattended and off the critical path:
 
 ```powershell
 node apps/portfolio-control-panel/measure_load.mjs --html <generation>\index.html `
-  --control <committed-previous-generation>\index.html --runs 3 --memory --lens-and-download `
+  --control <committed-previous-generation>\index.html --runs 3 --memory --lens-and-export `
   --out load.json
 ```
 
@@ -562,11 +562,10 @@ candidate/control ratio of the timed means (`--max-ratio`, default 1.25), so a b
 machine moves both. R1/R2 reference: about 2.2 s usable load, lens mode open 1.2 s,
 JS heap about 305 MiB, peak RSS 0.85-0.96 GiB (idle-ish machine, R2 evidence).
 
-The `--lens-and-download` step (#690) reaches the report link the way the panel
-documents it: the link sits in the hidden `[data-view="data"]` section, so the
-harness opens `[data-nav="attribution"]`, selects the lens mode, then opens
-`[data-nav="data"]` and waits until that view is shown, then clicks
-`a[data-download-filename="portfolio-report-data.json"]`. Every click is a DOM
+The `--lens-and-export` step (#690) opens `[data-nav="attribution"]`, selects the lens
+mode, opens `[data-nav="data"]`, waits until that view is shown and checks that the
+export-zip link (`a[data-export-zip]`) is there. The link is not followed: the release
+writes the zip after the panel is published. Every click is a DOM
 `.click()` on an attached element (Playwright `page.click` times out on nav items
 outside the viewport in a CDP-attached headless window, and a hidden element is never
 waited on for visibility). Each step retries a bounded number of times

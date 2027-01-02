@@ -88,6 +88,9 @@ class ScanResult:
     embedded_payloads: dict[str, EmbeddedPayload] = field(default_factory=dict)
     panel_script_payload_sha256: str | None = None
     panel_script_global: str | None = None
+    # Set when the page's copy leaves out declared fields (`display_drop`).
+    panel_script_dropped: tuple[tuple[str, ...], tuple[str, ...]] | None = None
+    panel_script_data: Any = None
     report_embedded_only: bool = False
 
 
@@ -478,6 +481,23 @@ def _parts_payload_sha256(literal: bytes) -> str | None:
     return digest.hexdigest()
 
 
+def _script_display_copy(data: bytes) -> tuple[tuple[str, ...], tuple[str, ...], Any]:
+    """(blocks, dropped field names, payload) of a data script that declares a drop."""
+
+    literal = data[data.find(b"{") : data.rfind(b"}") + 1]
+    if b'"display_drop"' not in literal:
+        return (), (), None
+    descriptor = json.loads(literal)
+    declared = descriptor["display_drop"]
+    if not declared["keys"]:
+        return (), (), None
+    raw = b"".join(
+        zlib.decompress(binascii.a2b_base64(p["gzip_base64"]), zlib.MAX_WBITS | 16)
+        for p in descriptor["parts"]
+    )
+    return tuple(declared["blocks"]), tuple(declared["keys"]), json.loads(raw)
+
+
 def _iter_files(gen_dir: Path) -> list[Path]:
     paths: list[Path] = []
     for root, dirs, files in os.walk(gen_dir):
@@ -539,6 +559,11 @@ def scan_generation(
             )
         if rel == PANEL_SCRIPT:
             scan.panel_script_payload_sha256 = _script_payload_sha256(data)
+            if scan.panel_script_payload_sha256 is not None:
+                blocks, keys, copy = _script_display_copy(data)
+                if keys:
+                    scan.panel_script_dropped = (blocks, keys)
+                    scan.panel_script_data = copy
             head = data[:512].decode("utf-8", "replace")
             binding = re.search(
                 r"window\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*[\"']([A-Za-z_$][\w$]*)[\"']\s*\])\s*=",
@@ -564,7 +589,41 @@ def scan_generation(
         if embedded_report is not None:
             scan_one(REPORT, ".json", embedded_report)
             scan.report_embedded_only = True
+    if REPORT not in scan.files:
+        external_report = _report_generation_bytes(gen_dir, parsed.get(CANDIDATE))
+        if external_report is not None:
+            scan_one(REPORT, ".json", external_report)
+            scan.report_embedded_only = True  # not a file of this generation
     return scan, parsed, app_js, index_shell
+
+
+def _report_generation_bytes(gen_dir: Path, candidate: object) -> bytes | None:
+    """The report of a panel that carries none: the report generation it names.
+
+    The report root sits beside the panel root, published (``reporting``) or staged
+    (``report``). The bytes count only if they are the ones the panel was built from.
+    """
+
+    panel = _load_json_bytes((gen_dir / PANEL).read_bytes(), PANEL)
+    meta = panel.get("meta") if isinstance(panel, dict) else None
+    if not isinstance(meta, dict) or not isinstance(candidate, dict):
+        return None
+    report_id = candidate.get("report_generation_id")
+    if not isinstance(report_id, str) or not re.fullmatch(r"[0-9a-f]{64}", report_id):
+        return None
+    for root in ("reporting", "report"):
+        path = (
+            gen_dir.parent.parent.parent
+            / root
+            / "generations"
+            / report_id
+            / "portfolio-report-data.json"
+        )
+        if path.is_file() and not is_placeholder(path):
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() == meta.get("report_sha256"):
+                return data
+    return None
 
 
 def _discover_external(
@@ -668,7 +727,8 @@ def load_generation(
     )
     if REPORT not in scan.files:
         raise GenerationError(
-            "required report is neither beside the page nor embedded in index.html"
+            "required report is neither beside the page nor embedded in index.html, "
+            "nor in the report generation the panel names"
         )
     documents: dict[str, dict[str, Any]] = {}
     for name in (GENERATION_MANIFEST, CANDIDATE, PANEL, REPORT):

@@ -2098,9 +2098,9 @@ def _verify_consumers(
         raise FinancialOutcomeError(
             "capital and account-manifest epoch identities differ"
         )
-    # The panel carries the report inside index.html (#540). A generation that
-    # predates the embed has only the file beside the page, and one that has both
-    # must agree.
+    # A panel names its report in `meta.report_sha256` and links the export zip. Older
+    # generations also carry the report bytes (inside index.html, #540, or beside the
+    # page); those copies must be the selected report.
     panel_files = {file.relative_path for file in epochs["panel_generation"].files}
     embedded_report: bytes | None = None
     if "index.html" in panel_files:
@@ -2134,13 +2134,19 @@ def _verify_consumers(
     downloadable_report = (
         embedded_report if embedded_report is not None else report_file
     )
-    if downloadable_report is None:
-        raise FinancialOutcomeError("panel carries no downloadable report")
-    if downloadable_report != report_bytes:
+    if downloadable_report is not None and downloadable_report != report_bytes:
         raise FinancialOutcomeError("downloaded report differs from selected report")
+    report_sha256 = hashlib.sha256(report_bytes).hexdigest()
+    panel_report_sha256 = (
+        epochs["dashboard"].get("meta", {}).get("report_sha256")
+        if downloadable_report is None
+        else hashlib.sha256(downloadable_report).hexdigest()
+    )
+    if panel_report_sha256 != report_sha256:
+        raise FinancialOutcomeError("panel was built from another report")
     report_panel_parity = {
-        "report_sha256": hashlib.sha256(report_bytes).hexdigest(),
-        "panel_report_sha256": hashlib.sha256(downloadable_report).hexdigest(),
+        "report_sha256": report_sha256,
+        "panel_report_sha256": panel_report_sha256,
     }
     projected: dict[tuple[str, Path], Mapping[str, Any]] = {}
     correlation_node = nodes["financial-outcome-dependence-live-only"]
