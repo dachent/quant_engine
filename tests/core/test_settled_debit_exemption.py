@@ -133,9 +133,14 @@ def test_a_non_base_currency_debit_is_not_exempt() -> None:
     assert state.state == "LEVERED" and state.conflicts
 
 
-def test_an_account_without_the_declaration_field_is_never_exempt() -> None:
+def test_interest_free_days_exempt_an_account_without_the_declaration_field() -> None:
     state = _classify(account=OTHER)
-    assert state.state == "LEVERED" and state.conflicts
+    assert (state.state, state.reason, state.conflicts) == (
+        "INCIDENTAL_DEBIT",
+        af.SETTLED_DEBIT_NO_INTEREST,
+        (),
+    )
+    assert _classify(account=OTHER, interest_free_debit_days=0).state == "LEVERED"
 
 
 def test_an_unverified_declaration_is_never_exempt() -> None:

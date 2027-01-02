@@ -599,7 +599,7 @@ def test_the_readout_states_where_the_value_change_and_the_return_each_start(
 ) -> None:
     payload = _payload()
     payload["hwm_governed_proof"] = {
-        "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+        "financial_acceptance": "CHECK_PENDING",
         "index_path": [
             {"as_of": "2025-01-01", "index": "100"},
             {"as_of": "2025-11-17", "index": "110"},
@@ -698,7 +698,7 @@ def test_a_flat_week_prints_zero_not_negative_zero(tmp_path: Path) -> None:
 def test_a_governed_index_that_starts_after_the_window_says_so(tmp_path: Path) -> None:
     payload = _payload()
     payload["hwm_governed_proof"] = {
-        "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+        "financial_acceptance": "CHECK_PENDING",
         "index_path": [
             {"as_of": "2025-09-01", "index": "100"},
             {"as_of": "2025-11-17", "index": "110"},

@@ -1224,7 +1224,7 @@
    "kinds": [
     "count"
    ],
-   "text": "Governed PORT-HWM-4 candidate, pending owner acceptance"
+   "text": "Governed PORT-HWM-4 candidate, check not passed"
   },
   {
    "file": "tools/portfolio_control_panel.py",

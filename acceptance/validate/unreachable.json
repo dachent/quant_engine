@@ -44,18 +44,14 @@
       "owner": "sprint-qc-validator",
       "class": "TWO_COMPONENTS_DISAGREE",
       "close_by": "2027-03-31",
-      "reason": "the governed HWM proof is available but clears E2 only once the owner accepts that exact proof (acceptance/validate/hwm_acceptance.py); the recorded acceptance covers data through 2026-11-06, so every later cutoff reads pending",
+      "reason": "hwm_summary publishes the governed number only when the proof reproduces contracts/portfolio-hwm-accepted-series-v1.json (acceptance/validate/hwm_acceptance.py); this finding means that check failed",
       "defect": "E2",
       "owner_view": {
-        "owner_class": "NEEDS_OWNER_DECISION",
-        "what": "The portfolio high-water mark is computed but not accepted for this cutoff: the recorded acceptance covers data through 2026-11-06.",
-        "fix": "The owner reviews this cutoff's high-water mark figures and accepts or rejects them.",
-        "who": "Owner",
-        "how_long": "until reviewed",
-        "decision": {
-          "question": "Do you accept the high-water mark figures of this cutoff?",
-          "options": ["Accept this cutoff's figures", "Keep the high-water mark marked pending"]
-        },
+        "owner_class": "REAL_DATA_GAP",
+        "what": "The portfolio high-water mark is not published: the computed series failed its check against the reference series.",
+        "fix": "Read the failed check in the finding, then fix the restated source data or update the reference series with the restatement explained.",
+        "who": "Engineering (#899)",
+        "how_long": "until the check passes",
         "entity_match": "^hwm_summary$",
         "where": "Portfolio; crypto strategy",
         "number_affected": "Portfolio high-water mark and the crypto strategy drawdown figures."
@@ -72,7 +68,7 @@
       "owner_view": {
         "owner_class": "REAL_DATA_GAP",
         "what": "Borrowing is not proven zero, or not reconciled, for the accounts under Where.",
-        "fix": "Replay Quantbase daily cash and verify its no-margin declaration; a retirement account with a settled debit needs its declaration to say such debits bear no interest.",
+        "fix": "Replay Quantbase daily cash and verify its no-margin declaration; a retirement account's interest-free settled debit is derived from its statements.",
         "who": "Engineering (#894)",
         "how_long": "until those two are in",
         "entity_match": ".*",

@@ -40,7 +40,7 @@
       "fact_coverage_matrix": 53187,
       "fact_status": 490,
       "gates": 2069,
-      "hwm_summary": 1334,
+      "hwm_summary": 2619,
       "hybrid_mode_gate": 2984,
       "lifecycle_schema_version": 1,
       "limitations": 17869,
@@ -96,7 +96,7 @@
     "fact_coverage_matrix": 56000,
     "fact_status": 1000,
     "gates": 3000,
-    "hwm_summary": 2000,
+    "hwm_summary": 3000,
     "hybrid_mode_gate": 4000,
     "lifecycle_schema_version": 1000,
     "limitations": 19000,
@@ -2480,6 +2480,19 @@
         }
       },
       "reason": "2026-12-24 with the Schwab borrowing proof attached: leverage_disclosures gained 437 proven-day rows; hwm_governed_proof grows with each daily point."
+    },
+    {
+      "generation": "3218bb940089dafcbd76ecd4d534f5c3fa5b9bec5e12bd5e895aeec12ec125dc",
+      "margin": 0.05,
+      "rule": "limit = ceil(measured x (1 + margin) / 1000) x 1000",
+      "blocks": {
+        "hwm_summary": {
+          "before": 1334,
+          "after": 2619,
+          "previous_limit": 2000,
+          "limit": 3000
+        }
+      }
     }
   ]
 }

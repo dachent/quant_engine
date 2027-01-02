@@ -1921,7 +1921,7 @@ def _install_hybrid_source(
         "schema_version": 1,
         "series": [
             {
-                "compatibility_basis": "SYNTHETIC_OWNER_ACCEPTED_VERSION",
+                "compatibility_basis": "SYNTHETIC_CHECK_PASSED_VERSION",
                 "frequency": "DAILY",
                 "history_status": "ACCEPTED_CURRENT_SPECIFICATION_HISTORY",
                 "implementation_reconciliation_status": "RECONCILED_SYNTHETIC",

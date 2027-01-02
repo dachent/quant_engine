@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+from decimal import Decimal
 from pathlib import Path
 import sys
 from typing import Any
@@ -378,8 +379,6 @@ def test_summary_numbers_are_the_governed_proof_numbers(
 ) -> None:
     """The unified summary restates the governed proof (index/100, signed drawdowns)."""
 
-    from decimal import Decimal
-
     result = compute(tmp_path)
     assert Decimal(result["hwm_index"]) == Decimal(PROOF["current_index"]) / 100
     assert Decimal(result["hwm_current_drawdown"]) == -Decimal(
@@ -403,7 +402,7 @@ def test_the_pinned_bounds_name_every_hashed_evidence_input() -> None:
     assert all(len(v) == 64 and int(v, 16) >= 0 for v in evidence.values())
 
 
-RECORD_PATH = REPOSITORY_ROOT / "contracts" / "portfolio-hwm-owner-acceptance-v1.json"
+RECORD_PATH = REPOSITORY_ROOT / "contracts" / "portfolio-hwm-accepted-series-v1.json"
 RECORD_DATES = ("2026-01-27", "2026-07-03", "2026-10-16")
 
 
@@ -412,91 +411,94 @@ def _record() -> dict[str, Any]:
 
 
 def _accepted_shape_proof(**over: Any) -> dict[str, Any]:
-    """A proof shaped as the producer emits it: one point per calendar day, 753 points
-    through 2026-11-06, the three missing source days present (filled by span returns)."""
+    """A proof whose path reproduces the reference series, high-water mark and all."""
 
-    from datetime import date, timedelta
-
-    days = [(date(2024, 10, 15) + timedelta(days=n)).isoformat() for n in range(753)]
-    assert days[-1] == "2026-11-06" and all(d in days for d in RECORD_DATES)
+    peak = worst = Decimal(0)
+    path = []
+    for day, value in _record()["points"]:
+        index = Decimal(value)
+        peak = max(peak, index)
+        drawdown = index / peak - 1
+        worst = min(worst, drawdown)
+        path.append(
+            {
+                "as_of": day,
+                "index": value,
+                "hwm": str(peak),
+                "drawdown": str(drawdown),
+            }
+        )
     proof: dict[str, Any] = {
         "policy_id": "PORT-HWM-4",
-        "policy_sha256": _record()["accepted"]["policy_sha256"],
-        "complete_through": "2026-11-06",
-        "current_index": "160.6296892786988",
-        "current_hwm": "183.54270000",
-        "maximum_drawdown": "-0.32026",
-        "index_path": [{"as_of": d} for d in days],
+        "complete_through": path[-1]["as_of"],
+        "current_index": path[-1]["index"],
+        "current_hwm": path[-1]["hwm"],
+        "current_drawdown": path[-1]["drawdown"],
+        "maximum_drawdown": str(worst),
+        "index_path": path,
     }
     proof.update(over)
     return proof
 
 
-def test_the_record_accepts_exactly_what_it_states() -> None:
-    from quant_engine.portfolio_ledger import (
-        OWNER_ACCEPTED,
-        PENDING_OWNER_ACCEPTANCE,
-        hwm_financial_acceptance,
-    )
+def test_a_series_that_reproduces_the_reference_passes_and_anything_else_pends() -> (
+    None
+):
+    from quant_engine.portfolio_ledger import hwm_series_check
 
     record = _record()
-    assert hwm_financial_acceptance(record, _accepted_shape_proof()) == OWNER_ACCEPTED
+    assert len(record["points"]) == 753
+    assert hwm_series_check(record, _accepted_shape_proof()) == []
     path = _accepted_shape_proof()["index_path"]
-    # KILL: anything the record does not state is pending.
+    restated = [dict(p) for p in path]
+    restated[0]["index"] = "99.9"
+    # KILL: a restated, cut or wrongly summarised series is not published
     for over in (
         {"complete_through": "2026-11-09"},
         {"current_index": "160.7000"},
         {"current_hwm": "999"},
         {"maximum_drawdown": "-0.9"},
-        {"policy_sha256": "0" * 64},
         {"policy_id": "PORT-HWM-3"},
-        {"index_path": path[:-1]},  # 752 points, path ends before complete_through
+        {"index_path": path[:-1]},
+        {"index_path": restated},
         {"index_path": [p for p in path if p["as_of"] != RECORD_DATES[0]]},
-        {"index_path": [*path, {"as_of": "2026-11-09"}]},  # path past complete_through
+        {"index_path": []},
     ):
-        assert (
-            hwm_financial_acceptance(record, _accepted_shape_proof(**over))
-            == PENDING_OWNER_ACCEPTANCE
-        ), over
-    # a tampered record, another schema, no accepted block, no recorded gaps
-    for bad in (
-        {**record, "decision": "PENDING"},
-        {**record, "schema": "x"},
-        {k: v for k, v in record.items() if k != "accepted"},
-        {**record, "accepted": {**record["accepted"], "missing_daily_points": []}},
-    ):
-        assert hwm_financial_acceptance(bad, _accepted_shape_proof()) == (
-            PENDING_OWNER_ACCEPTANCE
-        )
-    assert hwm_financial_acceptance(None, _accepted_shape_proof()) == (
-        PENDING_OWNER_ACCEPTANCE
-    )
+        assert hwm_series_check(record, _accepted_shape_proof(**over)), over
+    for bad in (None, {**record, "schema": "x"}, {**record, "points": [["x"]]}):
+        assert hwm_series_check(bad, _accepted_shape_proof())
 
 
-def test_the_acceptance_emits_the_record_digest_and_a_hand_edit_flips_nothing() -> None:
+def test_the_check_pins_the_reference_and_a_hand_edit_flips_nothing() -> None:
     from quant_engine.portfolio_ledger import (
-        OWNER_ACCEPTANCE_RECORD_SHA256,
-        apply_hwm_owner_acceptance,
+        ACCEPTED_SERIES_SHA256,
+        apply_hwm_series_check,
     )
 
     raw = RECORD_PATH.read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == OWNER_ACCEPTANCE_RECORD_SHA256
-    accepted = apply_hwm_owner_acceptance(_accepted_shape_proof(), raw)
-    assert accepted["financial_acceptance"] == "OWNER_ACCEPTED"
-    assert accepted["owner_acceptance_sha256"] == OWNER_ACCEPTANCE_RECORD_SHA256
-    pending = apply_hwm_owner_acceptance(
-        _accepted_shape_proof(complete_through="2026-11-09"), raw
-    )
-    assert pending["financial_acceptance"] == "PENDING_OWNER_ACCEPTANCE"
-    assert "owner_acceptance_sha256" not in pending
-    # KILL: a hand-edited record (still self-consistent) is not the pinned record.
+    assert hashlib.sha256(raw).hexdigest() == ACCEPTED_SERIES_SHA256
+    passed = apply_hwm_series_check(_accepted_shape_proof(), raw)
+    assert passed["financial_acceptance"] == "CHECK_PASSED"
+    assert passed["accepted_series_sha256"] == ACCEPTED_SERIES_SHA256
     edited = json.loads(raw)
-    edited["accepted"]["index_points"] = 752
-    tampered = apply_hwm_owner_acceptance(
-        _accepted_shape_proof(index_path=_accepted_shape_proof()["index_path"][:-1]),
-        json.dumps(edited).encode("utf-8"),
+    edited["tolerance_relative"] = "1"
+    tampered = apply_hwm_series_check(
+        _accepted_shape_proof(), json.dumps(edited).encode("utf-8")
     )
-    assert tampered["financial_acceptance"] == "PENDING_OWNER_ACCEPTANCE"
+    assert tampered["financial_acceptance"] == "CHECK_PENDING"
+    assert "accepted_series_sha256" not in tampered
+
+
+def test_a_checked_proof_publishes_without_an_envelope(tmp_path: Path) -> None:
+    catalog = _catalog()
+    del catalog["hwm_inputs"]
+    bounds = _bounds(tmp_path)
+    passed = {**PROOF, "financial_acceptance": "CHECK_PASSED"}
+    result = reporter._hwm_numerical_from_envelope(
+        catalog, governed_proof=passed, gap_bounds_path=bounds
+    )
+    assert result["hwm_numerical_status"] == "AVAILABLE"
+    assert Decimal(result["hwm_index"]) == Decimal(PROOF["current_index"]) / 100
 
 
 @pytest.mark.parametrize("compute", [_report, _panel])
@@ -505,7 +507,7 @@ def test_acceptance_does_not_bypass_the_bound_gate(
 ) -> None:
     """KILL (review): an accepted proof with an unsafe bound is still UNAVAILABLE."""
 
-    accepted = {**PROOF, "financial_acceptance": "OWNER_ACCEPTED"}
+    accepted = {**PROOF, "financial_acceptance": "CHECK_PASSED"}
     result = compute(tmp_path, proof=accepted, range_high="0.95")
     assert result["hwm_numerical_status"] == "UNAVAILABLE"
 
@@ -544,55 +546,54 @@ def _receipts_on(dates: tuple[str, ...]) -> list[dict[str, Any]]:
 def test_the_panel_label_counts_the_checked_points_and_a_mismatch_raises() -> None:
     summary = {"policy_id": "PORT-HWM-4"}
     candidate = panel._hwm_candidate(
-        _candidate_proof("OWNER_ACCEPTED"), summary, _receipts_on(RECORD_DATES)
+        _candidate_proof("CHECK_PASSED"), summary, _receipts_on(RECORD_DATES)
     )
     assert candidate is not None
-    assert candidate["status"] == "OWNER_ACCEPTED"
+    assert candidate["status"] == "CHECK_PASSED"
     assert candidate["not_accepted_register"] is None
     assert candidate["label"].endswith("filled by span returns: 3")
     assert candidate["kpi"]["label"] == candidate["label"]
-    # KILL: the receipts disagree with the accepted dates (count or date)
-    for dates in (RECORD_DATES[:2], (*RECORD_DATES[:2], "2026-10-17")):
+    # KILL: a filled day the reference has no bound for
+    for dates in ((*RECORD_DATES, "2026-03-03"), (*RECORD_DATES[:2], "2026-10-17")):
         with pytest.raises(panel.ControlPanelValidationError):
             panel._hwm_candidate(
-                _candidate_proof("OWNER_ACCEPTED"), summary, _receipts_on(dates)
+                _candidate_proof("CHECK_PASSED"), summary, _receipts_on(dates)
             )
     pending = panel._hwm_candidate(
-        _candidate_proof("PENDING_OWNER_ACCEPTANCE"),
+        _candidate_proof("CHECK_PENDING"),
         summary,
         _receipts_on(RECORD_DATES),
     )
     assert pending is not None
-    assert pending["status"] == "CANDIDATE_PENDING_OWNER_ACCEPTANCE"
+    assert pending["status"] == "CANDIDATE_CHECK_PENDING"
     assert pending["not_accepted_register"] == "E2"
 
 
-def test_a_fourth_filled_day_is_not_the_accepted_gap_set() -> None:
-    """KILL (review): the acceptance covers exactly the recorded span-filled days."""
+def test_a_filled_day_without_a_bound_is_not_published() -> None:
+    """KILL (review): only days the reference already bounds may be span-filled."""
 
     from quant_engine.portfolio_ledger import (
-        apply_hwm_owner_acceptance,
+        apply_hwm_series_check,
         receipt_missing_points,
     )
 
     raw = RECORD_PATH.read_bytes()
     proof = _accepted_shape_proof()
-    three = receipt_missing_points(_receipts_on(RECORD_DATES))
-    assert apply_hwm_owner_acceptance(proof, raw, three)["financial_acceptance"] == (
-        "OWNER_ACCEPTED"
-    )
-    four = receipt_missing_points(_receipts_on((*RECORD_DATES, "2026-03-03")))
-    two = receipt_missing_points(_receipts_on(RECORD_DATES[:2]))
-    moved = receipt_missing_points(_receipts_on((*RECORD_DATES[:2], "2026-10-17")))
-    for points in (four, two, moved, []):
-        out = apply_hwm_owner_acceptance(proof, raw, points)
-        assert out["financial_acceptance"] == "PENDING_OWNER_ACCEPTANCE", points
-        assert "owner_acceptance_sha256" not in out
+    for dates, state in (
+        (RECORD_DATES, "CHECK_PASSED"),
+        (RECORD_DATES[:2], "CHECK_PASSED"),
+        ((), "CHECK_PASSED"),
+        ((*RECORD_DATES, "2026-03-03"), "CHECK_PENDING"),
+        ((*RECORD_DATES[:2], "2026-10-17"), "CHECK_PENDING"),
+    ):
+        points = receipt_missing_points(_receipts_on(dates))
+        out = apply_hwm_series_check(proof, raw, points)
+        assert out["financial_acceptance"] == state, dates
 
 
 def test_an_accepted_candidate_states_no_unaccepted_reason() -> None:
     candidate = panel._hwm_candidate(
-        _candidate_proof("OWNER_ACCEPTED"),
+        _candidate_proof("CHECK_PASSED"),
         {
             "policy_id": "PORT-HWM-3",
             "hwm_numerical_status": "UNAVAILABLE",
