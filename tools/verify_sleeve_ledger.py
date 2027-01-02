@@ -1167,6 +1167,105 @@ def _facts_inputs(
     return inputs, parent
 
 
+def _expected_margin_loans(
+    sleeves: list[dict[str, Any]],
+    flows: list[dict[str, Any]],
+    carried: Any,
+    figures: Any,
+    days: Any,
+    parent_id: str,
+) -> None:
+    """Re-derive the account debit carried by each sleeve and take it out of its NAV.
+
+    A day's debit is the sleeves' assets above the account NAV.  The sleeves open at
+    that close holding positions carry it by position value (rounded to 1e-8, the last taking the
+    remainder); a change of a sleeve's loan is a transfer with the unallocated pool.
+    """
+
+    unallocated = f"{parent_id}-unallocated"
+    unit = 10**8
+    held: dict[str, Any] = {}
+    pair = len(flows) // 2
+    for day in days:
+        rows = [
+            (sleeve["account_id"], row)
+            for sleeve in sleeves
+            for row in sleeve["days"]
+            if row["day"] == day
+        ]
+        debit = max(_ZERO, carried[day] - _q(figures[day]["end_nav"]))
+        holders = [
+            (account, abs(row["value"]))
+            for account, row in rows
+            if row["event"] != "EXIT" and row["value"]
+        ]
+        total = sum((value for _, value in holders), _ZERO)
+        if debit and not total:
+            raise SleeveVerificationError(f"{day}: a debit with no sleeve to carry it")
+        loans: dict[str, Any] = {}
+        left = debit
+        for index, (account, value) in enumerate(holders, 1):
+            share = (
+                left
+                if index == len(holders)
+                else type(debit)(round(debit * value / total * unit)) / unit
+            )
+            loans[account] = share
+            left -= share
+        for account, row in rows:
+            loan, prior = loans.get(account, _ZERO), held.get(account, _ZERO)
+            held[account] = loan
+            delta = loan - prior
+            row["margin_loan"] = loan
+            row["flow_in"] += max(-delta, _ZERO)
+            row["flow_out"] -= max(delta, _ZERO)
+            row["nav_prev"] -= prior
+            row["nav_end"] -= loan
+            row["nav_end_after_alloc"] -= loan
+            carried[day] -= loan
+            if not delta:
+                continue
+            pair += 1
+            out_account, in_account = (
+                (account, unallocated) if delta > 0 else (unallocated, account)
+            )
+            sleeve_id = account.rsplit("-", 1)[1]
+            trace = {
+                "kind": "MARGIN_LOAN",
+                "pairing": "ACCOUNT_DEBIT_POSITION_VALUE",
+                "from_sleeve": sleeve_id if delta > 0 else None,
+                "to_sleeve": None if delta > 0 else sleeve_id,
+                "evidence_refs": [
+                    "account ChangeInNAV ending NAV below the sleeves' assets"
+                ],
+            }
+            for leg_account, flow_class, other in (
+                (out_account, "INTERNAL_OUT", in_account),
+                (in_account, "INTERNAL_IN", out_account),
+            ):
+                flows.append(
+                    {
+                        "pair_id": f"{day}:{pair:04d}",
+                        "account_id": leg_account,
+                        "class": flow_class,
+                        "flow_type": _FLOW_TYPE,
+                        "event_date": day,
+                        "nav_recognition_date": day,
+                        "amount": abs(delta),
+                        "counterparty_account_id": other,
+                        "trace": trace,
+                    }
+                )
+    flows.sort(
+        key=lambda leg: (
+            leg["event_date"],
+            leg["pair_id"],
+            leg["class"] != "INTERNAL_OUT",
+            leg["account_id"],
+        )
+    )
+
+
 def _expected_flows(
     nav: Mapping[tuple[str, str], Mapping[str, Any]],
     days: Sequence[str],
@@ -1384,6 +1483,7 @@ def _expected_facts(
         )
     flows = _expected_flows(nav, days, real, parent_id, events)
     unallocated = f"{parent_id}-unallocated"
+    _expected_margin_loans(sleeves, flows, carried, figures, days, parent_id)
     signed = {day: _ZERO for day in days}
     for leg in flows:
         if leg["account_id"] == unallocated:

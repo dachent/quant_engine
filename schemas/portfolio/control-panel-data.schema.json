@@ -1836,6 +1836,25 @@
         "strategies"
       ],
       "properties": {
+        "money": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parent_account_id", "account_days", "loans"],
+          "properties": {
+            "parent_account_id": {"type": "string", "minLength": 1},
+            "account_days": {
+              "type": "array",
+              "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}
+            },
+            "loans": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}
+              }
+            }
+          }
+        },
         "schema": {
           "const": "strategy-basis-disclosure/1"
         },
@@ -2123,7 +2142,7 @@
                     "minimum": 0
                   },
                   "gross_by_definition": {
-                    "const": true
+                    "const": false
                   },
                   "statement": {
                     "type": "string",
@@ -3649,7 +3668,7 @@
         "account_gap_usd": { "$ref": "#/$defs/mva_number_or_null" },
         "capital_base_usd": { "$ref": "#/$defs/mva_number_or_null" },
         "capital_base_basis": { "type": ["string", "null"] },
-        "basis": { "type": "string", "enum": ["PARENT_ACCOUNT_LIVE_SERIES"] },
+        "basis": { "type": "string", "enum": ["PARENT_ACCOUNT_LIVE_SERIES", "SLEEVE_EPOCH"] },
         "basis_label": { "type": "string", "minLength": 1 },
         "leverage_neutral_gap_pp": { "type": "number" },
         "gap_neutral_of_leverage_and_fx_pp": { "type": "number" },
@@ -3736,7 +3755,7 @@
               "start": { "type": "string", "format": "date" },
               "end": { "type": "string", "format": "date" },
               "account_gap_usd": { "type": "number" },
-              "basis": { "type": "string", "enum": ["PARENT_ACCOUNT_LIVE_SERIES"] },
+              "basis": { "type": "string", "enum": ["PARENT_ACCOUNT_LIVE_SERIES", "SLEEVE_EPOCH"] },
               "basis_label": { "type": "string", "minLength": 1 }
             }
           }

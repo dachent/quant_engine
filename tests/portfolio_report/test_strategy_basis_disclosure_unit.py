@@ -30,7 +30,7 @@ from sleeve_facts_fixture import (
 )
 
 TAG_SHA = "c" * 64
-ACCOUNT_VALUE = Decimal(10)
+ACCOUNT_VALUE = Decimal(200)
 
 
 def _facts(**changes: Any) -> disclosure.SleeveFacts:
@@ -84,22 +84,26 @@ def _bridge(facts: disclosure.SleeveFacts, **kwargs: Any) -> dict[str, Any]:
     return disclosure.sleeve_to_audit_bridge(facts, **values)
 
 
-def test_the_margin_line_is_the_unallocated_bucket_and_the_net_is_the_account_equity() -> (
-    None
-):
-    margin = _margin(_facts())
-    assert margin["gross_sleeve_nav_usd"] == "104"
-    assert margin["liability_line"]["value_usd"] == "-94"
+def test_the_margin_line_is_the_sleeve_loan_and_the_net_is_its_equity() -> None:
+    document = build_facts(
+        account_value=Decimal(200), tag_map_sha256=TAG_SHA, loan=Decimal(50)
+    )
+    facts = disclosure.parse_facts(json.dumps(document).encode("utf-8"))
+    margin = _margin(facts, ledger_account_value=Decimal(200))
+    # assets 154 less the loan 50 is the sleeve's equity 104; idle cash is 96
+    assert margin["gross_sleeve_nav_usd"] == "154"
+    assert margin["liability_line"]["value_usd"] == "-50"
     assert margin["liability_line"]["kind"] == "MARGIN_DEBIT"
-    assert margin["net_equivalent_usd"] == "10"
+    assert margin["net_equivalent_usd"] == "104"
     assert margin["identity"]["status"] == "HOLDS"
+    assert margin["identity"]["unallocated_bucket_usd"] == "96"
     assert margin["identity"]["difference_usd"] == "0"
-    # the disclosure says what the owner's wording requires, from the figures
+    assert margin["gross_by_definition"] is False
     statement = margin["statement"]
     assert "other 6 strategy rows" in statement
-    assert "net of any debit balance inside the account" in statement
-    assert "gross by definition" in statement
-    assert "104.00 plus the bucket -94.00 is 10.00" in statement
+    assert "assets 154.00 less its margin loan 50.00 is 104.00" in statement
+    assert "1.48x gross to equity" in statement
+    assert "idle cash is 96.00" in statement
 
 
 def test_a_credit_bucket_is_not_called_margin() -> None:
@@ -107,7 +111,8 @@ def test_a_credit_bucket_is_not_called_margin() -> None:
     facts = disclosure.parse_facts(json.dumps(document).encode("utf-8"))
     margin = _margin(facts, ledger_account_value=Decimal(200))
     assert margin["liability_line"]["kind"] == "UNALLOCATED_CASH_CREDIT"
-    assert margin["net_equivalent_usd"] == "200"
+    assert margin["liability_line"]["value_usd"] == "0"
+    assert margin["gross_sleeve_nav_usd"] == margin["net_equivalent_usd"] == "104"
 
 
 def test_the_identity_fails_closed_when_sleeves_and_bucket_miss_the_ledger() -> None:

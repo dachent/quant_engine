@@ -88,9 +88,9 @@ def test_the_block_reaches_the_dom_as_the_report_states_it(
     # the report's own statement is printed verbatim (escaped), not rebuilt
     assert block["margin_liability"]["statement"].replace("'", "&#39;") in statement
     lines = dom["#strategy-basis-lines-table"]["innerHTML"]
-    assert "Gross sleeve NAV" in lines
-    assert "Unallocated cash and margin bucket" in lines
-    assert "Net equivalent" in lines
+    assert "Gross sleeve assets" in lines
+    assert "Margin loan the sleeve carries" in lines
+    assert "Sleeve equity (the row's value)" in lines
     assert "Holds" in lines
     account = dom["#account-basis-table"]["innerHTML"]
     basis = _account(report)["account_basis"]

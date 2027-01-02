@@ -288,6 +288,7 @@ jobs:
           tools/release_pre_chain.py
           tools/release_prepare_inputs.py
           tools/strategy_basis_disclosure.py
+          tools/account_equity_check.py
           tools/portfolio_implementation_sleeve_basis.py
           tools/strategy_basis_lens_moves.py
           tools/account_financing.py

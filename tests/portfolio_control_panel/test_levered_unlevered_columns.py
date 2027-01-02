@@ -134,7 +134,7 @@ def test_geared_row_prints_each_published_figure_in_its_own_group(
     assert cells[9].startswith("-7.00%") and "current -2.00%" in cells[9]
     assert cells[10].startswith("1.60x") and "now 1.30x" in cells[10]
     # Existing figures are not displaced.
-    assert cells[2].startswith("2.0%")
+    assert cells[2].startswith("TWR 2.0%, performance regardless of size")
     assert cells[3] == "-11.0%"
 
 

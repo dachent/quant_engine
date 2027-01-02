@@ -1,21 +1,18 @@
 """Levered and unlevered return of a derived sleeve, from the sleeve facts (issue #624).
 
-A sleeve that borrows on margin is carried on a gross basis: its NAV includes assets
-bought with the account's shared margin loan.  This module derives two returns for one
-sleeve from ``sleeve-account-facts`` alone, with nothing hardcoded and no strategy named:
+A sleeve that borrows on margin holds assets bought with its share of the account's
+loan.  The sleeve facts already state the sleeve NAV as equity and that share as
+``margin_loan``.  This module derives two returns for one sleeve from
+``sleeve-account-facts`` alone, with nothing hardcoded and no strategy named:
 
-* unlevered: the return on gross sleeve assets, the daily sleeve P&L (NAV after allocated
-  costs, transfers external, end-of-day flows) over the prior-close sleeve NAV.  Chained,
-  it is the sleeve's own observation-trace path, and when the trace links are given the
-  two are compared (a required closure).
-* levered: the return on equity after margin financing, the same P&L (allocated interest
-  and fees already inside it) over the prior-close sleeve NAV less the sleeve's loan at
-  that close.  Loan changes and transfers are flows, not P&L.
+* levered (the row's basis): the daily sleeve P&L (allocated interest and fees inside
+  it) over the prior-close sleeve equity.  It is the sleeve's own observation-trace
+  path, and when the trace links are given the two are compared (a required closure).
+  Loan changes and transfers are flows, not P&L.
+* unlevered: the same P&L over prior-close gross assets, equity plus the loan.
 
-The sleeve loan is the account loan allocated by exposure share.  The account loan is the
-debit of the account's unallocated cash-and-margin bucket (``perimeter_account.days``),
-the only account balance that sits outside every sleeve NAV: each sleeve NAV already nets
-that sleeve's own cash, so the sleeve NAVs plus the bucket are the account NAV.
+The account loan is carried by the sleeves holding positions at the close in
+proportion to position value; the facts builder applies that rule and leaves no debit in the unallocated bucket.
 
 Every closure fails closed (``SleeveLeverageError`` with a stable reason code); a figure is
 never produced from facts that do not close.  ``interest_consistency`` tests the loan
@@ -38,7 +35,7 @@ from quant_engine.portfolio_ledger import decimal_text
 
 FACTS_ARTIFACT: Final = "sleeve-account-facts"
 LOAN_RULE: Final = "UNALLOCATED_BUCKET_DEBIT"
-ALLOCATION_RULE: Final = "EXPOSURE_SHARE_AT_CLOSE"
+ALLOCATION_RULE: Final = "POSITION_VALUE_AT_CLOSE"
 UNLEVERED_BASIS: Final = "GROSS_SLEEVE_ASSETS_SLEEVE_TWR"
 LEVERED_BASIS: Final = "SLEEVE_EQUITY_AFTER_MARGIN_FINANCING"
 ANNUALISATION_DAYS: Final = 365
@@ -142,6 +139,7 @@ class _Book:
     first_day: dict[str, str]
     last_day: dict[str, str]
     parent_account_id: str
+    loan: dict[str, dict[str, Decimal]]
 
 
 def _read(facts: Mapping[str, Any]) -> _Book:
@@ -166,6 +164,7 @@ def _read(facts: Mapping[str, Any]) -> _Book:
         flow: dict[str, dict[str, Decimal]] = {}
         exposure: dict[str, dict[str, Decimal]] = {}
         value: dict[str, dict[str, Decimal]] = {}
+        loans: dict[str, dict[str, Decimal]] = {}
         first: dict[str, str] = {}
         last: dict[str, str] = {}
         for sleeve in facts["sleeves"]:
@@ -173,6 +172,7 @@ def _read(facts: Mapping[str, Any]) -> _Book:
             if sid in nav:
                 raise SleeveLeverageError("DUPLICATE_SLEEVE", sid)
             nav[sid], flow[sid], exposure[sid], value[sid] = {}, {}, {}, {}
+            loans[sid] = {}
             for row in sleeve["days"]:
                 day = str(row["day"])
                 if day in nav[sid]:
@@ -186,6 +186,11 @@ def _read(facts: Mapping[str, Any]) -> _Book:
                         "FLOW_SIGN", f"{sid} {day} in {flow_in} out {flow_out}"
                     )
                 flow[sid][day] = flow_in + flow_out
+                loans[sid][day] = _decimal(
+                    row.get("margin_loan", "0"), f"{sid} loan {day}"
+                )
+                if loans[sid][day] < 0:
+                    raise SleeveLeverageError("NEGATIVE_LOAN", f"{sid} {day}")
                 exposure[sid][day] = _decimal(row["exposure"], f"{sid} exposure {day}")
                 value[sid][day] = _decimal(row["value"], f"{sid} value {day}")
                 if exposure[sid][day] < 0:
@@ -226,11 +231,12 @@ def _read(facts: Mapping[str, Any]) -> _Book:
         first,
         last,
         parent,
+        loans,
     )
 
 
 def _account_loan(book: _Book, day: str) -> Decimal:
-    return max(_ZERO, -book.bucket_nav[day])
+    return sum((book.loan[s].get(day, _ZERO) for s in book.nav), _ZERO)
 
 
 def _exposure(book: _Book, sleeve: str, day: str) -> Decimal:
@@ -264,35 +270,20 @@ def _check_ledger(book: _Book) -> dict[str, Any]:
 
 
 def _loans(book: _Book) -> dict[str, dict[str, Decimal]]:
-    """Per sleeve per account day: the allocated loan, after the closure checks."""
+    """Per sleeve per account day: the loan its equity is already net of.
 
-    loans: dict[str, dict[str, Decimal]] = {s: {} for s in book.nav}
-    with localcontext() as context:
-        context.prec = _PRECISION
-        for day in book.days:
-            total = _account_loan(book, day)
-            exposures = {s: _exposure(book, s, day) for s in book.nav}
-            live = sum(exposures.values(), _ZERO)
-            if total > 0 and live <= 0:
-                raise SleeveLeverageError(
-                    "LOAN_WITHOUT_EXPOSURE",
-                    f"{day} account loan {total} and no live exposure",
-                )
-            allocated = _ZERO
-            for sleeve, exposure in exposures.items():
-                loan = total * exposure / live if live > 0 else _ZERO
-                if loan > 0 and exposure <= 0:
-                    raise SleeveLeverageError(
-                        "LOAN_WITHOUT_EXPOSURE", f"{sleeve} {day}"
-                    )
-                loans[sleeve][day] = loan
-                allocated += loan
-            if abs(allocated - total) > CLOSURE_TOLERANCE:
-                raise SleeveLeverageError(
-                    "LOAN_ALLOCATION_DOES_NOT_CLOSE",
-                    f"{day} sleeve loans {allocated} != account loan {total}",
-                )
-    return loans
+    A negative bucket means borrowed money no sleeve carries: refused, never shown.
+    """
+
+    for day in book.days:
+        if book.bucket_nav[day] < -LEDGER_TOLERANCE:
+            raise SleeveLeverageError(
+                "BUCKET_DEBIT_NOT_NETTED", f"{day} bucket {book.bucket_nav[day]}"
+            )
+    return {
+        sleeve: {day: book.loan[sleeve].get(day, _ZERO) for day in book.days}
+        for sleeve in book.nav
+    }
 
 
 def _drawdown(index: Decimal, peak: Decimal) -> Decimal:
@@ -349,6 +340,7 @@ def derive_sleeve_leverage(
         }
 
         cutoff = book.days[-1]
+        # the facts' sleeve NAV is equity; gross assets add the sleeve's loan back
         nav_sum = sum((_nav(book, s, cutoff) for s in book.nav), _ZERO)
         identity = nav_sum + book.bucket_nav[cutoff]
         if abs(identity - ledger_nav) > account_nav_tolerance:
@@ -357,22 +349,12 @@ def derive_sleeve_leverage(
                 f"{cutoff} sleeve NAVs {nav_sum} + bucket {book.bucket_nav[cutoff]} "
                 f"= {identity} != ledger account NAV {ledger_nav}",
             )
-        equity_sum = sum(
-            (_nav(book, s, cutoff) - loans[s][cutoff] for s in book.nav), _ZERO
-        )
-        positive_cash = max(_ZERO, book.bucket_nav[cutoff])
-        if abs(equity_sum + positive_cash - ledger_nav) > account_nav_tolerance:
-            raise SleeveLeverageError(
-                "ACCOUNT_EQUITY_IDENTITY",
-                f"{cutoff} sleeve equities {equity_sum} + bucket cash {positive_cash} "
-                f"!= ledger account NAV {ledger_nav}",
-            )
         closure["account_nav"] = {
             "day": cutoff,
-            "sleeve_navs": decimal_text(nav_sum),
+            "sleeve_navs": decimal_text(nav_sum + _account_loan(book, cutoff)),
             "bucket": decimal_text(book.bucket_nav[cutoff]),
-            "sleeve_equities": decimal_text(equity_sum),
-            "positive_bucket_cash": decimal_text(positive_cash),
+            "sleeve_equities": decimal_text(nav_sum),
+            "positive_bucket_cash": decimal_text(max(_ZERO, book.bucket_nav[cutoff])),
             "ledger_account_nav": decimal_text(ledger_nav),
         }
 
@@ -385,14 +367,14 @@ def derive_sleeve_leverage(
         peak_ge = _ZERO
         peak_ge_day = opening
         series: list[dict[str, str]] = []
-        daily_unlevered: dict[str, Decimal] = {}
+        daily_equity: dict[str, Decimal] = {}
         loan_days = 0
         max_loan = _ZERO
         previous: str | None = None
         for day in window:
-            nav_day = _nav(book, sleeve_id, day)
+            equity = _nav(book, sleeve_id, day)
             loan_day = loans[sleeve_id][day]
-            equity = nav_day - loan_day
+            nav_day = equity + loan_day
             if day not in book.nav[sleeve_id] or nav_day <= 0:
                 raise SleeveLeverageError(
                     "SLEEVE_NAV_GAP", f"{sleeve_id} {day} nav {nav_day}"
@@ -417,12 +399,12 @@ def derive_sleeve_leverage(
                 loan_days += 1
                 max_loan = max(max_loan, loan_day)
             if previous is not None:
-                base_nav = _nav(book, sleeve_id, previous)
-                base_equity = base_nav - loans[sleeve_id][previous]
-                pnl = nav_day - base_nav - book.flow[sleeve_id].get(day, _ZERO)
+                base_equity = _nav(book, sleeve_id, previous)
+                base_nav = base_equity + loans[sleeve_id][previous]
+                pnl = equity - base_equity - book.flow[sleeve_id].get(day, _ZERO)
                 unlevered = pnl / base_nav
                 levered = pnl / base_equity
-                daily_unlevered[day] = unlevered
+                daily_equity[day] = levered
                 idx_u *= _ONE + unlevered
                 peak_u = max(peak_u, idx_u)
                 dd_u = min(dd_u, _drawdown(idx_u, peak_u))
@@ -436,7 +418,7 @@ def derive_sleeve_leverage(
             raise SleeveLeverageError("WINDOW_TOO_SHORT", sleeve_id)
 
         if links is not None:
-            closure["trace"] = _check_trace(links, daily_unlevered, idx_u, sleeve_id)
+            closure["trace"] = _check_trace(links, daily_equity, idx_l, sleeve_id)
 
         digest = hashlib.sha256(
             json.dumps(series, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -458,11 +440,11 @@ def derive_sleeve_leverage(
             levered_current_drawdown=_drawdown(idx_l, peak_l),
             peak_gross_to_equity=peak_ge,
             peak_gross_to_equity_day=peak_ge_day,
-            current_gross_to_equity=_nav(book, sleeve_id, end)
-            / (_nav(book, sleeve_id, end) - loans[sleeve_id][end]),
-            end_nav=_nav(book, sleeve_id, end),
+            current_gross_to_equity=(_nav(book, sleeve_id, end) + loans[sleeve_id][end])
+            / _nav(book, sleeve_id, end),
+            end_nav=_nav(book, sleeve_id, end) + loans[sleeve_id][end],
             end_loan=loans[sleeve_id][end],
-            end_equity=_nav(book, sleeve_id, end) - loans[sleeve_id][end],
+            end_equity=_nav(book, sleeve_id, end),
             loan_days=loan_days,
             max_loan=max_loan,
             account_loan_days=sum(1 for d in book.days if _account_loan(book, d) > 0),
@@ -479,7 +461,7 @@ def _check_trace(
     index: Decimal,
     sleeve_id: str,
 ) -> dict[str, Any]:
-    """The unlevered daily returns and their chain equal the sleeve trace links."""
+    """The equity (levered) daily returns and their chain equal the sleeve trace links."""
 
     if not links:
         raise SleeveLeverageError("TRACE_EMPTY", sleeve_id)
@@ -528,18 +510,24 @@ def _sleeve_cash(book: _Book, sleeve: str, day: str) -> Decimal:
 
     if day not in book.nav[sleeve]:
         return _ZERO
-    return book.nav[sleeve][day] - book.value[sleeve][day]
+    return (
+        book.nav[sleeve][day]
+        + book.loan[sleeve].get(day, _ZERO)
+        - book.value[sleeve][day]
+    )
 
 
 def _candidate_totals(book: _Book) -> dict[str, Callable[[str], Decimal]]:
     sleeves = tuple(book.nav)
 
     def bucket_debit(day: str) -> Decimal:
-        return max(_ZERO, -book.bucket_nav[day])
+        return _account_loan(book, day)
 
     def net_cash_debit(day: str) -> Decimal:
-        cash = book.bucket_nav[day] + sum(
-            (_sleeve_cash(book, s, day) for s in sleeves), _ZERO
+        cash = (
+            book.bucket_nav[day]
+            - _account_loan(book, day)
+            + sum((_sleeve_cash(book, s, day) for s in sleeves), _ZERO)
         )
         return max(_ZERO, -cash)
 
@@ -753,9 +741,9 @@ def _allocation_report(
         return _exposure(book, sleeve, day) / live if live > 0 else _ZERO
 
     def own_debit_plus_bucket_share(sleeve: str, day: str) -> Decimal:
-        return max(_ZERO, -_sleeve_cash(book, sleeve, day)) + share(sleeve, day) * max(
-            _ZERO, -book.bucket_nav[day]
-        )
+        return max(_ZERO, -_sleeve_cash(book, sleeve, day)) + share(
+            sleeve, day
+        ) * _account_loan(book, day)
 
     rules: dict[str, Callable[[str, str], Decimal]] = {
         "EXPOSURE_SHARE_OF_A_BUCKET_DEBIT": lambda s, d: (
@@ -860,8 +848,10 @@ def settlement_interest_consistency(
     cent = Decimal("0.01")
 
     def facts_cash(day: str) -> Decimal:
-        return book.bucket_nav[day] + sum(
-            (_sleeve_cash(book, s, day) for s in sleeves), _ZERO
+        return (
+            book.bucket_nav[day]
+            - _account_loan(book, day)
+            + sum((_sleeve_cash(book, s, day) for s in sleeves), _ZERO)
         )
 
     def facts_settled_debit(day: str) -> Decimal:

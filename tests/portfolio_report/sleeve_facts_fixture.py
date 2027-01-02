@@ -87,11 +87,15 @@ def build_facts(
     tag_map_sha256: str,
     ledger_generation_id: str = "a" * 64,
     provider_id: str = "synthetic",
+    loan: Decimal = Decimal(0),
 ) -> dict[str, Any]:
-    """Facts whose sleeves and bucket close on ``account_value`` at the cutoff."""
+    """Facts whose sleeve equities and idle cash close on ``account_value``.
+
+    ``loan`` is the margin loan s2 carries on both of its days: its NAVs stay equity.
+    """
 
     bucket = account_value - SLEEVE_CLOSING
-    return {
+    facts: dict[str, Any] = {
         "schema_version": 1,
         "artifact_id": "sleeve-account-facts",
         "parent_account_id": PARENT,
@@ -257,6 +261,10 @@ def build_facts(
             "unallocated_dividends": [],
         },
     }
+    if loan:
+        for row in facts["sleeves"][1]["days"]:
+            row["margin_loan"] = str(loan)
+    return facts
 
 
 def edited(facts: dict[str, Any], **changes: Any) -> dict[str, Any]:
