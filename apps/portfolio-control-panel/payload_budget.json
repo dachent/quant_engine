@@ -111,7 +111,7 @@
     "provider_counts": 1000,
     "reconciliation_checks": 4000,
     "replication_analysis": 2000,
-    "strategy_basis_disclosure": 9000,
+    "strategy_basis_disclosure": 30000,
     "vendor_gap_fills": 2000,
     "strategy_concepts": 10000,
     "context_pack": 80000

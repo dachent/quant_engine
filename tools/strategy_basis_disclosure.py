@@ -263,6 +263,56 @@ def _bucket_at(facts: SleeveFacts, cutoff: str) -> Decimal:
     return _dec(rows[0]["nav_end"], "unallocated bucket NAV")
 
 
+def sleeve_loan(sleeve: Mapping[str, Any], cutoff: str) -> Decimal:
+    """The margin loan a sleeve's equity is net of at the cutoff."""
+
+    days = _days_through(sleeve, cutoff)
+    return _dec(days[-1].get("margin_loan", "0"), "sleeve loan") if days else Decimal(0)
+
+
+def account_loan(facts: SleeveFacts, cutoff: str) -> Decimal:
+    """The account's margin loan at the cutoff, as its sleeves carry it."""
+
+    return sum(
+        (sleeve_loan(item, cutoff) for item in facts.document["sleeves"]), Decimal(0)
+    )
+
+
+def money_inputs(facts: SleeveFacts) -> dict[str, Any]:
+    """What the panel needs to state dollars on a shared account, to the cent.
+
+    Per day the account's equity (sleeve equities plus idle cash) and its external
+    flow, and per sleeve account the margin loan on the days it carried one.
+    """
+
+    perimeter = facts.document["perimeter_account"]
+    equity = {
+        str(row["day"]): _dec(row["nav_end"], "idle") for row in perimeter["days"]
+    }
+    loans: dict[str, list[list[str]]] = {}
+    for sleeve in facts.document["sleeves"]:
+        for row in sleeve["days"]:
+            day = str(row["day"])
+            equity[day] += _dec(row["nav_end_after_alloc"], "sleeve equity")
+            loan = _dec(row.get("margin_loan", "0"), "sleeve loan")
+            if loan:
+                loans.setdefault(str(sleeve["account_id"]), []).append(
+                    [day, f"{loan:.2f}"]
+                )
+    return {
+        "parent_account_id": facts.parent_account_id,
+        "account_days": [
+            [
+                str(row["day"]),
+                f"{equity[str(row['day'])]:.2f}",
+                f"{_dec(row['external_flow'], 'external flow'):.2f}",
+            ]
+            for row in perimeter["days"]
+        ],
+        "loans": loans,
+    }
+
+
 def margin_liability(
     facts: SleeveFacts,
     *,
@@ -306,41 +356,40 @@ def margin_liability(
             f"NAV at {cutoff}: {_text(sleeves_total)} + {_text(bucket)} against "
             f"{_text(ledger_account_value)}"
         )
-    net = gross + bucket
-    kind = "MARGIN_DEBIT" if bucket < 0 else "UNALLOCATED_CASH_CREDIT"
+    # the sleeve value is equity: its gross assets are that plus the loan it carries
+    loan = sleeve_loan(sleeve, cutoff)
+    assets = gross + loan
     other = sleeves_total - gross
     equal_clause = (
         f"equals the equity of {account_label} ({_usd(ledger_account_value)}) at "
         f"{cutoff}"
-        if other == 0
+        if other + bucket == 0
         else (
             f"is the sleeve's share of the equity of {account_label} "
-            f"({_usd(ledger_account_value)}), whose other live sleeves hold "
-            f"{_usd(other)}"
+            f"({_usd(ledger_account_value)}); its other live sleeves hold "
+            f"{_usd(other)} and idle cash is {_usd(bucket)}"
         )
     )
+    ratio = f", {assets / gross:.2f}x gross to equity" if gross > 0 else ""
     statement = (
-        f"The other {other_strategy_rows} strategy rows are valued at broker account "
-        f"NAVs, net of any debit balance inside the account. The {strategy_name} row "
-        f"is gross by definition: its value is the sleeve NAV before the account's "
-        f"unallocated cash and margin bucket. The liability line makes the net "
-        f"equivalent visible: gross {_usd(gross)} plus the bucket {_usd(bucket)} is "
-        f"{_usd(net)}, which {equal_clause}."
+        f"The {strategy_name} row is sleeve equity, on the same basis as the other "
+        f"{other_strategy_rows} strategy rows: assets {_usd(assets)} less its margin "
+        f"loan {_usd(loan)} is {_usd(gross)}{ratio}, which {equal_clause}."
     )
     return {
         "cutoff_date": cutoff,
-        "gross_sleeve_nav_usd": _text(gross),
+        "gross_sleeve_nav_usd": _text(assets),
         "liability_line": {
-            "label": "Unallocated cash and margin bucket of the parent account",
-            "kind": kind,
+            "label": "Margin loan the sleeve carries",
+            "kind": "MARGIN_DEBIT",
             "account_id": str(facts.document["perimeter_account"]["account_id"]),
-            "value_usd": _text(bucket),
+            "value_usd": _text(-loan),
         },
-        "net_equivalent_usd": _text(net),
+        "net_equivalent_usd": _text(gross),
         "identity": identity,
         "leverage_disclosure": dict(leverage_pointer),
         "other_strategy_rows": other_strategy_rows,
-        "gross_by_definition": True,
+        "gross_by_definition": False,
         "statement": statement,
     }
 
