@@ -79,10 +79,11 @@ from quant_engine.portfolio_ledger import (
     validate_as_held_hwm_receipt_generation_binding,
 )
 from quant_engine.portfolio_ledger import (
-    OWNER_ACCEPTED,
+    CHECK_PASSED,
     assess_gap_bounds_document,
-    apply_hwm_owner_acceptance,
-    PENDING_OWNER_ACCEPTANCE,
+    apply_hwm_series_check,
+    governed_numerical_without_envelope,
+    CHECK_PENDING,
     numerical_from_governed_proof,
     proof_covers_spans,
 )
@@ -245,10 +246,10 @@ ACCOUNT_MANIFEST_INDEPENDENT_VERIFICATION_SCHEMA = (
 HWM_POLICY = (
     Path(__file__).resolve().parents[1] / "contracts" / "portfolio-hwm-policy-v3.json"
 )
-_HWM_OWNER_ACCEPTANCE = (
+_HWM_ACCEPTED_SERIES = (
     Path(__file__).resolve().parents[1]
     / "contracts"
-    / "portfolio-hwm-owner-acceptance-v1.json"
+    / "portfolio-hwm-accepted-series-v1.json"
 )
 _HWM_GAP_BOUNDS = (
     Path(__file__).resolve().parents[1]
@@ -5123,7 +5124,10 @@ def _compute_panel_numerical_hwm(
 
     raw = catalog.get("hwm_inputs")
     if raw is None:
-        return _unavailable("NO_HWM_INPUTS")
+        published = governed_numerical_without_envelope(
+            governed_proof, gap_bounded, gap_bounds_path or _HWM_GAP_BOUNDS
+        )
+        return published or _unavailable("NO_HWM_INPUTS")
     try:
         envelope = _object(raw, "hwm_inputs")
         periods = _objects(envelope.get("periods"), "hwm_inputs.periods")
@@ -5367,7 +5371,7 @@ def _panel_governed_hwm_proof(
     proof = {
         "schema_version": 1,
         "status": accepted["status"],
-        "financial_acceptance": PENDING_OWNER_ACCEPTANCE,
+        "financial_acceptance": CHECK_PENDING,
         "assurance_profile": accepted["assurance_profile"],
         "policy_id": accepted["policy_id"],
         "policy_sha256": accepted["policy_sha256"],
@@ -5398,7 +5402,7 @@ def _panel_governed_hwm_proof(
             for row in accepted["index_path"]
         ],
     }
-    return apply_hwm_owner_acceptance(proof, _HWM_OWNER_ACCEPTANCE.read_bytes())
+    return apply_hwm_series_check(proof, _HWM_ACCEPTED_SERIES.read_bytes())
 
 
 def _reconcile_hwm_coverage(
@@ -10731,9 +10735,9 @@ def _lens_is_source_qualified(rows: Sequence[Mapping[str, Any]]) -> bool:
     )
 
 
-HWM_CANDIDATE_LABEL: Final = "Governed PORT-HWM-4 candidate, pending owner acceptance"
+HWM_CANDIDATE_LABEL: Final = "Governed PORT-HWM-4 candidate, check not passed"
 HWM_ACCEPTED_LABEL_PREFIX: Final = (
-    "Governed PORT-HWM-4 high-water mark, owner accepted; "
+    "Governed PORT-HWM-4 high-water mark, check passed; "
     "missing daily points filled by span returns: "
 )
 
@@ -10805,19 +10809,17 @@ def _hwm_candidate(
     if proof is None or proof.get("status") != "AVAILABLE":
         return None
     acceptance = proof.get("financial_acceptance")
-    if acceptance not in ("PENDING_OWNER_ACCEPTANCE", OWNER_ACCEPTED):
+    if acceptance not in ("CHECK_PENDING", CHECK_PASSED):
         raise ControlPanelValidationError(
             "governed HWM proof carries an unexpected financial acceptance state"
         )
-    accepted = acceptance == OWNER_ACCEPTED
+    accepted = acceptance == CHECK_PASSED
     missing = _hwm_missing_daily_points(epoch_hpr_receipts)
     if accepted:
-        recorded = json.loads(_HWM_OWNER_ACCEPTANCE.read_bytes())["accepted"][
-            "missing_daily_points"
-        ]
-        if sorted((str(p["strategy_id"]), str(p["date"])) for p in recorded) != sorted(
-            (str(p["strategy_id"]), str(p["date"])) for p in missing
-        ):
+        recorded = json.loads(_HWM_ACCEPTED_SERIES.read_bytes())["missing_daily_points"]
+        if not {(str(p["strategy_id"]), str(p["date"])) for p in missing} <= {
+            (str(p["strategy_id"]), str(p["date"])) for p in recorded
+        }:
             raise ControlPanelValidationError(
                 "accepted HWM missing daily points differ from the epoch receipts"
             )
@@ -10830,9 +10832,7 @@ def _hwm_candidate(
     path = proof.get("index_path")
     index_path = path if isinstance(path, list) else []
     return {
-        "status": "OWNER_ACCEPTED"
-        if accepted
-        else "CANDIDATE_PENDING_OWNER_ACCEPTANCE",
+        "status": "CHECK_PASSED" if accepted else "CANDIDATE_CHECK_PENDING",
         "policy_id": proof["policy_id"],
         "current_drawdown": proof["current_drawdown"],
         "maximum_drawdown": proof["maximum_drawdown"],

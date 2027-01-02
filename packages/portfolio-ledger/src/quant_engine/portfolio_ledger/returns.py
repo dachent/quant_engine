@@ -792,6 +792,8 @@ class CompoundedPath:
 def splice_spans(
     daily: Sequence[tuple[date, Decimal]],
     spans: Sequence[ReturnSpan] = (),
+    *,
+    spans_bounded: bool = False,
 ) -> CompoundedPath:
     """Compound a daily path, splicing each span after its start date.
 
@@ -801,6 +803,11 @@ def splice_spans(
     extends the path past ``observed_end``.  At most one span may start on a
     date (aggregate several receipts for one gap before calling).  With no
     spans this is the plain geometric compound of the daily path.
+
+    ``spans_bounded``: the caller has proved no missing day can hide a new peak, so the
+    drawdowns are read from the linked path (each span's end is a point of it), as the
+    governed portfolio HWM does.  The current drawdown is then exact; the maximum is of
+    the observed and linked points.
     """
 
     if not daily:
@@ -833,7 +840,7 @@ def splice_spans(
     daily_wealth = Decimal("1")
     peak = wealth
     maximum_drawdown = Decimal("0")
-    path_dependent = not spans_by_start
+    path_dependent = spans_bounded or not spans_by_start
     for day, value in daily:
         wealth *= Decimal("1") + value
         daily_wealth *= Decimal("1") + value
@@ -843,6 +850,9 @@ def splice_spans(
         spliced = spans_by_start.get(day)
         if spliced is not None:
             wealth *= Decimal("1") + spliced.period_return
+            if path_dependent:
+                peak = max(peak, wealth)
+                maximum_drawdown = max(maximum_drawdown, Decimal("1") - wealth / peak)
     return CompoundedPath(
         cumulative_return=wealth - Decimal("1"),
         daily_cumulative_return=daily_wealth - Decimal("1"),

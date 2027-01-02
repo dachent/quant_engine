@@ -87,22 +87,35 @@ def test_windows_and_closes_move_to_the_cutoff(tmp_path: Path) -> None:
     assert text.split()[1:] == ["2026-12-17,2.0000", "2026-12-24,2.0000"]
 
 
-@pytest.mark.parametrize(
-    ("activity", "refused"), [("2026-12-24", False), ("2026-12-28", True)]
-)
-def test_a_trade_after_the_cutoff_is_not_declared_away(
-    tmp_path: Path, activity: str, refused: bool
+@pytest.mark.parametrize(("day", "late"), [("2026-12-24", 0), ("2026-12-28", 1)])
+def test_trades_after_the_cutoff_are_declared_for_rollback(
+    tmp_path: Path, day: str, late: int
 ) -> None:
     cycle = _cycle(tmp_path)
-    _put(tmp_path / "qb" / "account_activity.csv", f"date,what\n{activity},buy\n")
-    _put(tmp_path / "qb" / "volatis_strategy_rebalance_history.csv", "date\n")
-    if refused:
-        with pytest.raises(tool.PrepareError, match="after 2026-12-24"):
-            cycle.quantbase_rollback()
-    else:
-        cycle.quantbase_rollback()
-        value = _read(cycle, "quantbase-rollback-2026-12-24.json")
-        assert value["snapshot_day"] == "2026-12-28"
+    _put(
+        tmp_path / "qb" / "account_activity.csv",
+        f"id,activity_type,symbol,quantity,created_at\n1,order,SH,2,{day}T15:00:00Z\n",
+    )
+    _put(
+        tmp_path / "qb" / "volatis_strategy_rebalance_history.csv",
+        f"date,symbol,proportion\n{day},SH,0.5\n",
+    )
+    cycle.quantbase_rollback()
+    value = _read(cycle, "quantbase-rollback-2026-12-24.json")
+    assert value["snapshot_day"] == "2026-12-28"
+    assert (len(value["activity"]), len(value["rebalances"])) == (late, late)
+
+
+def test_a_balance_subject_to_interest_is_recorded_not_asked_about(
+    tmp_path: Path,
+) -> None:
+    cycle = _cycle(tmp_path)
+    cycle.a.zero_financing = tmp_path / "zf"
+    _put(
+        tmp_path / "zf" / "p-balances-1.txt",
+        "Balance Subject to Interest  $1,250.00\n",
+    )
+    assert cycle.margin_balances("p", "1")["balance_subject_to_interest"] == "1250.00"
 
 
 def test_an_output_with_other_content_is_not_overwritten(tmp_path: Path) -> None:

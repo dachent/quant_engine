@@ -271,9 +271,9 @@ DECLARATIONS: tuple[Declaration, ...] = (
     ),
     Declaration(
         "repo",
-        "contracts/portfolio-hwm-owner-acceptance-v1.json",
+        "contracts/portfolio-hwm-accepted-series-v1.json",
         None,
-        "accepts a proof the build makes; a newer proof reads PENDING_OWNER_ACCEPTANCE",
+        "reference series a new proof must reproduce; else it reads CHECK_PENDING",
     ),
     *(
         Declaration("repo", f"contracts/{name}.json", None, "its date is authorship")

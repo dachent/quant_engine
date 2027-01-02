@@ -1679,8 +1679,8 @@
     // Owner ruling: no status wording is hardcoded; the acceptance state is the payload's own field.
     const hwmAcceptanceWords = humanStatus(hwmCandidate?.financial_acceptance || hwmCandidate?.status || data.hwm_governed_proof?.financial_acceptance).toLowerCase();
     const hwmGateOpen = data.advisory.hwm_numerical_status === "AVAILABLE" && hwmCandidate && !hwmCandidate.not_accepted_reason;
-    const hwmOwnerAccepted = hwmCandidate?.financial_acceptance === "OWNER_ACCEPTED";
-    const hwmNotAccepted = hwmOwnerAccepted
+    const hwmCheckPassed = hwmCandidate?.financial_acceptance === "CHECK_PASSED";
+    const hwmNotAccepted = hwmCheckPassed
       ? (data.advisory.hwm_numerical_status === "AVAILABLE"
         ? `Numeric HWM available, ${hwmAcceptanceWords}. Governed ${hwmCandidate.policy_id || "HWM"} high-water mark; ${(hwmCandidate.kpi?.missing_daily_points || []).length} missing daily point(s) filled by span returns`
         : `Governed ${hwmCandidate.policy_id || "HWM"} high-water mark, ${hwmAcceptanceWords}; ${(hwmCandidate.kpi?.missing_daily_points || []).length} missing daily point(s) filled by span returns. The legacy PORT-HWM-3 envelope check reads ${humanStatus(data.advisory.hwm_numerical_reason).toLowerCase()} and is not the source of this number`)
@@ -4082,7 +4082,7 @@
     if (valueNote) valueNote.textContent = `${perfValueZoom}: ${perfDate(from)} to ${perfDate(lastTime)}${perfValueZoom === "Max" ? ` (the first day the stack holds at least ${PERF_VALUE_MIN_SHARE * 100}% of its peak value; earlier days are not drawn; the return chart's Max starts at its own common window)` : ""}. Benchmark dollars put the same deposits and withdrawals into the benchmark (flow-matched); the return chart above shows the benchmark's own total return.`;
     const proof = data.hwm_governed_proof;
     const path = Array.isArray(proof?.index_path) ? proof.index_path : [];
-    // The governed proof is a candidate until the owner accepts it; the Risk view says so and so does this readout.
+    // The governed proof is a candidate until its series check passes; the Risk view says so and so does this readout.
     const proofAcceptance = String(published?.financial_acceptance || proof?.financial_acceptance || "UNSPECIFIED");
     const proofLabel = proofAcceptance === "ACCEPTED" ? "governed HWM index" : `governed HWM index, candidate (${humanStatus(proofAcceptance).toLowerCase()})`;
     const summed = readoutBlock?.summed_epoch_twr;
@@ -4823,8 +4823,7 @@
     for (const item of view.items) {
       // same grouping key as the markdown page: rows that differ in any shown field stay apart
       const key = JSON.stringify([item.class, item.what_all, item.fix, item.number_affected, item.who,
-        item.how_long, item.overdue, item.owner_record ?? null, item.since ?? null,
-        item.decision ?? null]);
+        item.how_long, item.overdue, item.owner_record ?? null, item.since ?? null]);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(item);
     }
@@ -4842,7 +4841,6 @@
         `${first.kind_word}. Fix: ${first.fix} (${first.who}; ${first.how_long})${first.overdue ? " PAST ITS FIX DATE" : ""}`,
         `Since: ${first.since ?? "not known"}. Ref: ${ref.check_id ?? ""} ${(ref.defect_ids || []).join(",")}`,
       ];
-      if (first.decision) lines.push(`Decision: ${first.decision.question} ${first.decision.options.join(" / ")}`);
       if (first.owner_record) lines.push(`Owner record: ${first.owner_record}`);
       for (const text of lines) {
         const p = document.createElement("p");

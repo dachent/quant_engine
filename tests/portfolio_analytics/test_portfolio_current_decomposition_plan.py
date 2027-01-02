@@ -2359,7 +2359,7 @@ def test_available_hybrid_projection_is_selected_without_legacy_override(
         "schema_version": 1,
         "series": [
             {
-                "compatibility_basis": "SYNTHETIC_OWNER_ACCEPTED_VERSION",
+                "compatibility_basis": "SYNTHETIC_CHECK_PASSED_VERSION",
                 "frequency": "DAILY_TRADING",
                 "history_status": "ACCEPTED_CURRENT_SPECIFICATION_HISTORY",
                 "implementation_reconciliation_status": "RECONCILED_SYNTHETIC",

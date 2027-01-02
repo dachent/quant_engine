@@ -125,7 +125,7 @@ def test_entry_voids_itself_when_facts_change() -> None:
 def test_invalid_entries_are_ignored_not_trusted() -> None:
     bad = [
         entry(ov.ACCEPTED_BY_DESIGN),  # no owner_record / reviewed_on
-        entry(ov.NEEDS_OWNER_DECISION),  # no decision
+        entry("NEEDS_OWNER_DECISION"),  # no class asks the owner
         entry(ov.REAL_DATA_GAP, block={"how_long": ""}),
         entry("MADE_UP"),
     ]
@@ -137,25 +137,20 @@ def test_invalid_entries_are_ignored_not_trusted() -> None:
     assert view["registry_errors"]
 
 
-def test_accepted_by_design_with_record_and_decision_ok() -> None:
+def test_accepted_by_design_with_record_ok() -> None:
     reg = [
         entry(
             ov.ACCEPTED_BY_DESIGN,
             block={"owner_record": "ruling X", "reviewed_on": "2026-11-01"},
         ),
-        entry(
-            ov.NEEDS_OWNER_DECISION,
-            defect="E2",
-            block={"decision": {"question": "q?", "options": ["a", "b"]}},
-        ),
     ]
     assert ov.registry_errors(reg) == []
     md = ov.render_markdown(
         ov.build_owner_view(
-            doc(finding("c.one", defects=("E2",))), register=reg, today=TODAY
+            doc(finding("c.one", defects=("E1",))), register=reg, today=TODAY
         )
     )
-    assert "Decision: q? (a) a / (b) b" in md
+    assert "Owner record: ruling X" in md and "Decision:" not in md
 
 
 def test_none_number_needs_a_proof_check() -> None:
@@ -327,7 +322,7 @@ def test_first_match_wins_one_item_per_entity() -> None:
 
 def test_malformed_register_never_crashes_the_page() -> None:
     reg = [
-        entry(ov.NEEDS_OWNER_DECISION, block={"decision": "pick one"}),
+        entry(ov.REAL_DATA_GAP, block={"decision": "pick one"}),
         entry(ov.REAL_DATA_GAP, close_by="soon"),
         entry(
             ov.ACCEPTED_BY_DESIGN, block={"owner_record": "r", "reviewed_on": "soon"}
@@ -402,10 +397,6 @@ def test_malformed_field_types_never_crash_or_classify() -> None:
     bad = [
         entry(ov.REAL_DATA_GAP, block={"entity_match": ["^e$"]}),
         entry(ov.REAL_DATA_GAP, block={"when": ["status=NONE"]}),
-        entry(
-            ov.NEEDS_OWNER_DECISION,
-            block={"decision": {"question": "q", "options": ["", None]}},
-        ),
         entry(ov.REAL_DATA_GAP, block={"who": 1}),
         entry(
             ov.ACCEPTED_BY_DESIGN,
@@ -501,9 +492,9 @@ def test_overlapping_entries_never_let_the_harmless_one_win_kill() -> None:
     assert any("disagree" in e for e in view["registry_errors"])
 
 
-def test_decision_only_on_decision_entries_and_owner_record_is_text() -> None:
+def test_no_entry_may_ask_the_owner_and_owner_record_is_text() -> None:
     bad = [
-        entry(ov.REAL_DATA_GAP, block={"decision": "malformed"}),
+        entry(ov.REAL_DATA_GAP, block={"decision": {"question": "q?"}}),
         entry(ov.REAL_DATA_GAP, block={"owner_record": []}),
     ]
     assert len(ov.registry_errors(bad)) == 2
@@ -511,28 +502,6 @@ def test_decision_only_on_decision_entries_and_owner_record_is_text() -> None:
         doc(finding("c.one", defects=("E1",))), register=bad, today=TODAY
     )
     assert view["items"][0]["class"] == ov.UNCLASSIFIED
-
-
-def test_markdown_keeps_distinct_decisions_apart() -> None:
-    f = finding("c.one", observed={"unavailable": ["a", "b"]}, defects=("E1",))
-    reg = [
-        entry(
-            ov.NEEDS_OWNER_DECISION,
-            block={
-                "entity_match": "^a$",
-                "decision": {"question": "A?", "options": ["a1", "a2"]},
-            },
-        ),
-        entry(
-            ov.NEEDS_OWNER_DECISION,
-            block={
-                "entity_match": "^b$",
-                "decision": {"question": "B?", "options": ["b1", "b2"]},
-            },
-        ),
-    ]
-    md = ov.render_markdown(ov.build_owner_view(doc(f), register=reg, today=TODAY))
-    assert "A?" in md and "B?" in md
 
 
 def test_malformed_history_never_blocks_the_run() -> None:

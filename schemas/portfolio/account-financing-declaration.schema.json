@@ -50,7 +50,7 @@
         "verification": {"enum": ["VERIFIED", "UNVERIFIED"]},
         "evidence_ref": {"type": "string", "minLength": 1, "maxLength": 512},
         "settled_debit_interest": {
-          "description": "Owner ruling (#894): a settled debit of this account bears no interest because of the account type (a retirement account's settlement float is not borrowing). Valid only with settled_debit_interest_refs and only on a NO_MARGIN_FACILITY row; tools/account_financing.classify reads it together with the producer's per-day interest_bearing:false.",
+          "description": "Historical, decides nothing (#894): a settled debit of this account bears no interest because of the account type (a retirement account's settlement float is not borrowing). Valid only with settled_debit_interest_refs and only on a NO_MARGIN_FACILITY row; tools/account_financing.classify now derives the state from the producer's per-day interest_bearing:false alone.",
           "const": "NONE_BY_ACCOUNT_TYPE"
         },
         "settled_debit_interest_refs": {

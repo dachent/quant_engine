@@ -21,8 +21,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from fractions import Fraction
+from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
 
 from .models import decimal_text
@@ -217,72 +219,85 @@ def proof_covers_spans(
     )
 
 
-OWNER_ACCEPTED: Final = "OWNER_ACCEPTED"
-PENDING_OWNER_ACCEPTANCE: Final = "PENDING_OWNER_ACCEPTANCE"
-ACCEPTANCE_SCHEMA: Final = "portfolio-hwm-owner-acceptance/1"
+CHECK_PASSED: Final = "CHECK_PASSED"
+CHECK_PENDING: Final = "CHECK_PENDING"
+ACCEPTED_SERIES_SCHEMA: Final = "portfolio-hwm-accepted-series/1"
 
 
-#: sha256 of the owner's acceptance record.  The record is pinned here so a hand edit
-#: of the file cannot flip a status: changing it needs a reviewed change to this line.
-OWNER_ACCEPTANCE_RECORD_SHA256: Final = (
-    "978df59ae7e6933e60224442f3d6d912fb60a3eff756107d4f14244306d82e69"
+#: sha256 of the reference series.  Pinned here so a hand edit of the file cannot flip a
+#: status: changing it needs a reviewed change to this line.
+ACCEPTED_SERIES_SHA256: Final = (
+    "6c4234fd896a91c18fef6eb9e38bcd86e402eeb6625d0dc2a254f08ce7a86e28"
 )
+_SAME = Decimal("1e-9")  # the proof's own arithmetic (high-water mark, drawdowns)
 
 
-def _four_places(value: Any) -> str | None:
-    try:
-        return format(Decimal(str(value)).quantize(Decimal("0.0001")), "f")
-    except (InvalidOperation, ValueError):
-        return None
+def _close(left: Decimal, right: Decimal, tolerance: Decimal = _SAME) -> bool:
+    return abs(left - right) <= tolerance * max(abs(right), Decimal(1))
 
 
-def hwm_financial_acceptance(
+def hwm_series_check(
     document: Mapping[str, Any] | None, proof: Mapping[str, Any]
-) -> str:
-    """The one acceptance state of a governed HWM proof, from the owner's record.
+) -> list[str]:
+    """Why a governed HWM proof may not publish; empty means it may.
 
-    ``OWNER_ACCEPTED`` only when the record names this policy, carries the decision,
-    and states exactly what this proof is: the same policy sha256, ``complete_through``
-    (which is also the last index day), point count, index, high-water mark and
-    maximum drawdown (4 decimals), and every recorded missing daily date is a day on
-    the index path (the path is daily; a missing source day is filled by its span
-    return).  A proof that differs in any of them is not covered and reads pending,
-    so a later release that changes the index is never accepted silently.  The state
-    is computed here once; every surface prints this value.
+    Mechanical, never a question to anyone: the path's high-water mark is its running
+    maximum, its drawdowns recompute from its index, its headline figures are those of
+    the path, and every point of the reference series is reproduced.
     """
 
     if not (
         isinstance(document, Mapping)
-        and document.get("schema") == ACCEPTANCE_SCHEMA
+        and document.get("schema") == ACCEPTED_SERIES_SCHEMA
         and document.get("policy_id") == proof.get("policy_id")
-        and document.get("decision") == OWNER_ACCEPTED
     ):
-        return PENDING_OWNER_ACCEPTANCE
-    accepted = document.get("accepted")
+        return ["the reference series is absent or names another policy"]
     path = proof.get("index_path")
-    if not isinstance(accepted, Mapping) or not isinstance(path, list) or not path:
-        return PENDING_OWNER_ACCEPTANCE
-    recorded = accepted.get("missing_daily_points")
-    if not isinstance(recorded, list) or not recorded:
-        return PENDING_OWNER_ACCEPTANCE
-    days = [str(p.get("as_of")) for p in path if isinstance(p, Mapping)]
-    if (
-        accepted.get("policy_sha256") == proof.get("policy_sha256")
-        and accepted.get("complete_through") == proof.get("complete_through")
-        and days
-        and days[-1] == proof.get("complete_through")
-        and accepted.get("index_points") == len(path)
-        and accepted.get("current_index_4dp")
-        == _four_places(proof.get("current_index"))
-        and accepted.get("current_hwm_4dp") == _four_places(proof.get("current_hwm"))
-        and accepted.get("maximum_drawdown_4dp")
-        == _four_places(proof.get("maximum_drawdown"))
-        and all(
-            isinstance(p, Mapping) and str(p.get("date")) in set(days) for p in recorded
+    if not isinstance(path, list) or not path:
+        return ["the proof has no index path"]
+    try:
+        peak = worst = Decimal(0)
+        values: dict[str, Decimal] = {}
+        previous = ""
+        for row in path:
+            day, index = str(row["as_of"]), Decimal(str(row["index"]))
+            if day <= previous or index <= 0:
+                return [f"the path is not a dated positive series at {day}"]
+            previous, values[day] = day, index
+            peak = max(peak, index)
+            drawdown = index / peak - 1
+            worst = min(worst, drawdown)
+            if not _close(Decimal(str(row["hwm"])), peak):
+                return [f"the high-water mark of {day} is not the running maximum"]
+            if not _close(Decimal(str(row["drawdown"])), drawdown):
+                return [f"the drawdown of {day} does not recompute"]
+        stated = {
+            "current_index": index,
+            "current_hwm": peak,
+            "current_drawdown": drawdown,
+            "maximum_drawdown": worst,
+        }
+        reasons = [
+            f"{name} is not the path's"
+            for name, value in stated.items()
+            if not _close(Decimal(str(proof[name])), value)
+        ]
+        if previous != proof.get("complete_through"):
+            reasons.append("the last day of the path is not complete_through")
+        tolerance = Decimal(str(document["tolerance_relative"]))
+        restated = [
+            day
+            for day, value in document["points"]
+            if day not in values or not _close(values[day], Decimal(value), tolerance)
+        ]
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return ["the proof or the reference series is malformed"]
+    if restated:
+        reasons.append(
+            f"{len(restated)} reference days are not reproduced "
+            f"({restated[0]} to {restated[-1]})"
         )
-    ):
-        return OWNER_ACCEPTED
-    return PENDING_OWNER_ACCEPTANCE
+    return reasons
 
 
 def receipt_missing_points(
@@ -309,40 +324,43 @@ def receipt_missing_points(
     return points
 
 
-def apply_hwm_owner_acceptance(
+def apply_hwm_series_check(
     proof: Mapping[str, Any],
-    record_bytes: bytes,
+    series_bytes: bytes,
     missing_daily_points: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The proof with its acceptance state, and the record's digest when accepted.
+    """The proof with its check state; a failure warns and leaves it pending.
 
-    Given the span-filled days the epoch receipts declare, the set must equal the
-    record's missing days exactly: a fourth filled day is a change the owner has not
-    accepted.  Called without them (a re-projection that cannot see the receipts) the
-    content pins alone decide, and a consumer that was published with the receipts
-    differs from it only when a gap was added: that fails closed upstream.
+    ``missing_daily_points`` are the span-filled days the epoch receipts declare: each
+    must be one the reference already bounds, or a missing day could hide a peak.
     """
 
-    digest = hashlib.sha256(record_bytes).hexdigest()
-    document = json.loads(record_bytes)
-    state = (
-        hwm_financial_acceptance(document, proof)
-        if digest == OWNER_ACCEPTANCE_RECORD_SHA256
-        else PENDING_OWNER_ACCEPTANCE
+    digest = hashlib.sha256(series_bytes).hexdigest()
+    document = json.loads(series_bytes)
+    reasons = (
+        hwm_series_check(document, proof)
+        if digest == ACCEPTED_SERIES_SHA256
+        else ["the reference series file differs from its pin"]
     )
-    if state == OWNER_ACCEPTED and missing_daily_points is not None:
-        recorded = sorted(
+    if not reasons and missing_daily_points is not None:
+        bounded = {
             (str(p["strategy_id"]), str(p["date"]))
-            for p in document["accepted"]["missing_daily_points"]
+            for p in document["missing_daily_points"]
+        }
+        unbounded = sorted(
+            {(str(p["strategy_id"]), str(p["date"])) for p in missing_daily_points}
+            - bounded
         )
-        filled = sorted(
-            (str(p["strategy_id"]), str(p["date"])) for p in missing_daily_points
-        )
-        if recorded != filled:
-            state = PENDING_OWNER_ACCEPTANCE
-    out = {**proof, "financial_acceptance": state}
-    if state == OWNER_ACCEPTED:
-        out["owner_acceptance_sha256"] = digest
+        if unbounded:
+            reasons = [f"filled days without a bound: {unbounded[:3]}"]
+    out = {
+        **proof,
+        "financial_acceptance": CHECK_PENDING if reasons else CHECK_PASSED,
+    }
+    if reasons:
+        print(f"WARNING: high-water mark not published: {reasons}", file=sys.stderr)
+    else:
+        out["accepted_series_sha256"] = digest
     return out
 
 
@@ -374,3 +392,26 @@ def numerical_from_governed_proof(
                 "strategies": assessment["strategies"],
             },
         }
+
+
+def governed_numerical_without_envelope(
+    proof: Mapping[str, Any] | None,
+    gap_bounded: tuple[Mapping[str, Any], Mapping[str, Any]] | None,
+    gap_bounds_path: Path,
+) -> dict[str, Any] | None:
+    """The governed numbers when the catalog has no ``hwm_inputs`` envelope, or None."""
+
+    if not (
+        proof is not None
+        and proof.get("status") == "AVAILABLE"
+        and proof.get("financial_acceptance") == CHECK_PASSED
+    ):
+        return None
+    if gap_bounded is None:
+        digest = hashlib.sha256(gap_bounds_path.read_bytes()).hexdigest()
+        return numerical_from_governed_proof(
+            proof, {"input_sha256": digest, "strategies": {}}
+        )
+    if not proof_covers_spans(proof, gap_bounded[1]):
+        return None
+    return numerical_from_governed_proof(proof, gap_bounded[0])

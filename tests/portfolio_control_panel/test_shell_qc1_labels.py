@@ -151,14 +151,14 @@ def _hwm_candidate() -> dict[str, Any]:
         "current_hwm": "1.2",
         "current_index": "1.08",
         "evaluated_on": "2026-10-06",
-        "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
-        "label": "Governed PORT-HWM-4 candidate, pending owner acceptance",
+        "financial_acceptance": "CHECK_PENDING",
+        "label": "Governed PORT-HWM-4 candidate, check not passed",
         "maximum_drawdown": "-0.2288",
         "not_accepted_reason": "MISSING_DAILY_POINT_CAN_HIDE_PEAK",
         "not_accepted_register": "E2",
         "policy_id": "PORT-HWM-4",
         "receipt_sha256": "a" * 64,
-        "status": "CANDIDATE_PENDING_OWNER_ACCEPTANCE",
+        "status": "CANDIDATE_CHECK_PENDING",
     }
 
 
@@ -225,9 +225,9 @@ def test_hwm_candidate_is_shown_with_its_reason_and_no_contradicting_sentence(
     card = _flat(dom, "#hwm-status")
 
     assert "Numeric HWM not accepted (E2: missing daily point can hide peak)" in kpis
-    assert "Governed PORT-HWM-4 candidate shown, pending owner acceptance" in kpis
+    assert "Governed PORT-HWM-4 candidate shown, check pending" in kpis
     assert "no numeric HWM is calculated" not in kpis
-    assert "Governed PORT-HWM-4 candidate shown, pending owner acceptance" in card
+    assert "Governed PORT-HWM-4 candidate shown, check pending" in card
     assert "ACCEPTED_GOVERNED" not in card
     assert "no numeric HWM is calculated" not in card
 

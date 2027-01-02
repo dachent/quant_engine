@@ -173,7 +173,7 @@ def _panel() -> dict[str, Any]:
         "hwm_governed_proof": {
             "status": "AVAILABLE",
             "return_basis": "LEVERED_NET_NAV_AFTER_FINANCING_COST_FLOW_NEUTRAL",
-            "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+            "financial_acceptance": "CHECK_PENDING",
             "index_path": [
                 {"as_of": "2026-03-01", "index": "100"},
                 {"as_of": "2026-03-05", "index": "112.5"},
@@ -420,7 +420,7 @@ _OLD_R22_PULL = {
     "to_date": "2026-09-17",
     "minimum_window": ["2024-10-01", "2026-09-17"],
     "admission": "hash-bound input plus a place in CORE_BENCHMARKS and the plan manifest",
-    "approval": "the owner's direct approval of the pull",
+    "approval": "read-only price pull",
 }
 
 

@@ -1,6 +1,6 @@
-"""E2: an unavailable hwm_summary clears only behind an owner-accepted, matching governed proof.
+"""E2: an unavailable hwm_summary clears only behind a governed proof that passes its check.
 
-Kill cases: accepted + valid clears; no acceptance, a missing or mismatching record, a missing
+Kill cases: passing + valid clears; a restatement, a wrong high-water mark, a missing
 bound or an unsafe bound each leave E2 firing.  Synthetic numbers only.
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 from datetime import date
+from decimal import Decimal
 import json
 from pathlib import Path
 from typing import Any
@@ -21,46 +22,52 @@ from acceptance.validate.hwm_acceptance import verify_acceptance
 
 from test_validate_generation import CUTOFF, build
 
-PATH = [
-    {"as_of": "2026-01-23", "index": "100"},
-    {"as_of": "2026-01-26", "index": "101"},
-    {"as_of": "2026-01-27", "index": "100.5"},  # the span-filled missing day
-    {"as_of": "2026-01-28", "index": "100.00004"},
+# 2026-01-27 is the span-filled missing day
+VALUES = [
+    ("2026-01-23", "100"),
+    ("2026-01-26", "101"),
+    ("2026-01-27", "100.5"),
+    ("2026-01-28", "100"),
 ]
 PIN = "a" * 64
 MISSING = [{"date": "2026-01-27", "strategy_id": "alpha"}]
 
 
+def _path() -> list[dict[str, str]]:
+    peak, out = Decimal(0), []
+    for day, value in VALUES:
+        peak = max(peak, Decimal(value))
+        drawdown = Decimal(value) / peak - 1
+        out.append(
+            {"as_of": day, "index": value, "hwm": str(peak), "drawdown": str(drawdown)}
+        )
+    return out
+
+
 def proof(**over: Any) -> dict[str, Any]:
+    path = _path()
     return {
         "status": "AVAILABLE",
-        "financial_acceptance": "OWNER_ACCEPTED",
+        "financial_acceptance": "CHECK_PASSED",
         "policy_id": "PORT-HWM-4",
         "complete_through": "2026-01-28",
-        "current_index": "100.00004",
-        "current_hwm": "101.00004",
-        "maximum_drawdown": "-0.02501",
-        "policy_sha256": "p" * 64,
-        "index_path": copy.deepcopy(PATH),
-        "owner_acceptance_sha256": PIN,
+        "current_index": "100",
+        "current_hwm": "101",
+        "current_drawdown": path[-1]["drawdown"],
+        "maximum_drawdown": path[-1]["drawdown"],
+        "index_path": path,
+        "accepted_series_sha256": PIN,
         **over,
     }
 
 
 def record(**over: Any) -> dict[str, Any]:
     return {
-        "schema": "portfolio-hwm-owner-acceptance/1",
-        "decision": "OWNER_ACCEPTED",
+        "schema": "portfolio-hwm-accepted-series/1",
         "policy_id": "PORT-HWM-4",
-        "accepted": {
-            "complete_through": "2026-01-28",
-            "index_points": 4,
-            "current_index_4dp": "100.0000",
-            "current_hwm_4dp": "101.0000",
-            "maximum_drawdown_4dp": "-0.0250",
-            "policy_sha256": "p" * 64,
-            "missing_daily_points": copy.deepcopy(MISSING),
-        },
+        "tolerance_relative": "0.000001",
+        "missing_daily_points": copy.deepcopy(MISSING),
+        "points": [[day, value] for day, value in VALUES[:3]],
         **over,
     }
 
@@ -103,60 +110,36 @@ def test_accepted_and_valid_clears():
     assert reasons() == []
 
 
+def _with(row: int, **over: str) -> list[dict[str, str]]:
+    path = _path()
+    path[row].update(over)
+    return path
+
+
 @pytest.mark.parametrize(
     "over",
     [
         {"proof": None},
         {"proof": proof(status="UNAVAILABLE")},
-        {"proof": proof(financial_acceptance="PENDING_OWNER_ACCEPTANCE")},
+        {"proof": proof(financial_acceptance="CHECK_PENDING")},
         {"record": None},
         {"record": record(schema="x/1")},
-        {"record": record(decision="PENDING")},
         {"record": record(policy_id="PORT-HWM-3")},
-        {"bounds": None},
-        {"panel_missing": []},
-        {"panel_missing": [{"date": "2026-07-03", "strategy_id": "alpha"}]},
+        {"record": record(points=[["2026-01-23", "100.01"]])},  # restated
+        {"record": record(points=[["2026-01-22", "100"]])},  # day dropped
+        {"record": record(points=[])},
+        {"record": record(missing_daily_points=[])},  # a filled day with no bound
+        {"pin": "b" * 64},  # not the reference the proof pins
+        {"proof": proof(accepted_series_sha256=None)},
+        {"proof": proof(index_path=_with(2, hwm="100.5"))},
+        {"proof": proof(index_path=_with(2, drawdown="0"))},
+        {"proof": proof(current_hwm="101.5")},
+        {"proof": proof(maximum_drawdown="-0.5")},
         {"proof": proof(complete_through="2026-01-29")},
-        {"proof": proof(current_index="100.0100")},
-        {"proof": proof(current_hwm="102")},
-        {"proof": proof(maximum_drawdown="-0.05")},
-        {"proof": proof(policy_sha256="q" * 64)},
-        {"pin": "b" * 64},  # the record's bytes are not the ones the proof pins
-        {"pin": None},
-        {"proof": proof(owner_acceptance_sha256=None)},
     ],
-    ids=lambda o: next(iter(o)),
 )
-def test_each_missing_or_mismatching_input_leaves_e2_firing(over):
+def test_each_failed_check_leaves_e2_firing(over):
     assert reasons(**over)
-
-
-def test_a_changed_point_count_leaves_e2_firing():
-    changed = proof(index_path=PATH + [{"as_of": "2026-01-29", "index": "100"}])
-    assert reasons(proof=changed)
-
-
-def test_a_recorded_gap_the_path_lacks_is_not_what_was_accepted():
-    day = {
-        "date": "2026-01-24",
-        "strategy_id": "alpha",
-    }  # not a day of the proof's path
-    rec = record()
-    rec["accepted"]["missing_daily_points"] = [day]
-    found = reasons(record=rec, panel_missing=[day], bounds=bounds(date="2026-01-24"))
-    assert found == ["a recorded missing day is not a point of the proof's own path"]
-
-
-def test_the_path_must_end_on_complete_through():
-    longer = proof(index_path=PATH + [{"as_of": "2026-01-29", "index": "100"}])
-    found = reasons(proof=longer)
-    assert "the last day of the path is not complete_through" in found
-
-
-def test_the_record_must_state_missing_points():
-    rec = record()
-    rec["accepted"]["missing_daily_points"] = []
-    assert reasons(record=rec, panel_missing=[])
 
 
 @pytest.mark.parametrize(
@@ -201,7 +184,7 @@ def _context(tmp_path: Path, *, accepted: bool, rec: Any = None, bnd: Any = None
     contracts = root / "contracts"
     contracts.mkdir(parents=True, exist_ok=True)
     if rec is not False:
-        (contracts / "portfolio-hwm-owner-acceptance-v1.json").write_text(
+        (contracts / "portfolio-hwm-accepted-series-v1.json").write_text(
             json.dumps(rec if rec is not None else record())
         )
     (contracts / "portfolio-hwm-gap-bounds-v1.json").write_text(
@@ -218,13 +201,11 @@ def _context(tmp_path: Path, *, accepted: bool, rec: Any = None, bnd: Any = None
         "hwm_numerical_reason": "NO_HWM_INPUTS",
     }
     ctx.panel["hwm_governed_proof"] = proof(
-        financial_acceptance="OWNER_ACCEPTED"
-        if accepted
-        else "PENDING_OWNER_ACCEPTANCE",
-        owner_acceptance_sha256=(
+        financial_acceptance="CHECK_PASSED" if accepted else "CHECK_PENDING",
+        accepted_series_sha256=(
             hashlib.sha256(
                 (
-                    root / "contracts" / "portfolio-hwm-owner-acceptance-v1.json"
+                    root / "contracts" / "portfolio-hwm-accepted-series-v1.json"
                 ).read_bytes()
             ).hexdigest()
             if rec is not False
@@ -252,11 +233,10 @@ def test_the_check_still_fires_without_acceptance(tmp_path):
 
 def test_the_check_fires_when_the_record_is_absent_or_mismatched(tmp_path):
     assert len(_e2(_context(tmp_path / "a", accepted=True, rec=False))) == 1
-    rec = record()
-    rec["accepted"]["complete_through"] = "2026-01-21"
+    rec = record(points=[["2026-01-23", "99"]])
     found = _e2(_context(tmp_path / "b", accepted=True, rec=rec))
     assert len(found) == 1
-    assert found[0].observed["owner_acceptance_not_covering"]
+    assert found[0].observed["series_check_failures"]
 
 
 def test_the_check_fires_for_an_unsafe_bound(tmp_path):

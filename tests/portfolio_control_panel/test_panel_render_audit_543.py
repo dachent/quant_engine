@@ -777,7 +777,7 @@ def _proof(points: int = 703, **fields: Any) -> dict[str, Any]:
         "current_hwm": "121.1156",
         "current_index": "99.1",
         "evaluated_on": "2026-10-12",
-        "financial_acceptance": "PENDING_OWNER_ACCEPTANCE",
+        "financial_acceptance": "CHECK_PENDING",
         "index_path": path,
         "maximum_age_days": 2,
         "maximum_drawdown": "-0.3202626299",
@@ -876,7 +876,7 @@ def test_F48_the_governed_result_sentence_is_bound_to_the_payload(
 ) -> None:
     payload = _risk_payload(hwm_governed_proof=_proof(points=5, policy_id="PORT-HWM-9"))
     callout = text(run(tmp_path, payload, "renderRisk"), "#hwm-status")
-    assert "Governed PORT-HWM-9 result (Pending owner acceptance)" in callout
+    assert "Governed PORT-HWM-9 result (Check pending)" in callout
     assert "ACCEPTED_GOVERNED" not in callout
 
 
