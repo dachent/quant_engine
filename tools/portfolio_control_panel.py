@@ -4099,6 +4099,7 @@ def _suppress_unmatched_strategy_performance(
             "benchmark_active_return_annualized",
             "benchmark_tracking_error_annualized",
             "benchmark_information_ratio",
+            "benchmark_alpha",
             "benchmark_beta",
             "benchmark_correlation",
             "benchmark_upside_capture",
@@ -4111,6 +4112,7 @@ def _suppress_unmatched_strategy_performance(
             "provider_account_cumulative_return",
             "provider_cumulative_gap",
             "provider_active_return_annualized",
+            "provider_alpha",
             "provider_beta",
             "provider_correlation",
             "provider_tracking_error_annualized",
@@ -5728,6 +5730,9 @@ def _gate_withheld_alpha() -> dict[str, Any]:
     }
 
 
+# the plan's reason for a pairing outside the strategy's own market: fitted, flagged
+OTHER_MARKET_FACTOR_SET_REASON: Final = "NOT_APPLICABLE_METHOD_SCOPE"
+
 # Factor-model audit D7/D8: a loading beyond this size, or a negative training R2,
 # is shown with a flag so a reader checks the scale and the fit before using it.
 SUSPECT_BETA_ABS: Final = Decimal(3)
@@ -5880,6 +5885,10 @@ def _alpha_context(row: Mapping[str, Any]) -> dict[str, Any]:
     if row.get("status") == "DIAGNOSTIC_ONLY":
         # a fit the sealed gate rejected is forensic only; its alpha is withheld
         headline_status = "NOT_A_HEADLINE_MODEL_GATE_FAILED"
+    elif row.get("out_of_market"):
+        headline_status = "NOT_A_HEADLINE_OTHER_MARKET"
+    elif str(basis_status).endswith("SIMULATED_RETURNS"):
+        headline_status = "NOT_A_HEADLINE_SIMULATED_RETURNS"
     elif net is None and gross is None:
         headline_status = "UNAVAILABLE_NO_ALPHA"
     elif row.get("status") not in (None, "AVAILABLE"):
@@ -5957,6 +5966,22 @@ def _alpha_context(row: Mapping[str, Any]) -> dict[str, Any]:
         "factor_as_of_date": factor_end if isinstance(factor_end, str) else None,
         "factor_staleness_days": staleness,
     }
+
+
+def _fitted_net_alpha(
+    row: Mapping[str, Any] | None, field: str = "net_annualized"
+) -> Any:
+    """The fit's net alpha whatever its flags; a failed fit keeps it under detail."""
+
+    if row is None:
+        return None
+    holder = (
+        _optional_mapping(row.get("diagnostic_detail"))
+        if row.get("status") == "DIAGNOSTIC_ONLY"
+        else row
+    )
+    alpha = _optional_mapping((holder or {}).get("alpha"))
+    return None if alpha is None else alpha.get(field)
 
 
 def _alpha_headline_status(row: Mapping[str, Any] | None) -> str:
@@ -6598,6 +6623,13 @@ def _group_decomposition_lens_sources(
                         "surface": surface,
                     }
                 )
+                if (
+                    disposition_reasons.get(series_id, {}).get(source_key)
+                    == OTHER_MARKET_FACTOR_SET_REASON
+                    and row.get("model_id") is not None
+                ):
+                    row["out_of_market"] = True
+                    row["alpha_context"] = _alpha_context(row)
                 rows.append(row)
     else:
         combined_rows_by_series: dict[str, dict[str, Any]] = {}
@@ -6730,6 +6762,7 @@ def _attach_alpha_alternatives(grouped: Sequence[Mapping[str, Any]]) -> None:
                     isinstance(context, dict)
                     and context.get("status") == "AVAILABLE"
                     and row.get("status") in {"AVAILABLE", "DIAGNOSTIC_ONLY"}
+                    and not row.get("out_of_market")
                 ):
                     found.setdefault((str(row.get("series_id")), surface), []).append(
                         {
@@ -9130,6 +9163,8 @@ def _factor_row_for_strategy(
         row
         for row in _objects(lens.get("series"), f"{lens_id} series")
         if row.get("series_id") == strategy_name
+        # another market's factor set is shown on the page, never summarised
+        and not row.get("out_of_market")
     ]
     default_source_key = lens.get("default_source_key")
     for status_prefix in ("AVAILABLE", "DIAGNOSTIC"):
@@ -10528,6 +10563,15 @@ def _strategy_underwriting(
                         else None
                     ),
                     "live_net_alpha_status": _alpha_headline_status(live_factor),
+                    # shown with its warning when it is not a headline; never ranked
+                    "live_net_alpha_fitted": _fitted_net_alpha(live_factor),
+                    "hybrid_net_alpha_fitted": _fitted_net_alpha(hybrid_factor),
+                    "live_net_alpha_range_95": _fitted_net_alpha(
+                        live_factor, "range_95"
+                    ),
+                    "hybrid_net_alpha_range_95": _fitted_net_alpha(
+                        hybrid_factor, "range_95"
+                    ),
                     "live_net_alpha_context": (
                         None if live_factor is None else _alpha_context(live_factor)
                     ),

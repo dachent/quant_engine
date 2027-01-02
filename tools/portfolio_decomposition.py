@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_right
 import csv
+import functools
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -36,6 +37,7 @@ from quant_engine.core import (
     rename_directory_with_retry,
 )
 from quant_engine.core.contracts import canonical_json_bytes
+import portfolio_alpha_range as alpha_range
 
 
 ANALYTICS_SCHEMA_VERSION: Final = 3
@@ -2072,6 +2074,7 @@ def _consumed_producer_identity() -> dict[str, str]:
     """Hash only the local bytes the decomposition producer actually consumes."""
 
     paths = {
+        "alpha_range": Path(alpha_range.__file__).resolve(),
         "canonical_json": Path(canonical_json_bytes.__code__.co_filename).resolve(),
         "methodology": METHODOLOGY_PATH.resolve(),
         "producer": Path(__file__).resolve(),
@@ -2834,6 +2837,80 @@ def _annualize_coefficient_standard_error(
     return periodic_standard_error * periods_per_year
 
 
+def _static_alpha_range(
+    matrix: FloatArray,
+    target: FloatArray,
+    fit: Fit,
+    ridge: float,
+    constraint: str,
+    periods_per_year: int,
+) -> dict[str, Any]:
+    predicted = _predict(fit, matrix)
+    if constraint != "UNCONSTRAINED":
+        return alpha_range.bootstrap_range(
+            predicted,
+            target - predicted,
+            lambda drawn: (
+                _fit(matrix, drawn, constraint=constraint, ridge=ridge).intercept
+            ),
+            matrix.shape[1] + 1.0,
+            periods_per_year,
+            seed=_data_digest(matrix, target),
+            selected=True,
+        )
+    design = np.column_stack((np.ones(len(target), dtype=np.float64), matrix))
+    penalty = np.diag(np.array([0.0, *([ridge] * matrix.shape[1])], dtype=np.float64))
+    solve = np.linalg.pinv(design.T @ design + penalty) @ design.T
+    return alpha_range.linear_range(
+        solve[0],
+        target - predicted,
+        float(np.trace(solve @ design)),
+        periods_per_year,
+        selected=True,
+    )
+
+
+def _dynamic_alpha_range(
+    matrix: FloatArray,
+    target: FloatArray,
+    fit: DynamicFit,
+    smoothness: float,
+    ridge: float,
+    periods_per_year: int,
+) -> dict[str, Any]:
+    """The smoother's intercept is linear in the returns: recover its weights."""
+
+    count, factors = matrix.shape
+    identity = np.eye(factors, dtype=np.float64)
+    diagonal = [
+        np.outer(row, row)
+        + (ridge + smoothness * (1.0 if index in {0, count - 1} else 2.0)) * identity
+        for index, row in enumerate(matrix)
+    ]
+    off_diagonal = [-smoothness * identity for _ in range(count - 1)]
+    solved, _status = _block_tridiagonal_solve(
+        diagonal, off_diagonal, matrix[:, :, None]
+    )
+    remainder = 1.0 - np.sum(matrix * solved[:, :, 0], axis=1)
+    denominator = float(np.sum(remainder))
+    if abs(denominator) <= 1e-12:
+        return alpha_range.unavailable("UNAVAILABLE_NO_RESIDUAL_VARIATION")
+    inverse, _status = _block_tridiagonal_inverse_diagonal(diagonal, off_diagonal)
+    effective = (
+        sum(
+            float(row @ block @ row) for row, block in zip(matrix, inverse, strict=True)
+        )
+        + float(remainder @ remainder) / denominator
+    )
+    return alpha_range.linear_range(
+        remainder / denominator,
+        target - fit.fitted,
+        effective,
+        periods_per_year,
+        selected=True,
+    )
+
+
 class _TerminalStateRecursion:
     """Carry the block-Thomas forward pass while a history grows one row at a time.
 
@@ -3193,10 +3270,13 @@ def _dynamic_model_result(
             gross_alpha = annualized_observed
             gross_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
         elif live_basis is not None and live_basis != "MODEL":
-            # an all-model series (backtest then the model's own live record) has no
-            # realized basis to attribute an observed alpha to
             net_alpha = annualized_observed
             net_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
+        else:
+            # an all-model series has no realized basis: the fitted intercept is
+            # still published, named as simulated so nothing reads it as realized
+            net_alpha = annualized_observed
+            net_status = "DIAGNOSTIC_ONLY_SIMULATED_RETURNS"
     elif observed_basis == "GROSS":
         gross_alpha = annualized_observed
         gross_status = "AVAILABLE_OBSERVED_BASIS"
@@ -3218,6 +3298,14 @@ def _dynamic_model_result(
         "alpha": {
             "annualized_standard_error": None,
             "confidence_status": "UNAVAILABLE_DYNAMIC_PATH_INFERENCE",
+            "range_95": _dynamic_alpha_range(
+                train_matrix,
+                train_target,
+                train_fit,
+                selected_smoothness,
+                ridge,
+                model.periods_per_year,
+            ),
             "gross_annualized": _number(gross_alpha),
             "gross_status": gross_status,
             "net_annualized": _number(net_alpha),
@@ -4252,10 +4340,13 @@ def _model_result(
             gross_alpha = annualized_observed
             gross_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
         elif live_basis is not None and live_basis != "MODEL":
-            # an all-model series (backtest then the model's own live record) has no
-            # realized basis to attribute an observed alpha to
             net_alpha = annualized_observed
             net_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
+        else:
+            # an all-model series has no realized basis: the fitted intercept is
+            # still published, named as simulated so nothing reads it as realized
+            net_alpha = annualized_observed
+            net_status = "DIAGNOSTIC_ONLY_SIMULATED_RETURNS"
     elif observed_basis == "GROSS":
         gross_alpha = annualized_observed
         gross_status = "AVAILABLE_OBSERVED_BASIS"
@@ -4277,6 +4368,17 @@ def _model_result(
         "alpha": {
             "annualized_standard_error": _number(alpha_standard_error),
             "confidence_status": confidence_status,
+            # a bootstrap re-runs the fit hundreds of times, so only the model a
+            # series selects is ranged: build_decomposition calls this and drops it
+            "range_95": functools.partial(
+                _static_alpha_range,
+                train_matrix,
+                train_target,
+                fit,
+                selected_ridge,
+                model.constraint,
+                model.periods_per_year,
+            ),
             "gross_annualized": _number(gross_alpha),
             "gross_status": gross_status,
             "net_annualized": _number(net_alpha),
@@ -4726,8 +4828,21 @@ def build_decomposition(
     selections = _select_models(results, spec.models)
     selected_model_ids = {str(item["model_id"]) for item in selections}
     for model_result in results:
-        if str(model_result["model_id"]) not in selected_model_ids:
+        selected = str(model_result["model_id"]) in selected_model_ids
+        if not selected:
             model_result.pop("orthogonal_attribution", None)
+        # a failed quality gate moves the computed alpha under diagnostic_outputs
+        outputs = cast(
+            "dict[str, Any]", model_result.get("diagnostic_outputs", model_result)
+        )
+        alpha = outputs.get("alpha")
+        pending = alpha.get("range_95") if isinstance(alpha, dict) else None
+        if callable(pending):
+            alpha["range_95"] = (
+                pending()
+                if selected
+                else alpha_range.unavailable("UNAVAILABLE_NOT_SELECTED_MODEL")
+            )
     methodology_hash, methodology_size = hash_file(METHODOLOGY_PATH)
     for model_result in results:
         model_id = str(model_result["model_id"])

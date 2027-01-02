@@ -2522,6 +2522,13 @@ def build_bundle(
 
     assignments_by_source: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
     candidate_dispositions: list[dict[str, object]] = []
+    # the first assignment the plan declares for each source, lent to scoped-out cells
+    lendable: dict[str, Mapping[str, Any]] = {}
+    for strategy in strategies:
+        for item in _objects(strategy.get("assignments", []), "assignments"):
+            lendable.setdefault(
+                _text(item.get("source_key"), "assignment.source_key"), item
+            )
     for strategy in strategies:
         strategy_id = _text(strategy.get("strategy_id"), "strategy_id")
         series_id = _text(strategy.get("series_id"), "series_id")
@@ -2536,6 +2543,15 @@ def build_bundle(
         if len(assignments) != len(strategy.get("assignments", [])):
             raise CurrentPlanError("a strategy may have only one assignment per source")
         source_dispositions = _source_dispositions(strategy, tuple(source_plans))
+        # Owner directive 2027-01-01: every computable regression is run. A cell the
+        # plan scopes out (another market's factor set) is fitted too; it keeps its
+        # NOT_APPLICABLE label, which the panel shows as a warning and never summarises.
+        if assignments:
+            for source_key, cell in source_dispositions.items():
+                if source_key in lendable and _is_accepted_method_scope_non_applicable(
+                    strategy_id, source_key, cell
+                ):
+                    assignments[source_key] = dict(lendable[source_key])
         for source_key, source_plan in source_plans.items():
             universe_id = _text(source_plan.get("universe_id"), "source.universe_id")
             universe = universes.get(universe_id)

@@ -2487,11 +2487,11 @@ def test_target_loader_still_refuses_a_realized_live_layer_on_model_basis(
         decomposition._read_targets(mixed, date(2026, 1, 31), "LIVE_PLUS_BACKTEST")
 
 
-def test_an_all_model_series_backtest_then_model_live_publishes_no_observed_alpha(
+def test_an_all_model_series_backtest_then_model_live_flags_its_alpha_as_simulated(
     tmp_path: Path,
 ) -> None:
     """Kill test: backtest then the model's own live record has no realized basis, so
-    no alpha is published and none is called a mixed-basis diagnostic."""
+    the alpha is flagged as simulated and is not called a mixed-basis diagnostic."""
 
     source = tmp_path / "hybrid-all-model"
     target_path, days = _write_sources(source)
@@ -2511,6 +2511,6 @@ def test_an_all_model_series_backtest_then_model_live_publishes_no_observed_alph
     )
     result, _manifest, _content = decomposition.build_decomposition(spec_path, source)
     alpha = _available(result)["alpha"]
-    assert alpha["net_annualized"] is None and alpha["gross_annualized"] is None
-    assert alpha["net_status"] == "UNAVAILABLE_MODEL_RETURN_BASIS"
+    assert alpha["net_annualized"] is not None and alpha["gross_annualized"] is None
+    assert alpha["net_status"] == "DIAGNOSTIC_ONLY_SIMULATED_RETURNS"
     assert alpha["gross_status"] == "UNAVAILABLE_MODEL_RETURN_BASIS"

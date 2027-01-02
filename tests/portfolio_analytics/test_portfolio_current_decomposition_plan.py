@@ -3343,3 +3343,35 @@ def test_the_accepted_public_factor_builder_versions_are_the_two_contracts() -> 
 
     assert planner.ACCEPTED_PUBLIC_FACTOR_BUILDER_VERSIONS == {"0.3.0", "0.4.0"}
     assert planner.PUBLIC_FACTOR_BUILDER_VERSION == "0.4.0"
+
+
+def test_a_scoped_out_cell_is_fitted_with_another_strategys_assignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs = _fixture(tmp_path)
+    kwargs = {key: value for key, value in inputs.items() if key != "plan_document"}
+    real = planner._source_dispositions
+
+    def scoped(strategy: Any, source_keys: Any) -> Any:
+        cells = real(strategy, source_keys)
+        if strategy["strategy_id"] == "qsi":
+            cells["style"] = dict(planner.METHOD_SCOPE_NON_APPLICABLE_DISPOSITION)
+        return cells
+
+    def style_rows() -> list[dict[str, Any]]:
+        outputs, _manifest = planner.build_bundle(**kwargs)
+        content = json.loads(outputs["candidate-dispositions.json"])
+        return [
+            row
+            for row in content["candidate_dispositions"]
+            if row["strategy_id"] == "qsi" and row["source_key"] == "style"
+        ]
+
+    assert "PLANNED_MODEL_CANDIDATE" not in {r["disposition"] for r in style_rows()}
+    monkeypatch.setattr(planner, "_source_dispositions", scoped)
+    monkeypatch.setattr(
+        planner,
+        "_is_accepted_method_scope_non_applicable",
+        lambda strategy_id, key, cell: (strategy_id, key) == ("qsi", "style"),
+    )
+    assert "PLANNED_MODEL_CANDIDATE" in {r["disposition"] for r in style_rows()}

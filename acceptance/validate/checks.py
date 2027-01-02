@@ -8685,6 +8685,9 @@ def _cell_is_explained(
     )
     if disposition is None:
         return False
+    if cell.get("out_of_market") is True:
+        # an out-of-scope pairing fitted for information stays excused by the plan
+        return disposition.get("requirement") == _NOT_APPLICABLE
     if cell.get("status") == "DIAGNOSTIC_ONLY":
         return (
             disposition.get("requirement") == "REQUIRED"

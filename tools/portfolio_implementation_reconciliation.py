@@ -33,6 +33,7 @@ from quant_engine.core import (
     require_current_interpreter,
 )
 from quant_engine.core.contracts import canonical_json_bytes
+from portfolio_alpha_range import single_factor_range
 from quant_engine.portfolio_ledger import decimal_text
 
 from portfolio_strategy_history import (
@@ -614,6 +615,17 @@ def relative_metrics(
         "account_cumulative_return": actual_cumulative,
         "account_minus_model_cumulative": actual_cumulative - model_cumulative,
         "annualized_tracking_error": tracking_error,
+        "alpha_to_model_annualized": (
+            None
+            if beta is None
+            else (
+                statistics.fmean(actual_values) - beta * statistics.fmean(model_values)
+            )
+            * periods
+        ),
+        "alpha_to_model_range_95": single_factor_range(
+            actual_values, model_values, periods
+        ),
         "beta_to_model": beta,
         "daily_return_correlation": correlation,
         "down_capture": down_capture,

@@ -2858,6 +2858,8 @@ def _account_basis_block(
         )
     for name in _ACCOUNT_BASIS_METRIC_FIELDS:
         block[f"{prefix}_{name}"] = metrics.get(name)
+    block[f"{prefix}_alpha"] = metrics.get("alpha_annualized")
+    block[f"{prefix}_alpha_range_95"] = metrics.get("alpha_range_95")
     if annualization is not None:
         block[f"{prefix}_annualization"] = annualization
     return block
@@ -3212,6 +3214,8 @@ def _merge_attribution(
                 "benchmark_information_ratio": benchmark_metrics.get(
                     "information_ratio"
                 ),
+                "benchmark_alpha": benchmark_metrics.get("alpha_annualized"),
+                "benchmark_alpha_range_95": benchmark_metrics.get("alpha_range_95"),
                 "benchmark_beta": benchmark_metrics.get("beta"),
                 "benchmark_correlation": benchmark_metrics.get("correlation"),
                 "benchmark_upside_capture": benchmark_metrics.get("upside_capture"),
@@ -3242,6 +3246,8 @@ def _merge_attribution(
                     "tracking_error_annualized"
                 ),
                 "provider_information_ratio": metrics.get("information_ratio"),
+                "provider_alpha": metrics.get("alpha_annualized"),
+                "provider_alpha_range_95": metrics.get("alpha_range_95"),
                 "provider_beta": metrics.get("beta"),
                 "provider_correlation": metrics.get("correlation"),
                 "provider_upside_capture": metrics.get("upside_capture"),

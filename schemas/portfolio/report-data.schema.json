@@ -3253,6 +3253,13 @@
             "null"
           ]
         },
+        "benchmark_alpha_range_95": {"type": ["object", "null"]},
+        "benchmark_alpha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "benchmark_beta": {
           "type": [
             "string",
@@ -3382,6 +3389,13 @@
           ]
         },
         "provider_information_ratio": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_alpha_range_95": {"type": ["object", "null"]},
+        "provider_alpha": {
           "type": [
             "string",
             "null"
