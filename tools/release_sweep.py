@@ -7,7 +7,7 @@ never followed.
 What stays after a publish is what the next cycle or an audit cannot get back from the data root:
 the run's records (state, logs, top-level and production JSON; ``restore-previous`` needs the
 production spec), login-data files the release archive withheld with no governed copy, and the
-folders a ``har-root.txt`` names.  Everything else is in the release archive
+folders any run's ``har-root.txt`` names, with the notes themselves.  Everything else is in the release archive
 (``release_archive.predecessor_run`` writes the inputs back) or is recalculated.
 """
 
@@ -222,13 +222,21 @@ def _withheld(manifest: Mapping[str, Any]) -> list[str]:
     return found
 
 
-def _har_roots(files: Iterable[str]) -> list[str]:
+HAR_NOTE = "har-root.txt"
+
+
+def _har_roots(run: Path) -> list[str]:
+    """The folders any run beside ``run`` names: a later cycle reads an earlier run's HARs."""
+
     found = []
-    for path in files:
-        if os.path.basename(path) == "har-root.txt":
-            with open(path, encoding="utf-8") as handle:
-                if text := handle.read().strip():
-                    found.append(_norm(text))
+    for other in sorted(run.parent.iterdir()):
+        if not (other / MARKER).is_file() or _is_link(os.lstat(other)):
+            continue
+        for path, _info in _walk(other):
+            if os.path.basename(path) == HAR_NOTE:
+                with open(path, encoding="utf-8") as handle:
+                    if text := handle.read().strip():
+                        found.append(_norm(text))
     return found
 
 
@@ -252,6 +260,8 @@ def keeper(
             return True
         if os.path.isdir(path):
             return os.path.exists(os.path.join(path, ".git"))
+        if os.path.basename(path) == HAR_NOTE:
+            return True
         suffix = os.path.splitext(path)[1].lower()
         return os.path.dirname(path) in levels and suffix in RECORDS
 
@@ -284,8 +294,9 @@ def sweep_stage(values: Mapping[str, str], cycle: Path) -> None:
         _under(_norm(target), [_norm(data)]) or _under(_norm(data), [_norm(target)])
     ):
         raise ValueError(f"sweep refused: {target} overlaps the data root {data}")
-    files = [path for path, info in _walk(target) if not stat.S_ISDIR(info.st_mode)]
-    held = _har_roots(files)
+    everything = list(_walk(target))
+    held = _har_roots(run)
+    published = None
     if rehearsal:
         # a rehearsal's captures may be their only copy: a later publish retires them
         held += [_norm(target / name) for name in CAPTURES]
@@ -297,6 +308,31 @@ def sweep_stage(values: Mapping[str, str], cycle: Path) -> None:
             print("sweep: nothing removed: no verified release archive")
             return
         held += _withheld(published[0])
+    # another cycle in this run that is running, waiting to publish or newer than the release
+    busy = []
+    for path, _info in everything:
+        other = Path(path).parent
+        if os.path.basename(path) != STATE or _norm(other) == _norm(cycle):
+            continue
+        try:
+            state = _state_of(other)
+            newer = published is not None and _open(other, state, published)
+            if (
+                _running(state)
+                or _waiting(state, published)
+                or (newer and time.time() - _newest(other) < IDLE_SECONDS)
+            ):
+                busy.append(_norm(other))
+        except (OSError, ValueError):
+            busy.append(_norm(other))
+    if busy:
+        print(f"sweep: left other cycle(s) of this run: {', '.join(busy)}")
+        held += busy
+        held += [
+            _norm(p)
+            for p, info in everything
+            if stat.S_ISDIR(info.st_mode) and os.path.basename(p) in CAPTURES
+        ]
     _report(target, delete_tree(target, keeper(target, [cycle], held)))
     # the release just published supersedes earlier runs; never the checkout running this
     sweep_others(
@@ -359,6 +395,13 @@ def unsafe_checkout(checkout: Path) -> str | None:
             done = _git(checkout, *args)
             if done.returncode or done.stdout.strip():
                 return "unpushed branches or stashes"
+        listed = _git(checkout, "worktree", "list", "--porcelain")
+        run = _norm(run_folder(checkout) or checkout)
+        if listed.returncode or any(
+            line.startswith("worktree ") and not _under(_norm(line[9:]), [run])
+            for line in listed.stdout.splitlines()
+        ):
+            return "has worktrees outside the run"
     return None
 
 
@@ -371,6 +414,48 @@ def _seconds(record: Mapping[str, Any]) -> float:
         return datetime.fromisoformat(str(record["finished_at"])).timestamp()
     except (KeyError, ValueError):
         return float("inf")
+
+
+def _running(state: Mapping[str, Any]) -> bool:
+    return any(
+        record.get("status") == "running"
+        and process_alive(int(record.get("pid", 0)), record.get("process_started"))
+        for record in state.values()
+    )
+
+
+def _waiting(
+    state: Mapping[str, Any], published: tuple[Mapping[str, Any], str, float] | None
+) -> bool:
+    """A dry run that has not committed and is newer than the latest publish."""
+
+    if state.get("commit", {}).get("status") == "ok":
+        return False
+    return any(
+        state.get(stage, {}).get("status") == "ok"
+        and (published is None or _seconds(state[stage]) >= published[2])
+        for stage in ("dry-run", "lane-real")
+    )
+
+
+def _newest(folder: Path) -> float:
+    return max(
+        os.lstat(path).st_mtime
+        for path, info in _walk(folder)
+        if not stat.S_ISDIR(info.st_mode)
+    )
+
+
+def _open(
+    cycle: Path,
+    state: Mapping[str, Any],
+    published: tuple[Mapping[str, Any], str, float] | None,
+) -> bool:
+    """Uncommitted and written since the latest publish, so nothing supersedes it."""
+
+    return state.get("commit", {}).get("status") != "ok" and (
+        published is None or _newest(cycle) >= published[2]
+    )
 
 
 def _other_run(
@@ -404,27 +489,22 @@ def _other_run(
     if not cycles:
         return "not a quant-engine run"
     states = [_state_of(cycle) for cycle in cycles]
-    for state in states:
-        for record in state.values():
-            if record.get("status") == "running" and process_alive(
-                int(record.get("pid", 0)), record.get("process_started")
-            ):
-                return "a stage is running"
+    if any(_running(state) for state in states):
+        return "a stage is running"
     committed = False
     for cycle, state in zip(cycles, states):
         if state.get("commit", {}).get("status") == "ok":
             committed = True
             if not (cycle / "release-archive.json").is_file():
                 return "committed but not archived"
-            continue
-        for stage in ("dry-run", "lane-real"):
-            record = state.get(stage, {})
-            if record.get("status") == "ok" and (
-                published is None or _seconds(record) >= published[2]
-            ):
-                return "a dry run is waiting to publish"
-    if not committed and now - max(os.lstat(p).st_mtime for p in files) < IDLE_SECONDS:
-        return "written to in the last 24 hours"
+        elif _waiting(state, published):
+            return "a dry run is waiting to publish"
+    newer = [c for c, st in zip(cycles, states) if _open(c, st, published)]
+    unfinished = newer or not committed
+    if unfinished:
+        latest = max(_newest(c) for c in (newer if committed else [run]))
+        if now - latest < IDLE_SECONDS:
+            return "written to in the last 24 hours"
     checkouts = [
         Path(p).parent for p, _info in everything if os.path.basename(p) == ".git"
     ]
@@ -438,16 +518,18 @@ def _other_run(
     except OSError:
         return "a process is using it"
 
-    held = _har_roots(files) + (_withheld(published[0]) if published else [])
+    held = _har_roots(run) + (_withheld(published[0]) if published else [])
     held += sources
+    of_newer = [_norm(c) for c in newer]
     cutoffs = [
         str(json.loads(Path(p).read_bytes()).get("cutoff") or "")
         for p in files
         if os.path.basename(p) == "cycle-owned-outputs.json"
+        and (not of_newer or _under(_norm(p), of_newer))
     ]
     live_cutoff = str(published[0].get("cutoff", "")) if published else ""
     newest = max(cutoffs, default="")
-    if not committed and not (newest and newest <= live_cutoff):
+    if unfinished and not (newest and newest <= live_cutoff):
         held += [
             _norm(p)
             for p, info in everything
@@ -458,7 +540,7 @@ def _other_run(
         done = _git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
         if (checkout / ".git").is_file() and not done.returncode:
             commons.append(done.stdout.strip())
-    if committed or any(os.path.exists(path) for path in held):
+    if committed or any(_under(h, [here]) and os.path.exists(h) for h in held):
         keep_records = keeper(run, cycles, held)
     else:
         keep_records = None
@@ -467,6 +549,8 @@ def _other_run(
         # the checkouts were proved clean and merged, so they go too
         if os.path.isdir(path) and os.path.exists(os.path.join(path, ".git")):
             return False
+        if os.path.basename(path) == HAR_NOTE:
+            return True
         return keep_records is not None and keep_records(path)
 
     result = delete_tree(run, keep)

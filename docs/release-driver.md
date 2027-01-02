@@ -156,7 +156,7 @@ Stage `sweep` is the last stage of both ceremonies. It needs no flag: a run that
 
 | Run that passed | Removed | Kept |
 |---|---|---|
-| published (`full`) | everything else in the run folder, saved calculations included (the archive holds them) | state, `logs/`, top-level and `production/` JSON and text (`restore-previous` needs the production spec), login-data files the archive withheld with no governed copy, the folders a `har-root.txt` names, code checkouts |
+| published (`full`) | everything else in the run folder, saved calculations included (the archive holds them) | state, `logs/`, top-level and `production/` JSON and text (`restore-previous` needs the production spec), login-data files the archive withheld with no governed copy, every `har-root.txt` and the folders any run's note names, code checkouts |
 | rehearsal (`replica-only` with `rehearsal_root`) | the rest of `rehearsal_root` | the same, and `ev/`, `captures/`, `downloads/` until a release of their cutoff is published |
 | `replica-only` without `rehearsal_root` | nothing | |
 
@@ -170,7 +170,9 @@ are removed when they are finished: committed and archived, or not written to fo
 the reason printed, when any of these holds: `keep` or `evidence`; it holds a folder of the live release's inputs (the
 next cycle reads them) or a path the current run config names; a process or running stage uses it; a checkout in it
 has uncommitted changes or a commit that is not on `origin/main`; a dry run in it is newer than the last publish.
-A rehearsal sweeps nothing outside its own folder. Unpacked cache-store copies of older archives go the same way.
+Another cycle in the run being swept is left, with the captures, while a stage of it runs, its dry run
+waits to publish, or it was written after the release and within 24 hours. A checkout is left if it has
+worktrees outside its run. A rehearsal sweeps nothing outside its own folder. Unpacked cache-store copies of older archives go the same way.
 
 Once a run is swept its other stages cannot run again: `run --through` only finishes the sweep. The next cycle
 writes the predecessor's inputs back from the archive (`predecessor_run`), also in a rehearsal.

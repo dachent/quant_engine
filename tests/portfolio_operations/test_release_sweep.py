@@ -350,3 +350,50 @@ def test_the_sweep_ends_a_run_and_a_second_invocation_still_passes(
         release_rehearsal.check_config = check
     state = json.loads((made["cycle"] / driver.STATE_NAME).read_text())
     assert state["stages"]["sweep"]["status"] == "ok"
+
+
+def test_hars_any_run_names_survive_a_second_sweep(tmp_path: Path) -> None:
+    run, cycle, values = _published_run(tmp_path)
+    _put(run / "p123-hars" / "a.har", "cookie")
+    _put(cycle / "p123-inputs" / "har-root.txt", str(run / "p123-hars"))
+    sweep.sweep_stage(values, cycle)
+    sweep.sweep_stage(values, cycle)
+    assert (run / "p123-hars" / "a.har").exists()
+
+    # the note in a later, failed run protects the HARs of this one
+    later = _run(run.parent, "later")
+    _put(later / "world" / "p1" / "p123-inputs" / "har-root.txt", str(run / "old-hars"))
+    _put(run / "old-hars" / "b.har", "cookie")
+    sweep.sweep_stage(values, cycle)
+    assert (run / "old-hars" / "b.har").exists()
+
+
+@pytest.mark.parametrize("stage", ["dry-run", "attended"])
+def test_a_newer_or_waiting_cycle_of_the_same_run_is_left(
+    tmp_path: Path, stage: str
+) -> None:
+    run, cycle, values = _published_run(tmp_path)
+    _put(cycle / "release-archive.json")
+    _put(
+        cycle / "release-driver-state.json",
+        json.dumps({"stages": {"commit": {"status": "ok"}}}),
+    )
+    pending = run / "world" / "p2"
+    row = {"status": "ok", "finished_at": "2026-12-03T00:00:00+00:00"}
+    _put(pending / "release-driver-state.json", json.dumps({"stages": {stage: row}}))
+    _put(pending / "in" / "declaration.bin")
+    _put(run / "ev" / "p2.csv")
+
+    sweep.sweep_stage(values, cycle)
+    assert (pending / "in" / "declaration.bin").exists()
+    assert (run / "ev" / "p2.csv").exists()
+    assert not (run / "scratch.py").exists()
+
+    # as another run, a day has not passed since p2 was written
+    sweep.sweep_others(
+        values,
+        _run(run.parent, "next") / "world" / "p1",
+        [],
+        processes=lambda: [],
+    )
+    assert (pending / "in" / "declaration.bin").exists()
