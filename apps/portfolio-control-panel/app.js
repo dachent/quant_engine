@@ -2109,6 +2109,11 @@
         parts.push(row.tolerance != null ? `tolerance ${row.tolerance}` : "tolerance not published");
         parts.push(row.maximum_absolute_difference != null ? `maximum absolute difference ${smallDecimal(row.maximum_absolute_difference)}` : "difference not published");
       }
+      if (row.check_id === "account-equity-equals-sleeve-sum" && row.details_json) {
+        const detail = JSON.parse(row.details_json);
+        for (const item of detail.accounts) parts.push(`${item.account_id}: off by ${item.largest_difference_usd} USD on ${item.largest_day}, ${item.days_mismatched} of ${item.days_compared} days`);
+        for (const item of detail.held_outside_account_value) parts.push(`${item.account_id}: closed funds held up to ${item.largest_usd} USD outside the account value, ${item.first_day} to ${item.last_day}`);
+      }
       return parts.join(" · ") || "—";
     };
     const reconciliationRows = [...data.reconciliation_checks, ...data.blocking_items].map((row) => `<tr><td>${safe(row.check_id || row.item)}</td><td>${statusText(row.status)}</td><td>${safe(reconciliationEvidence(row))}</td></tr>`);

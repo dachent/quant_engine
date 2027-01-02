@@ -135,6 +135,7 @@ def _build(
     facts_ledger_generation: str | None = "a" * 64,
     parent_returns: tuple[tuple[str, str], ...] | None = None,
     retained_cost_classification: dict[str, Any] | None = None,
+    account_value: str | None = None,
 ) -> dict[str, Any]:
     current = _epoch(date(2026, 7, 2), "104")
     retained = _epoch(date(2026, 7, 1), "104")
@@ -205,6 +206,10 @@ def _build(
         ],
     }
     baseline = {**full._baseline_catalog(), **catalog}
+    if account_value is not None:  # what the parent account is worth at the cutoff
+        for row in baseline["allocations"]:
+            if row["scope"] == "SYSTEMATIC":  # account-a funds every strategy
+                row["current_value"] = {**row["current_value"], "value": account_value}
     if retained_cost_classification is not None:
         baseline["costs"] = [
             {**row, "cost_classification": retained_cost_classification}

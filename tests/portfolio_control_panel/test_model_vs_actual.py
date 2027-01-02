@@ -679,3 +679,41 @@ def test_the_panel_names_and_tones_the_closed_by_capture_pull_status() -> None:
         f"{CLOSED_BY_CAPTURE}:"
         in app.split("const STATUS_TONES", 1)[1].split("});", 1)[0]
     )
+
+
+def test_a_sleeve_strategy_stands_on_its_sleeve_and_keeps_the_account_window() -> None:
+    panel = _panel()
+    (strategy,) = [s for s in panel["strategies"] if s.get("strategy_id") == "s1"]
+    strategy["return_scope"] = {
+        "basis": "SLEEVE_EPOCH",
+        "parent_account_ids": ["account-p"],
+    }
+    strategy["implementation_return_attribution"] = {
+        "basis": "SLEEVE_EPOCH",
+        "basis_label": "sleeve account-p-s2",
+        "observed_start": "2026-01-02",
+        "observed_end": "2026-03-02",
+        "bridge": {
+            "account_return": 0.07,
+            "model_return": 0.10,
+            "categories": [
+                {"category": "SLEEVE_COMMISSIONS", "effect_pp": -1.0},
+                {"category": "GROSS_EXECUTION_AND_SIZING_VS_MODEL", "effect_pp": -2.0},
+            ],
+        },
+    }
+    raw, sha = _raw(_audit())
+    block = mva.build_model_vs_actual(
+        panel, raw, sha, max_window_lag_days=OLD_FIXTURE_LAG_DAYS
+    )
+    assert _errors(block) == []
+    mva.verify_model_vs_actual(
+        block, panel, raw, sha, max_window_lag_days=OLD_FIXTURE_LAG_DAYS
+    )
+    built = block["strategies"][0]
+    assert built["primary_window_id"] == "SLEEVE"
+    windows = {w["window_id"]: w for w in built["windows"]}
+    assert windows["SLEEVE"]["account_gap_pp"] == pytest.approx(-3.0)
+    assert windows["SLEEVE"]["residual"]["pp"] == pytest.approx(0.0)
+    assert windows["W"]["basis"] == "PARENT_ACCOUNT_LIVE_SERIES"
+    assert windows["W"]["account_return_pct"] == 4.0

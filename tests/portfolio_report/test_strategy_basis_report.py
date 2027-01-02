@@ -38,9 +38,9 @@ MAIN_OFF_DIGEST = "2746488b07e346689defec4491ed277396121afb1938445d9e6a9dd107875
 
 
 def _facts() -> dict[str, Any]:
-    # the parent account's NAV in the fixture is 10; the sleeve closes at 104
+    # the parent account is worth 200: the sleeve's equity 104 plus 96 idle
     return build_facts(
-        account_value=Decimal(10), tag_map_sha256=validate_tag_map(_tag_map()).sha256
+        account_value=Decimal(200), tag_map_sha256=validate_tag_map(_tag_map()).sha256
     )
 
 
@@ -65,7 +65,9 @@ def test_with_the_switch_off_the_report_is_byte_identical_to_main(
 def test_with_the_switch_on_the_row_stands_on_the_sleeve(
     full: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    off = _row(_build(full, tmp_path, monkeypatch, tag_map=_tag_map()))
+    off = _row(
+        _build(full, tmp_path, monkeypatch, tag_map=_tag_map(), account_value="200")
+    )
     on_report = _build(
         full,
         tmp_path,
@@ -73,6 +75,7 @@ def test_with_the_switch_on_the_row_stands_on_the_sleeve(
         tag_map=_tag_map(),
         strategy_basis=DECLARATION,
         sleeve_facts=_facts(),
+        account_value="200",
     )
     on = _row(on_report)
     assert hashlib.sha256(LAST_BYTES["content"]).hexdigest() != MAIN_OFF_DIGEST
@@ -81,7 +84,7 @@ def test_with_the_switch_on_the_row_stands_on_the_sleeve(
     assert on["account_live_observed_start"] == "2026-07-30"
     assert on["account_live_cumulative_return"] == "0.04"
     assert on["current_value_usd"] == "104"
-    assert off["current_value_usd"] == "10"
+    assert off["current_value_usd"] == "200"
     # the J1 option B field list: every one follows the sleeve, none keeps the parent value
     # the cost-rate denominator is the row's own current value (attribution merge)
     assert on["current_value_usd"] == "104"
@@ -110,7 +113,7 @@ def test_with_the_switch_on_the_row_stands_on_the_sleeve(
     systematic = {
         item["metric"]: item["value"] for item in on_report["portfolio_summary"]
     }["Systematic capital"]
-    assert systematic == "164"
+    assert systematic == "1304"  # 104 + six strategies at 200
     # the evidence binding names the sleeve, and the declaration is bound by hash
     (evidence,) = [
         e
@@ -168,7 +171,7 @@ def test_a_malformed_declaration_is_refused(
 def test_the_recorded_allocation_rows_of_a_restated_strategy_are_labelled(
     full: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    off = _build(full, tmp_path, monkeypatch, tag_map=_tag_map())
+    off = _build(full, tmp_path, monkeypatch, tag_map=_tag_map(), account_value="200")
     on = _build(
         full,
         tmp_path,
@@ -176,6 +179,7 @@ def test_the_recorded_allocation_rows_of_a_restated_strategy_are_labelled(
         tag_map=_tag_map(),
         strategy_basis=DECLARATION,
         sleeve_facts=_facts(),
+        account_value="200",
     )
     assert all("value_basis" not in row for row in off["allocation_history"])
     mine = [r for r in on["allocation_history"] if r.get("strategy_id") == "strategy-1"]
@@ -282,6 +286,7 @@ def test_the_restated_windows_declare_their_start_date_convention(
         tag_map=_tag_map(),
         strategy_basis=DECLARATION,
         sleeve_facts=_facts(),
+        account_value="200",
     )
     # the sleeve opens 2026-07-02 and its first return is the link ending 2026-07-30
     windows = _row(on_report)["sleeve_return_windows"]

@@ -295,9 +295,14 @@ def test_tamper_flow_sign_and_gap() -> None:
     signed = _facts()
     signed["sleeves"][0]["days"][2]["flow_out"] = "30000"
     assert _reason(signed) == "FLOW_SIGN"
-    gap = _facts()
-    del gap["sleeves"][0]["days"][5]
-    assert _reason(gap) in {"SLEEVE_WINDOW", "SLEEVE_NAV_GAP", "TRANSFER_MIRROR"}
+    # no debit, so the dropped day carries no loan transfer
+    gap = _facts(opening_bucket="2000")
+    del gap["sleeves"][0]["days"][3]
+    clear = D(936 + 2000 - 1000 - 2 + 100) * SCALE
+    assert _reason(gap, ledger_account_nav=clear) == "SLEEVE_NAV_GAP"
+    deep = _facts(opening_bucket="-5000")
+    ledger = (D(936) + D(-5000 - 1000 - 2 + 100)) * SCALE
+    assert _reason(deep, ledger_account_nav=ledger) == "NON_POSITIVE_EQUITY"
 
 
 def test_shape_and_identity_errors_are_specific() -> None:

@@ -9576,35 +9576,56 @@ def _account_equity_check_row(
     catalog: Mapping[str, Any],
     baseline_root: Path,
     provider_ledger_root: Path | None,
-    facts: strategy_basis_disclosure.SleeveFacts,
-) -> dict[str, Any]:
-    """Sleeve equities plus idle cash against the broker's account equity, every day."""
+    facts: strategy_basis_disclosure.SleeveFacts | None,
+    manifest_rows: object,
+) -> dict[str, Any] | None:
+    """Every account's strategy values plus idle cash against the broker's equity."""
 
-    reference, ledger, generation_id, sha256 = _selected_provider_ledger_catalog(
-        catalog, baseline_root, provider_ledger_root
-    )
-    result = account_equity_check.reconciliation_row(
-        account_equity_check.mismatches(
-            account_equity_check.facts_rows(facts.document),
-            _objects(ledger.get("nav_observations"), "nav_observations"),
-            facts.document,
-        )
-    )
-    gap = account_equity_check.capital_gap(facts.document)
-    result["capital_difference_usd"] = f"{gap:.2f}"
-    if abs(gap) > account_equity_check.TOLERANCE:
-        result["status"] = "WARN_OWN_MONEY_DIFFERS_FROM_CONTRIBUTIONS"
+    document = None if facts is None else facts.document
+    rows = [
+        row
+        for row in (manifest_rows if isinstance(manifest_rows, list) else [])
+        if isinstance(row, Mapping)
+        and (row.get("observation_trace") or {}).get("links")
+    ]
+    if not rows and document is not None:
+        rows = account_equity_check.facts_rows(document)
+    if not rows:
+        return None
+    if not any(
+        item.get("source_key") == "provider-ledger-generation"
+        and item.get("schema_name") == "provider-ledger-catalog"
+        for item in _objects(catalog.get("source_artifacts", []), "source_artifacts")
+    ):
         print(
-            "WARNING: own money plus idle cash differs from the account's net "
-            f"contributions by {gap:.2f} USD",
+            "WARNING: account equity not compared: the baseline binds no provider ledger",
             file=sys.stderr,
         )
+        return None
+    _reference, ledger, generation_id, sha256 = _selected_provider_ledger_catalog(
+        catalog, baseline_root, provider_ledger_root
+    )
+    observations = _objects(ledger.get("nav_observations"), "nav_observations")
+    result = account_equity_check.reconciliation_row(
+        account_equity_check.mismatches(rows, observations, document),
+        account_equity_check.held_outside(rows, observations),
+    )
     if result["status"] != "PASS":
         print(
             "WARNING: sleeve values differ from the account equity by "
             f"{result['maximum_absolute_difference']} USD",
             file=sys.stderr,
         )
+    if document is not None:
+        gap = account_equity_check.capital_gap(document)
+        result["capital_difference_usd"] = f"{gap:.2f}"
+        if abs(gap) > account_equity_check.TOLERANCE:
+            result["status"] = "WARN_OWN_MONEY_DIFFERS_FROM_CONTRIBUTIONS"
+            print(
+                "WARNING: own money plus idle cash differs from the account's net "
+                f"contributions by {gap:.2f} USD",
+                file=sys.stderr,
+            )
     return {
         "authority_effect": None,
         "check_id": result["check_id"],
@@ -12518,6 +12539,11 @@ def build_report_data_live(
             )
         except PortfolioTotalsError as exc:
             raise ReportValidationError(str(exc)) from exc
+    equity_row = _account_equity_check_row(
+        catalog, baseline_root, provider_ledger_root, sleeve_facts, manifest_rows_raw
+    )
+    if equity_row is not None:
+        report["reconciliation_checks"].append(equity_row)
     if epoch_perimeter is not None and epoch_perimeter.has_derived:
         sleeve_accounts = {
             key[0]: epoch_perimeter.parents[key] for key in epoch_perimeter.derived
@@ -12572,11 +12598,6 @@ def build_report_data_live(
                     provider_ledger_root,
                     sleeve_facts.provider_id,
                 ),
-            )
-            report["reconciliation_checks"].append(
-                _account_equity_check_row(
-                    catalog, baseline_root, provider_ledger_root, sleeve_facts
-                )
             )
             report["strategy_basis_disclosure"]["money"] = (
                 strategy_basis_disclosure.money_inputs(sleeve_facts)

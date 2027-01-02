@@ -17,6 +17,11 @@ from pathlib import Path
 from typing import Any
 
 TOLERANCE = Decimal("0.01")
+# Quantbase states one fund's value per account: its ledger NAV is the live fund's
+# dashboard, and the vendor's "Total" dashboard is that plus the closed funds (the
+# fund-facts builder refuses to build unless they add up).  So only the account's own
+# line is comparable with that NAV; the fund lines are held beside it, not inside it.
+LIVE_FUND_NAV_PROVIDERS = frozenset({"quantbase"})
 
 
 def parent_of(account_id: str) -> str:
@@ -25,8 +30,23 @@ def parent_of(account_id: str) -> str:
     return "-".join(str(account_id).split("-")[:2])
 
 
-def epoch_values(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Decimal]]:
-    """Per parent account and day, the sum of its strategy rows' trace values."""
+def live_fund_accounts(observations: Sequence[Mapping[str, Any]]) -> set[str]:
+    """The accounts whose ledger NAV is the live fund alone."""
+
+    return {
+        str(item["account_id"])
+        for item in observations
+        if str(item.get("provider_id", "")).casefold() in LIVE_FUND_NAV_PROVIDERS
+    }
+
+
+def epoch_values(
+    rows: Sequence[Mapping[str, Any]], live_fund: set[str] = frozenset()
+) -> dict[str, dict[str, Decimal]]:
+    """Per parent account and day, the sum of its strategy rows' trace values.
+
+    For a ``live_fund`` account only its own line counts (see above).
+    """
 
     # one account id is one line: an epoch opening on the day its predecessor ends
     # is the same money, not a second holding
@@ -44,6 +64,9 @@ def epoch_values(rows: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Decim
         )
     totals: dict[str, dict[str, Decimal]] = {}
     for account_id, values in lines.items():
+        parent = parent_of(account_id)
+        if parent in live_fund and account_id != parent:
+            continue
         days = totals.setdefault(parent_of(account_id), {})
         for day, value in values.items():
             days[day] = days.get(day, Decimal(0)) + value
@@ -136,7 +159,8 @@ def mismatches(
 
     equity, pools = broker_equity(observations), idle_cash(facts)
     found: list[dict[str, Any]] = []
-    for account, days in sorted(epoch_values(rows).items()):
+    live_fund = live_fund_accounts(observations)
+    for account, days in sorted(epoch_values(rows, live_fund).items()):
         broker = equity.get(account, {})
         gaps = {
             day: value + pools.get(account, {}).get(day, Decimal(0)) - broker[day]
@@ -163,7 +187,35 @@ def mismatches(
     return found
 
 
-def reconciliation_row(found: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def held_outside(
+    rows: Sequence[Mapping[str, Any]], observations: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Money in closed funds that a live-fund account NAV does not include."""
+
+    live_fund = live_fund_accounts(observations)
+    funds = epoch_values(
+        [row for row in rows if str(row["account_id"]) != parent_of(row["account_id"])]
+    )
+    found = []
+    for account in sorted(live_fund & set(funds)):
+        held = {day: value for day, value in funds[account].items() if value}
+        if held:
+            worst = max(held, key=held.__getitem__)
+            found.append(
+                {
+                    "account_id": account,
+                    "first_day": min(held),
+                    "last_day": max(held),
+                    "largest_day": worst,
+                    "largest_usd": f"{held[worst]:.2f}",
+                }
+            )
+    return found
+
+
+def reconciliation_row(
+    found: Sequence[Mapping[str, Any]], outside: Sequence[Mapping[str, Any]] = ()
+) -> dict[str, Any]:
     """The panel's reconciliation row: PASS, or WARN with the amount and accounts."""
 
     largest = max(
@@ -178,6 +230,7 @@ def reconciliation_row(found: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "tolerance": f"{TOLERANCE}",
         "exception_date_count": sum(item["days_mismatched"] for item in found),
         "accounts": list(found),
+        "held_outside_account_value": list(outside),
     }
 
 
@@ -191,12 +244,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     def load(path: Path) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
 
+    rows = load(args.panel)["account_manifest"]["rows"]
+    observations = load(args.provider_ledger)["nav_observations"]
     result = reconciliation_row(
         mismatches(
-            load(args.panel)["account_manifest"]["rows"],
-            load(args.provider_ledger)["nav_observations"],
+            rows,
+            observations,
             load(args.sleeve_facts) if args.sleeve_facts else None,
-        )
+        ),
+        held_outside(rows, observations),
     )
     print(json.dumps(result, indent=1))
     return 0 if result["status"] == "PASS" else 1

@@ -293,7 +293,8 @@ def money_inputs(facts: SleeveFacts) -> dict[str, Any]:
     for sleeve in facts.document["sleeves"]:
         for row in sleeve["days"]:
             day = str(row["day"])
-            equity[day] += _dec(row["nav_end_after_alloc"], "sleeve equity")
+            if day in equity:  # an account day is a day the bucket states
+                equity[day] += _dec(row["nav_end_after_alloc"], "sleeve equity")
             loan = _dec(row.get("margin_loan", "0"), "sleeve loan")
             if loan:
                 loans.setdefault(str(sleeve["account_id"]), []).append(
@@ -381,7 +382,7 @@ def margin_liability(
         "gross_sleeve_nav_usd": _text(assets),
         "liability_line": {
             "label": "Margin loan the sleeve carries",
-            "kind": "MARGIN_DEBIT",
+            "kind": "MARGIN_DEBIT" if loan else "UNALLOCATED_CASH_CREDIT",
             "account_id": str(facts.document["perimeter_account"]["account_id"]),
             "value_usd": _text(-loan),
         },
