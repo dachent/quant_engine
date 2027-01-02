@@ -34,7 +34,8 @@ def full() -> Any:
 
 def _facts(**kwargs: Any) -> dict[str, Any]:
     values: dict[str, Any] = {
-        "account_value": Decimal(10),
+        "account_value": Decimal(200),
+        "loan": Decimal(50),
         "tag_map_sha256": validate_tag_map(_tag_map()).sha256,
     }
     values.update(kwargs)
@@ -49,6 +50,7 @@ def _on(
         "strategy_basis": DECLARATION,
         "sleeve_facts": _facts(),
         "parent_returns": PARENT_RETURNS,
+        "account_value": "200",
     }
     values.update(kwargs)
     return _build(full, tmp_path, monkeypatch, **values)
@@ -101,6 +103,7 @@ def test_the_account_basis_is_the_unrestated_parent_series_figures(
         monkeypatch,
         tag_map=_tag_map(),
         parent_returns=PARENT_RETURNS,
+        account_value="200",
     )
     on = _on(full, tmp_path / "on", monkeypatch)
     basis = _account(on)["account_basis"]
@@ -132,7 +135,7 @@ def test_the_account_basis_is_the_unrestated_parent_series_figures(
         on_row["account_live_max_drawdown"]
         != basis["figures"]["account_live_max_drawdown"]
     )
-    assert basis["figures"]["current_value_usd"] == "10"
+    assert basis["figures"]["current_value_usd"] == "200"
     assert Decimal(basis["figures"]["systematic_weight"]) == Decimal(
         off_row["systematic_weight"]
     )
@@ -141,7 +144,7 @@ def test_the_account_basis_is_the_unrestated_parent_series_figures(
     assert basis["series"]["sha256"] == off_row["account_live_return_series_sha256"]
     assert basis["observations"] == 3
     assert basis["label"] == (
-        "whole account 4321 incl. retired sleeves and the unallocated margin bucket"
+        "whole account 4321 incl. retired sleeves and the unallocated cash bucket"
     )
     # the row's return scope points at it
     ref = on_row["return_scope"]["account_basis_ref"]
@@ -157,12 +160,13 @@ def test_the_margin_line_and_the_bridges_come_from_the_facts_and_the_trace(
     block = report["strategy_basis_disclosure"]
     (entry,) = block["strategies"]
     margin = entry["margin_liability"]
-    # sleeve closes at 104, the account is worth 10: the bucket is the difference
-    assert margin["gross_sleeve_nav_usd"] == "104"
-    assert margin["liability_line"]["value_usd"] == "-94"
-    assert margin["net_equivalent_usd"] == "10"
+    # equity 104 carries a loan of 50; the account is worth 200, so 96 is idle
+    assert margin["gross_sleeve_nav_usd"] == "154"
+    assert margin["liability_line"]["value_usd"] == "-50"
+    assert margin["net_equivalent_usd"] == "104"
     assert margin["identity"]["status"] == "HOLDS"
-    assert "gross by definition" in margin["statement"]
+    assert "sleeve equity" in margin["statement"]
+    assert "less its margin loan 50.00 is 104.00" in margin["statement"]
     # the other strategy rows are counted from the capital block, not typed
     assert margin["other_strategy_rows"] == 6
     assert margin["leverage_disclosure"]["table"] == "leverage_disclosures"
@@ -259,7 +263,7 @@ def test_facts_that_break_a_gate_are_refused(
 ) -> None:
     cases = {
         # the bucket does not close the account: a different account NAV
-        "do not equal the ledger": _facts(account_value=Decimal(11)),
+        "do not equal the ledger": _facts(account_value=Decimal(201)),
         # facts built from another tag map than the epoch's: THIS check's message
         "other than the sleeve epoch's": _facts(tag_map_sha256="9" * 64),
     }
@@ -321,7 +325,7 @@ def test_the_weights_before_and_after_are_disclosed_from_the_two_capital_blocks(
             assert abs(
                 Decimal(row["weight_after"]) - Decimal(row["weight_before"]) * factor
             ) < Decimal("1e-25")
-    assert Decimal(weights["difference_usd"]) == Decimal(94)
+    assert Decimal(weights["difference_usd"]) == Decimal(104 - 200)
     assert weights["statement"] in {
         item["value"]
         for item in on["methodology"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -123,3 +124,45 @@ def test_overlapping_or_bad_value_spans_are_refused_at_build(tmp_path: Path) -> 
         receipt = _write(tmp_path / "s.json", {"schema_version": 1, "spans": spans})
         with pytest.raises(dependence.CurrentDependenceError):
             dependence._accepted_spans({"accepted_return_spans_path": receipt})
+
+
+def _coverage(epoch: str, spans: list[dict[str, str]]) -> bytes:
+    return json.dumps(
+        {
+            "epoch_hpr_receipts": [
+                {
+                    "strategy_id": "s",
+                    "evidence_layer": "ACCOUNT_LIVE",
+                    "receipt": {
+                        "daily_cumulative_return": "0.10",
+                        "epoch_cumulative_return": epoch,
+                        "span_return_receipts": spans,
+                    },
+                }
+            ]
+        }
+    ).encode()
+
+
+def test_spans_come_from_the_history_coverage_and_a_missing_one_is_named() -> None:
+    policy = {"series": [{"strategy_id": "s", "series_id": "S"}]}
+    span = {
+        "span_start_date": "2026-01-26",
+        "span_end_date": "2026-01-28",
+        "return": "-0.02",
+    }
+    spans, missing = dependence._history_spans(
+        _coverage("0.078", [span]), policy, date(2026, 2, 1)
+    )
+    assert spans["S"] == [
+        {"start_date": "2026-01-26", "end_date": "2026-01-28", "return": "-0.02"}
+    ]
+    assert missing == []
+    spans, missing = dependence._history_spans(
+        _coverage("0.078", []), policy, date(2026, 2, 1)
+    )
+    assert spans == {} and "do not reproduce" in missing[0]
+    spans, missing = dependence._history_spans(
+        _coverage("0.078", [span]), policy, date(2026, 1, 27)
+    )
+    assert spans == {} and "after the data cutoff" in missing[0]

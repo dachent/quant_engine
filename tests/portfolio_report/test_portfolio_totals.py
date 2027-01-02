@@ -884,3 +884,27 @@ def test_money_hwm_counts_closed_epochs_and_ties_to_the_epoch_gains() -> None:
     warned = totals.build_money_hwm([closed, open_row], "2026-01-03")
     assert warned["check_status"] == "WARN"
     assert warned["difference_usd"] == "-1.00"
+
+
+def test_money_hwm_warns_when_sleeves_differ_from_broker_equity() -> None:
+    from portfolio_report import _warn_money_hwm_off_broker_equity
+
+    money = {
+        "status": "AVAILABLE",
+        "check_status": "TIED_TO_EPOCH_GAINS",
+        "warnings": [],
+    }
+    row = {
+        "status": "PASS",
+        "maximum_absolute_difference": "0.00",
+        "exception_date_count": 0,
+    }
+    _warn_money_hwm_off_broker_equity(money, row)
+    assert money["warnings"] == []
+    row = {
+        "status": "WARN_SLEEVE_SUM_DIFFERS_FROM_ACCOUNT_EQUITY",
+        "maximum_absolute_difference": "12.34",
+        "exception_date_count": 3,
+    }
+    _warn_money_hwm_off_broker_equity(money, row)
+    assert money["check_status"] == "WARN" and "12.34" in money["warnings"][0]

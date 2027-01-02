@@ -112,6 +112,7 @@ def test_facts_that_do_not_close_publish_no_figure_and_say_why(
         tag_map=_tag_map(),
         strategy_basis=DECLARATION,
         sleeve_facts=_facts(),
+        account_value="200",
     )
     row = _row(report)
     assert "return_levered_cumulative" not in row
@@ -218,8 +219,10 @@ def test_the_derived_loan_and_equity_rows_validate_and_close_to_the_sleeve_nav()
         "SLEEVE_EQUITY",
     ]
     loan, equity = (sl.Decimal(r["amount"]["value"]) for r in rows)
-    assert loan == leverage.end_loan and loan + equity == leverage.end_nav
-    assert rows[0]["included_in_nav"] is False and rows[1]["included_in_nav"] is None
+    # equity is what the row states; assets are equity plus the loan, already netted
+    assert loan == leverage.end_loan and equity == leverage.end_equity
+    assert equity + loan == leverage.end_nav and loan > 0
+    assert rows[0]["included_in_nav"] is True and rows[1]["included_in_nav"] is None
     for file in ("report-data.schema.json", "control-panel-data.schema.json"):
         root = json.loads((SCHEMAS / file).read_text(encoding="utf-8"))
         validator = Draft202012Validator(

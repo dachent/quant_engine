@@ -125,6 +125,7 @@ import portfolio_implementation_sleeve_basis as implementation_sleeve_basis
 import sleeve_disclosures
 import strategy_basis
 import strategy_leverage
+import account_equity_check
 import strategy_basis_disclosure
 import account_financing
 import leverage_disclosure
@@ -9566,6 +9567,90 @@ def _reconciliation_checks(
     return rows
 
 
+def _warn_money_hwm_off_broker_equity(money: Any, row: Mapping[str, Any]) -> None:
+    """The money high-water mark says so when its sleeves do not add up to the broker."""
+
+    if row["status"] == "PASS" or not money or money.get("status") != "AVAILABLE":
+        return
+    money["check_status"] = "WARN"
+    money["warnings"].append(
+        f"{row['status']}: sleeve values and broker account equity differ by up to "
+        f"{row['maximum_absolute_difference']} USD on "
+        f"{row['exception_date_count']} account-days"
+    )
+
+
+def _account_equity_check_row(
+    catalog: Mapping[str, Any],
+    baseline_root: Path,
+    provider_ledger_root: Path | None,
+    facts: strategy_basis_disclosure.SleeveFacts | None,
+    manifest_rows: object,
+) -> dict[str, Any] | None:
+    """Every account's strategy values plus idle cash against the broker's equity."""
+
+    document = None if facts is None else facts.document
+    rows: list[Mapping[Any, Any]] = [
+        row
+        for row in (manifest_rows if isinstance(manifest_rows, list) else [])
+        if isinstance(row, Mapping)
+        and (row.get("observation_trace") or {}).get("links")
+    ]
+    if not rows and document is not None:
+        rows = list(account_equity_check.facts_rows(document))
+    if not rows:
+        return None
+    if not any(
+        item.get("source_key") == "provider-ledger-generation"
+        and item.get("schema_name") == "provider-ledger-catalog"
+        for item in _objects(catalog.get("source_artifacts", []), "source_artifacts")
+    ):
+        print(
+            "WARNING: account equity not compared: the baseline binds no provider ledger",
+            file=sys.stderr,
+        )
+        return None
+    _reference, ledger, generation_id, sha256 = _selected_provider_ledger_catalog(
+        catalog, baseline_root, provider_ledger_root
+    )
+    observations = _objects(ledger.get("nav_observations"), "nav_observations")
+    result = account_equity_check.reconciliation_row(
+        account_equity_check.mismatches(rows, observations, document),
+        account_equity_check.held_outside(rows, observations),
+    )
+    if result["status"] != "PASS":
+        print(
+            "WARNING: sleeve values differ from the account equity by "
+            f"{result['maximum_absolute_difference']} USD",
+            file=sys.stderr,
+        )
+    if document is not None:
+        gap = account_equity_check.capital_gap(document)
+        result["capital_difference_usd"] = f"{gap:.2f}"
+        if abs(gap) > account_equity_check.TOLERANCE:
+            result["status"] = "WARN_OWN_MONEY_DIFFERS_FROM_CONTRIBUTIONS"
+            print(
+                "WARNING: own money plus idle cash differs from the account's net "
+                f"contributions by {gap:.2f} USD",
+                file=sys.stderr,
+            )
+    return {
+        "authority_effect": None,
+        "check_id": result["check_id"],
+        "details_json": canonical_json_bytes(result).decode("utf-8"),
+        "exception_date_count": result["exception_date_count"],
+        "maximum_absolute_difference": result["maximum_absolute_difference"],
+        "source_artifact_id": "normalized/provider-ledger.json",
+        "source_as_of_date": catalog.get("as_of_date"),
+        "source_catalog_sha256": sha256,
+        "source_generation_id": generation_id,
+        "source_layer": "PROVIDER_LEDGER",
+        "status": result["status"],
+        "strategy_id": None,
+        "tolerance": result["tolerance"],
+    }
+
+
 def _provider_ledger_identity(root: Path, generation_id: str) -> dict[str, object]:
     try:
         manifest = read_generation(root, generation_id)
@@ -12466,6 +12551,12 @@ def build_report_data_live(
             )
         except PortfolioTotalsError as exc:
             raise ReportValidationError(str(exc)) from exc
+    equity_row = _account_equity_check_row(
+        catalog, baseline_root, provider_ledger_root, sleeve_facts, manifest_rows_raw
+    )
+    if equity_row is not None:
+        report["reconciliation_checks"].append(equity_row)
+        _warn_money_hwm_off_broker_equity(report.get("portfolio_money_hwm"), equity_row)
     if epoch_perimeter is not None and epoch_perimeter.has_derived:
         sleeve_accounts = {
             key[0]: epoch_perimeter.parents[key] for key in epoch_perimeter.derived
@@ -12520,6 +12611,9 @@ def build_report_data_live(
                     provider_ledger_root,
                     sleeve_facts.provider_id,
                 ),
+            )
+            report["strategy_basis_disclosure"]["money"] = (
+                strategy_basis_disclosure.money_inputs(sleeve_facts)
             )
             report["methodology"].append(
                 {
@@ -14859,8 +14953,8 @@ def _leverage_row_fields(
 ) -> dict[str, Any]:
     """A restated strategy row's levered and unlevered return fields (#624), from its facts.
 
-    The unlevered return is the sleeve's own return on gross assets and the levered one the
-    same profit over equity after the sleeve's loan; both are derived from the sleeve facts
+    The levered return is the sleeve's own return on equity (the row's basis) and the
+    unlevered one the same profit over gross assets, equity plus the sleeve's loan; both are derived from the sleeve facts
     by ``strategy_leverage`` and nothing here names a strategy or types a figure.  The
     labels are generated from the derivation's own windows and rules.
     """
@@ -14877,7 +14971,7 @@ def _leverage_row_fields(
         "return_unlevered_window_days": leverage.window_days,
         "return_unlevered_basis_label": (
             f"{payload['unlevered_basis']}: sleeve profit and loss after allocated costs "
-            f"over the prior-close sleeve NAV, {window}"
+            f"over the prior-close gross sleeve assets (equity plus loan), {window}"
         ),
         "return_unlevered_na_reason": None,
         "return_levered_cumulative": payload["levered_cumulative"],
@@ -14886,8 +14980,8 @@ def _leverage_row_fields(
         "return_levered_current_drawdown": payload["levered_current_drawdown"],
         "return_levered_window_days": leverage.window_days,
         "return_levered_basis_label": (
-            f"{payload['levered_basis']}: the same profit over the prior-close sleeve NAV "
-            f"less the sleeve loan ({leverage.loan_rule}, allocated by "
+            f"{payload['levered_basis']}: the same profit over the prior-close sleeve "
+            f"equity, net of the sleeve loan ({leverage.loan_rule}, allocated by "
             f"{leverage.allocation_rule}), {window}"
         ),
         "return_levered_peak_gross_to_equity": payload["peak_gross_to_equity"],
@@ -14924,8 +15018,8 @@ def _derived_leverage_rows(
 ) -> list[dict[str, Any]]:
     """The restated sleeve's loan and equity as leverage-table rows (#624, LV contract).
 
-    Both are derived from the sleeve facts, not observed: the loan row is outside the NAV
-    (the sleeve NAV is gross by definition), the equity row is the gross NAV less the loan.
+    Both are derived from the sleeve facts, not observed: the loan row is netted inside
+    the sleeve NAV, the equity row is that NAV.
     The source catalog binding is the one the account's observed rows already carry; with
     no observed row there is nothing to bind to and no row is produced.
     """
@@ -14940,7 +15034,7 @@ def _derived_leverage_rows(
         "account_id": sleeve_account_id,
         "coverage_reason": "DERIVED_FROM_SLEEVE_FACTS",
         "coverage_status": "DERIVED",
-        "measurement_basis": "SLEEVE_LOAN_EXPOSURE_SHARE",
+        "measurement_basis": "SLEEVE_LOAN_POSITION_VALUE",
         "native_source_record_id": None,
         "provider_id": anchor["provider_id"],
         "reason": None,
@@ -14967,7 +15061,7 @@ def _derived_leverage_rows(
             (
                 "SLEEVE_FINANCING_LIABILITY",
                 "DERIVED_SLEEVE_LOAN",
-                False,
+                True,
                 leverage.end_loan,
             ),
             ("SLEEVE_EQUITY", "DERIVED_SLEEVE_EQUITY", None, leverage.end_equity),
@@ -15125,9 +15219,9 @@ def _apply_strategy_basis_disclosure(
                 "return_levered_na_reason": exc.reason,
             }
         else:
-            if abs(leverage.unlevered_cumulative - sleeve_return) > Decimal("1e-12"):
+            if abs(leverage.levered_cumulative - sleeve_return) > Decimal("1e-12"):
                 raise ReportValidationError(
-                    "the unlevered return differs from the restated row's own series"
+                    "the levered return differs from the restated row's own series"
                 )
             leverage_fields = _leverage_row_fields(leverage)
             derived_rows = _derived_leverage_rows(
@@ -15157,7 +15251,7 @@ def _apply_strategy_basis_disclosure(
                 where="the restated row's opening-NAV window",
             ),
         }
-        loan = max(Decimal(0), -bucket)
+        loan = disclosure.account_loan(facts, cutoff)
         basis["loan_usd"] = decimal_text(loan)
         basis["gross_to_equity_ratio"] = (
             decimal_text((ledger_value + loan) / ledger_value)

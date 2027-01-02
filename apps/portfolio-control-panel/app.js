@@ -375,7 +375,7 @@
     // A5: `provider_annualization.label` already encodes basis/window (and "(<1 year)"
     // when short); render it beside the annualized figure it describes.
     const providerAnnualizedLabel = row.provider_annualization?.label;
-    return `${statusText(status)}<span class="cell-secondary">Exact common dates ${formatDateHtml(row.provider_comparison_observed_start)}–${formatDateHtml(row.provider_comparison_observed_end)} · ${integer.format(row.provider_comparison_observations || 0)} observations${staleSuffix(row.provider_comparison_observed_end)}</span><span class="cell-secondary">Account ${pct(row.provider_account_cumulative_return)} · reference ${pct(row.provider_reference_cumulative_return)} · cumulative gap ${ppFromFraction(row.provider_cumulative_gap)} · active annualized ${pct(row.provider_active_return_annualized)}${annualizationSuffix(providerAnnualizedLabel)}</span><span class="cell-secondary">Tracking error ${pct(row.provider_tracking_error_annualized)} · information ratio ${decimal(row.provider_information_ratio)} · beta ${decimal(row.provider_beta)} · correlation ${decimal(row.provider_correlation)}</span><span class="cell-secondary">Up capture ${pct(row.provider_upside_capture)} · down capture ${pct(row.provider_downside_capture)} · relative drawdown ${pct(row.provider_relative_drawdown)} · cash drag ${statusText(row.cash_drag_status)} · ${safe(row.cash_drag_reason)}</span><span class="cell-secondary">${safe(row.provider_comparison_disposition)}</span>${row.provider_comparison_reason ? `<span class="cell-secondary">${safe(row.provider_comparison_reason)}</span>` : ""}`;
+    return `${statusText(status)}<span class="cell-secondary">Exact common dates ${formatDateHtml(row.provider_comparison_observed_start)}–${formatDateHtml(row.provider_comparison_observed_end)} · ${integer.format(row.provider_comparison_observations || 0)} observations${staleSuffix(row.provider_comparison_observed_end)}</span><span class="cell-secondary">Account ${pct(row.provider_account_cumulative_return)} · reference ${pct(row.provider_reference_cumulative_return)} · cumulative gap ${ppFromFraction(row.provider_cumulative_gap)} · ${activeReturnText(row.provider_account_cumulative_return, row.provider_reference_cumulative_return, row.provider_annualization, row.provider_active_return_annualized)}${annualizationSuffix(providerAnnualizedLabel)}</span><span class="cell-secondary">Tracking error ${pct(row.provider_tracking_error_annualized)} · information ratio ${decimal(row.provider_information_ratio)} · beta ${decimal(row.provider_beta)} · correlation ${decimal(row.provider_correlation)}</span><span class="cell-secondary">Up capture ${pct(row.provider_upside_capture)} · down capture ${pct(row.provider_downside_capture)} · relative drawdown ${pct(row.provider_relative_drawdown)} · cash drag ${statusText(row.cash_drag_status)} · ${safe(row.cash_drag_reason)}</span><span class="cell-secondary">${safe(row.provider_comparison_disposition)}</span>${row.provider_comparison_reason ? `<span class="cell-secondary">${safe(row.provider_comparison_reason)}</span>` : ""}`;
   };
   // Q1: the cost label is the status AND the amount over its period, never the status slug alone.  The producer publishes
   // one annual pre-tax external amount; an unpublished amount is said to be unpublished.
@@ -443,6 +443,16 @@
     }
     return `<span class="cell-primary">${safe(costLabel(row))}</span>${costComponentsMarkup(row)}${rateSentence}<span class="cell-secondary">Fees ${statusText(row.fees_status)} · ${safe(amount)} · ${safe(rate)}</span><span class="cell-secondary">After-tax ${statusText(row.after_tax_status)}${number(row.after_tax_annual_cost_rate) == null ? "" : ` · ${pct(row.after_tax_annual_cost_rate, 2)}`}</span>`;
   };
+  // The headline is the difference of compound annual returns over the window (ACT/365, none under
+  // a year); the mean daily difference x periods a year is a different number and is named as one.
+  const activeReturnText = (account, reference, annualization, arithmetic) => {
+    const days = Number(annualization?.window_days);
+    const annual = (value) => Math.pow(1 + Number(value), 365 / days) - 1;
+    const compound = number(account) != null && number(reference) != null && days >= 365
+      ? `compound annual return difference ${((annual(account) - annual(reference)) * 100).toFixed(2)} pp (strategy ${pct(annual(account))} a year, reference ${pct(annual(reference))})`
+      : "compound annual return difference not shown (needs a year)";
+    return `${compound} · mean daily active return × periods a year (arithmetic, not a return difference) ${pct(arithmetic)}`;
+  };
   // N55: who authorized the current benchmark assignment.  An owner-made override is
   // named explicitly; a row that has never been overridden retains the prior status quo
   // label rather than implying a decision was made.
@@ -463,7 +473,7 @@
     // A5: `benchmark_annualization.label` already encodes basis/window (and "(<1 year)"
     // when short); render it beside the annualized figure it describes.
     const benchmarkAnnualizedLabel = row.benchmark_annualization?.label;
-    return `${assignment}<span class="cell-secondary">Exact common dates ${formatDateHtml(row.benchmark_comparison_observed_start)}–${formatDateHtml(row.benchmark_comparison_observed_end)} · ${integer.format(row.benchmark_comparison_observations || 0)} observations</span><span class="cell-secondary">Strategy ${pct(row.benchmark_account_cumulative_return)} · benchmark ${pct(row.benchmark_reference_cumulative_return)} · gap ${ppFromFraction(row.benchmark_cumulative_gap)} · active annualized ${pct(row.benchmark_active_return_annualized)}${annualizationSuffix(benchmarkAnnualizedLabel)}</span><span class="cell-secondary">Tracking error ${pct(row.benchmark_tracking_error_annualized)} · information ratio ${decimal(row.benchmark_information_ratio)} · beta ${decimal(row.benchmark_beta)} · correlation ${decimal(row.benchmark_correlation)}</span><span class="cell-secondary">Up capture ${pct(row.benchmark_upside_capture)} · down capture ${pct(row.benchmark_downside_capture)} · relative drawdown ${pct(row.benchmark_relative_drawdown)} · cash drag ${statusText(row.benchmark_cash_drag_status)}${row.benchmark_cash_drag_reason ? ` · ${safe(row.benchmark_cash_drag_reason)}` : ""}</span><span class="cell-secondary">${safe(row.benchmark_comparison_disposition)}</span>${reason}`;
+    return `${assignment}<span class="cell-secondary">Exact common dates ${formatDateHtml(row.benchmark_comparison_observed_start)}–${formatDateHtml(row.benchmark_comparison_observed_end)} · ${integer.format(row.benchmark_comparison_observations || 0)} observations</span><span class="cell-secondary">Strategy ${pct(row.benchmark_account_cumulative_return)} · benchmark ${pct(row.benchmark_reference_cumulative_return)} · gap ${ppFromFraction(row.benchmark_cumulative_gap)} · ${activeReturnText(row.benchmark_account_cumulative_return, row.benchmark_reference_cumulative_return, row.benchmark_annualization, row.benchmark_active_return_annualized)}${annualizationSuffix(benchmarkAnnualizedLabel)}</span><span class="cell-secondary">Tracking error ${pct(row.benchmark_tracking_error_annualized)} · information ratio ${decimal(row.benchmark_information_ratio)} · beta ${decimal(row.benchmark_beta)} · correlation ${decimal(row.benchmark_correlation)}</span><span class="cell-secondary">Up capture ${pct(row.benchmark_upside_capture)} · down capture ${pct(row.benchmark_downside_capture)} · relative drawdown ${pct(row.benchmark_relative_drawdown)} · cash drag ${statusText(row.benchmark_cash_drag_status)}${row.benchmark_cash_drag_reason ? ` · ${safe(row.benchmark_cash_drag_reason)}` : ""}</span><span class="cell-secondary">${safe(row.benchmark_comparison_disposition)}</span>${reason}`;
   };
   const hwmQualification = (row) => {
     if (performanceLineageMismatch) return { status: "UNAVAILABLE_SOURCE_LINEAGE_MISMATCH", note: performanceLineageReason };
@@ -773,16 +783,16 @@
     return available ? "SOURCE_DATA_AVAILABLE" : "SOURCE_DATA_UNAVAILABLE";
   };
 
-  // #906: a strategy counted gross (its positions bought with a margin loan) says so next to the headline.
+  // #906: a strategy whose positions are partly bought with a margin loan says so next to the headline.
   function grossBasisNote() {
     const block = data.strategy_basis_disclosure;
     if (!block || !Array.isArray(block.strategies)) return "";
     const parts = block.strategies
-      .filter((entry) => entry && entry.margin_liability && entry.margin_liability.gross_by_definition)
+      .filter((entry) => entry && entry.margin_liability && Number((entry.margin_liability.liability_line || {}).value_usd) < 0)
       .map((entry) => {
         const margin = entry.margin_liability;
         const line = margin.liability_line || {};
-        return `${entry.strategy_name || entry.strategy_id} is counted gross: sleeve ${currencyExact(margin.gross_sleeve_nav_usd)}, margin and unallocated cash ${currencyExact(line.value_usd)}, equity ${currencyExact(margin.net_equivalent_usd)}`;
+        return `${entry.strategy_name || entry.strategy_id} is stated as equity: assets ${currencyExact(margin.gross_sleeve_nav_usd)}, margin loan ${currencyExact(line.value_usd)}, equity ${currencyExact(margin.net_equivalent_usd)}`;
       });
     return parts.length ? ` · Capital basis: ${parts.join("; ")}` : "";
   }
@@ -1322,9 +1332,9 @@
       const who = safe(entry.strategy_name || entry.strategy_id);
       statements.push(`<p><strong>${who}</strong> · sleeve ${safe(entry.sleeve_id)} of account ${safe(entry.parent_account_id)}, ${safe(formatDate(entry.opening_date))} to ${safe(formatDate(entry.cutoff_date))}. ${safe(margin.statement)}</p>`);
       lines.push(
-        `<tr><td>${who}</td><td>Gross sleeve NAV (the row's value)</td><td class="numeric">${currencyExact(margin.gross_sleeve_nav_usd)}</td></tr>`,
+        `<tr><td>${who}</td><td>Gross sleeve assets</td><td class="numeric">${currencyExact(margin.gross_sleeve_nav_usd)}</td></tr>`,
         `<tr><td>${who}</td><td>${safe(liability.label)}${liability.kind ? ` · ${safe(humanStatus(liability.kind))}` : ""}</td><td class="numeric">${currencyExact(liability.value_usd)}</td></tr>`,
-        `<tr><td>${who}</td><td>Net equivalent (gross plus the liability line)</td><td class="numeric">${currencyExact(margin.net_equivalent_usd)}</td></tr>`,
+        `<tr><td>${who}</td><td>Sleeve equity (the row's value)</td><td class="numeric">${currencyExact(margin.net_equivalent_usd)}</td></tr>`,
         `<tr><td>${who}</td><td>Identity: sleeve NAVs ${currencyExact(identity.sleeve_navs_usd)} plus bucket ${currencyExact(identity.unallocated_bucket_usd)} against account NAV ${currencyExact(identity.account_nav_usd)} (difference ${currencyExact(identity.difference_usd)})</td><td>${statusText(identity.status)}</td></tr>`,
         `<tr><td>${who}</td><td>Leverage disclosures: ${safe(pointer.table || "")} rows of this account and strategy</td><td class="cell-secondary">${safe(classes || "none")}</td></tr>`,
       );
@@ -1436,13 +1446,16 @@
     const width = 900, height = 280, left = 46, right = 250, top = 12, bottom = 26;
     const dates = [...new Set([...series.values()].flatMap((points) => points.map((point) => point[0])))].sort();
     const dateIndex = new Map(dates.map((date, index) => [date, index]));
-    const peak = Math.max(...[...series.values()].flatMap((points) => points.map((point) => point[1])));
+    // borrowed money is drawn on top of own money (dashed), never inside it
+    const borrowed = new Map([...series].map(([id, points]) => [id, borrowedByDay(id, points)]));
+    const peak = Math.max(...[...series.values(), ...borrowed.values()].flatMap((points) => points.map((point) => point[1])));
     const step = Math.pow(10, Math.max(0, Math.floor(Math.log10(peak || 1))));
     const ceiling = Math.max(step, Math.ceil(peak * 1.05 / step) * step);
     const x = (date) => left + (dateIndex.get(date) / Math.max(1, dates.length - 1)) * (width - left - right);
     const y = (value) => height - bottom - (value / ceiling) * (height - top - bottom);
     const ids = [...series.keys()];
     const lines = ids.map((id, index) => `<polyline fill="none" stroke="${CAPITAL_LINE_COLORS[index % CAPITAL_LINE_COLORS.length]}" stroke-width="2" points="${series.get(id).map(([date, value]) => `${x(date).toFixed(1)},${y(value).toFixed(1)}`).join(" ")}"></polyline>`).join("");
+    const loanLines = ids.map((id, index) => `<polyline fill="none" stroke="${CAPITAL_LINE_COLORS[index % CAPITAL_LINE_COLORS.length]}" stroke-width="1.5" stroke-dasharray="4 3" points="${borrowed.get(id).map(([date, value]) => `${x(date).toFixed(1)},${y(value).toFixed(1)}`).join(" ")}"><title>${safe(strategyNameById(id))}: own money plus borrowed</title></polyline>`).join("");
     let previous = -Infinity;
     const labels = ids
       .map((id, index) => ({ id, index, y: y(series.get(id)[series.get(id).length - 1][1]) }))
@@ -1456,7 +1469,16 @@
     const grid = [0, 0.5, 1].map((fraction) => `<line x1="${left}" x2="${width - right}" y1="${y(ceiling * fraction).toFixed(1)}" y2="${y(ceiling * fraction).toFixed(1)}" stroke="currentColor" stroke-opacity=".18"></line><text class="chart-label axis-label" x="2" y="${(y(ceiling * fraction) + 4).toFixed(1)}">${currency(ceiling * fraction)}</text>`).join("");
     const edges = `<text class="chart-label axis-label" x="${left}" y="${height - 6}">${safe(formatDate(dates[0]))}</text><text class="chart-label axis-label" text-anchor="end" x="${width - right}" y="${height - 6}">${safe(formatDate(dates[dates.length - 1]))}</text>`;
     const chartLabel = `Invested capital per strategy from ${formatDate(dates[0])} to ${formatDate(dates[dates.length - 1])}. Latest values: ${ids.map((id) => `${strategyNameById(id)} ${currency(series.get(id)[series.get(id).length - 1][1])}`).join("; ")}. The same figures are in the table below.`;
-    return `<svg class="capital-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${safe(chartLabel)}">${grid}${lines}${labels}${edges}</svg>`;
+    return `<svg class="capital-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${safe(chartLabel)}">${grid}${lines}${loanLines}${labels}${edges}</svg>`;
+  }
+
+  function borrowedByDay(strategyId, points) {
+    const accounts = new Set((data.account_manifest?.rows || []).filter((row) => row.strategy_id === strategyId).map((row) => row.account_id));
+    const loans = new Map();
+    for (const [account, rows] of Object.entries(data.strategy_basis_disclosure?.money?.loans || {})) {
+      if (accounts.has(account)) for (const [day, loan] of rows) loans.set(day, (loans.get(day) || 0) + Number(loan));
+    }
+    return points.filter(([date]) => loans.has(date)).map(([date, value]) => [date, value + loans.get(date)]);
   }
 
   function renderInvestedCapital() {
@@ -1475,10 +1497,10 @@
       ["Authority", humanStatus(capital.authority_profile), `Policy ${safe(capital.policy_id)}`],
     ]);
     const currentRows = [
-      ...capital.current_by_strategy.map((row) => `<tr><td>${safe(strategyNameById(row.strategy_id))}</td><td class="numeric">${currency(row.invested_capital_usd)}</td></tr>`),
-      `<tr><td><strong>Portfolio total</strong></td><td class="numeric"><strong>${currency(capital.current_aggregate_usd)}</strong></td></tr>`,
+      ...capital.current_by_strategy.map((row) => `<tr><td>${safe(strategyNameById(row.strategy_id))}</td><td class="numeric">${currency(row.invested_capital_usd)}</td><td class="numeric">${currency(loanAt(row.strategy_id, String(capital.complete_through)).end)}</td></tr>`),
+      `<tr><td><strong>Portfolio total</strong></td><td class="numeric"><strong>${currency(capital.current_aggregate_usd)}</strong></td><td></td></tr>`,
     ];
-    $("#invested-capital-current-table").innerHTML = tableMarkup([["Strategy"], ["Invested capital", "numeric"]], currentRows);
+    $("#invested-capital-current-table").innerHTML = tableMarkup([["Strategy"], ["Invested capital", "numeric"], ["Borrowed (not in capital)", "numeric"]], currentRows);
     const chartHost = $("#invested-capital-chart");
     if (chartHost) chartHost.innerHTML = investedCapitalChart(capital);
     const selectedStrategyId = selectedContextStrategy === "ALL"
@@ -2076,7 +2098,7 @@
       const mwrLabel = row.mwr_annualization?.label;
       const cumulativeCell = performanceLineageMismatch
         ? withheld
-        : `${pct(row.account_live_cumulative_return)}${accountWindowStart(row) ? `<span class="cell-secondary">since ${formatDateHtml(accountWindowStart(row))}${sinceKind(row)}</span>` : ""}${row.account_live_cagr != null ? `<span class="cell-secondary">CAGR ${pct(row.account_live_cagr)}${annualizationSuffix(cagrLabel)}</span>` : ""}${row.mwr_xirr != null ? (mwrShortWindow(row) ? `<span class="cell-secondary">MWR ${pct(mwrShortWindow(row).windowReturn)} over ${integer.format(mwrShortWindow(row).days)} days (not annualized)</span>` : `<span class="cell-secondary">MWR ${pct(row.mwr_xirr)}${annualizationSuffix(mwrLabel)}</span>`) : ""}`;
+        : `${strategyDollars(row.strategy_id)}${row.mwr_xirr != null ? (mwrShortWindow(row) ? `<span class="cell-secondary">MWR ${pct(mwrShortWindow(row).windowReturn)} over ${integer.format(mwrShortWindow(row).days)} days (not annualized)</span>` : `<span class="cell-secondary">MWR ${pct(row.mwr_xirr)}${annualizationSuffix(mwrLabel)}</span>`) : ""}<span class="cell-secondary">TWR ${pct(row.account_live_cumulative_return)}, performance regardless of size</span>${accountWindowStart(row) ? `<span class="cell-secondary">since ${formatDateHtml(accountWindowStart(row))}${sinceKind(row)}</span>` : ""}${row.account_live_cagr != null ? `<span class="cell-secondary">CAGR ${pct(row.account_live_cagr)}${annualizationSuffix(cagrLabel)}</span>` : ""}`;
       const drawdownCell = performanceLineageMismatch
         ? withheld
         : (number(row.account_live_max_drawdown) == null && number(row.account_live_cumulative_return) != null
@@ -2095,6 +2117,11 @@
       if (row.check_id) {
         parts.push(row.tolerance != null ? `tolerance ${row.tolerance}` : "tolerance not published");
         parts.push(row.maximum_absolute_difference != null ? `maximum absolute difference ${smallDecimal(row.maximum_absolute_difference)}` : "difference not published");
+      }
+      if (row.check_id === "account-equity-equals-sleeve-sum" && row.details_json) {
+        const detail = JSON.parse(row.details_json);
+        for (const item of detail.accounts) parts.push(`${item.account_id}: off by ${item.largest_difference_usd} USD on ${item.largest_day}, ${item.days_mismatched} of ${item.days_compared} days`);
+        for (const item of detail.held_outside_account_value) parts.push(`${item.account_id}: closed funds held up to ${item.largest_usd} USD outside the account value, ${item.first_day} to ${item.last_day}`);
       }
       return parts.join(" · ") || "—";
     };
@@ -2385,19 +2412,26 @@
     const minimum = Math.min(0, ...values);
     const maximum = Math.max(0, ...values);
     const span = Math.max(maximum - minimum, 1e-9);
-    const x = (index) => left + index / Math.max(path.length - 1, 1) * (width - left - right);
+    const days = path.map((item) => Date.parse(item.date) / 86400000);
+    const x = (index) => left + (days[index] - days[0]) / Math.max(days[days.length - 1] - days[0], 1) * (width - left - right);
+    const steps = days.slice(1).map((day, index) => day - days[index]);
+    const usual = [...steps].sort((a, b) => a - b)[Math.floor(steps.length / 2)];
+    // a hole is longer than any holiday run and than three of this path's own steps
+    const holes = steps.map((step, index) => (step > Math.max(10, 3 * usual) ? index + 1 : null)).filter((index) => index != null);
+    const segments = [0, ...holes].map((start, index) => [start, holes[index] ?? path.length]);
     const y = (value) => top + (maximum - value) / span * (height - top - bottom);
-    const lines = factorIds.map((factor, index) => {
-      const points = path.map((item, pointIndex) => `${x(pointIndex).toFixed(2)},${y(Number((item.betas || item.exposures || {})[factor] || 0)).toFixed(2)}`).join(" ");
+    const lines = factorIds.map((factor, index) => segments.map(([start, stop]) => {
+      const points = path.slice(start, stop).map((item, offset) => `${x(start + offset).toFixed(2)},${y(Number((item.betas || item.exposures || {})[factor] || 0)).toFixed(2)}`).join(" ");
       return `<polyline fill="none" stroke="${colors[index % colors.length]}" stroke-width="2" vector-effect="non-scaling-stroke" points="${points}"></polyline>`;
-    }).join("");
+    }).join("")).join("");
+    const holeNote = holes.length ? `<p class="cell-secondary">Blank spans have no accepted return observations: ${holes.map((index) => `${safe(path[index - 1].date)} to ${safe(path[index].date)}`).join("; ")}. A derived gap fill shown on the weekly performance chart is not an input to this regression.</p>` : "";
     const holdoutIndex = path.findIndex((item) => String(item.estimation_state).startsWith("HOLDOUT"));
     const holdout = holdoutIndex >= 0 ? `<line class="holdout-marker" x1="${x(holdoutIndex)}" x2="${x(holdoutIndex)}" y1="${top}" y2="${height - bottom}"></line><text class="chart-label" x="${Math.min(x(holdoutIndex) + 6, width - 110)}" y="${top + 14}">sealed holdout</text>` : "";
     const legend = factorIds.map((factor, index) => `<span><i style="background:${colors[index % colors.length]}"></i>${safe(factor)}</span>`).join("");
     const latest = path[path.length - 1];
     const latestBetas = factorIds.map((factor) => `<div><span>${safe(factor)} beta</span><strong>${decimal((latest.betas || latest.exposures || {})[factor])}</strong></div>`).join("");
     const comparison = dynamic.holdout_comparison || {};
-    return `<div class="callout callout-neutral"><strong>Method boundary:</strong> Clean-room dynamic FLS is MPI-informed and non-equivalent. It implements only the openly described methodology and does not claim proprietary MPI production output.</div><div class="grid grid-12 dynamic-analysis-grid"><div class="panel span-8"><div class="panel-heading"><div><div class="eyebrow">Effective-dated factor betas</div><h3>${safe(row.series_id)}</h3></div><span class="badge badge-positive">${safe(humanStatus(dynamic.validation || "UNAVAILABLE"))}</span></div><svg class="dynamic-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Dynamic factor beta path for ${safe(row.series_id)}"><line class="zero-line" x1="${left}" x2="${width - right}" y1="${y(0)}" y2="${y(0)}"></line>${holdout}${lines}<text class="chart-label" x="${left}" y="${height - 10}">${safe(path[0].date)}</text><text class="chart-label" text-anchor="end" x="${width - right}" y="${height - 10}">${safe(path[path.length - 1].date)}</text><text class="chart-label" x="6" y="${top + 10}">${decimal(maximum)}</text><text class="chart-label" x="6" y="${height - bottom}">${decimal(minimum)}</text></svg><div class="chart-legend">${legend}<span><i style="background:var(--warning)"></i>Holdout boundary</span></div><div class="metric-list">${latestBetas}</div></div><div class="panel span-4"><div class="panel-heading"><div><div class="eyebrow">Dynamic validation</div><h3>Same-factor static benchmark</h3></div></div><div class="metric-list"><div><span>Latest beta date</span><strong>${safe(latest.date)}</strong></div><div><span>Selected smoothness</span><strong>${safe(dynamic.selected_smoothness || "—")}</strong></div><div><span>Train-only selection R²</span><strong>${pct(dynamic.selection_predicted_r_squared)}</strong></div><div><span>Dynamic holdout R²</span><strong>${pct(comparison.dynamic_predicted_r_squared)}</strong></div><div><span>Static holdout R²</span><strong>${pct(comparison.static_predicted_r_squared)}</strong></div><div><span>Dynamic minus static</span><strong>${pct(comparison.dynamic_minus_static_predicted_r_squared)}</strong></div><div><span>Comparison state</span><strong>${safe(humanStatus(comparison.status || "UNAVAILABLE"))}</strong></div></div></div>${replicationAnalysisMarkup(row.series_id)}</div>`;
+    return `<div class="callout callout-neutral"><strong>Method boundary:</strong> Clean-room dynamic FLS is MPI-informed and non-equivalent. It implements only the openly described methodology and does not claim proprietary MPI production output.</div><div class="grid grid-12 dynamic-analysis-grid"><div class="panel span-8"><div class="panel-heading"><div><div class="eyebrow">Effective-dated factor betas</div><h3>${safe(row.series_id)}</h3></div><span class="badge badge-positive">${safe(humanStatus(dynamic.validation || "UNAVAILABLE"))}</span></div><svg class="dynamic-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Dynamic factor beta path for ${safe(row.series_id)}"><line class="zero-line" x1="${left}" x2="${width - right}" y1="${y(0)}" y2="${y(0)}"></line>${holdout}${lines}<text class="chart-label" x="${left}" y="${height - 10}">${safe(path[0].date)}</text><text class="chart-label" text-anchor="end" x="${width - right}" y="${height - 10}">${safe(path[path.length - 1].date)}</text><text class="chart-label" x="6" y="${top + 10}">${decimal(maximum)}</text><text class="chart-label" x="6" y="${height - bottom}">${decimal(minimum)}</text></svg><div class="chart-legend">${legend}<span><i style="background:var(--warning)"></i>Holdout boundary</span></div>${holeNote}<div class="metric-list">${latestBetas}</div></div><div class="panel span-4"><div class="panel-heading"><div><div class="eyebrow">Dynamic validation</div><h3>Same-factor static benchmark</h3></div></div><div class="metric-list"><div><span>Latest beta date</span><strong>${safe(latest.date)}</strong></div><div><span>Selected smoothness</span><strong>${safe(dynamic.selected_smoothness || "—")}</strong></div><div><span>Train-only selection R²</span><strong>${pct(dynamic.selection_predicted_r_squared)}</strong></div><div><span>Dynamic holdout R²</span><strong>${pct(comparison.dynamic_predicted_r_squared)}</strong></div><div><span>Static holdout R²</span><strong>${pct(comparison.static_predicted_r_squared)}</strong></div><div><span>Dynamic minus static</span><strong>${pct(comparison.dynamic_minus_static_predicted_r_squared)}</strong></div><div><span>Comparison state</span><strong>${safe(humanStatus(comparison.status || "UNAVAILABLE"))}</strong></div></div></div>${replicationAnalysisMarkup(row.series_id)}</div>`;
   }
 
   // ===== BEGIN orthogonal risk shares (mockup F, issues #355/#328) =====
@@ -3118,6 +3152,145 @@
     return all.slice(Math.max(0, end - pageSize), end);
   }
 
+  // Dollars on the same calendar: end equity - start equity - net external flows, from the
+  // live observation traces. A backtest has no money, so it has no cell.
+  let selectedPeriodUnit = "pct";
+  let selectedMoneyCell = null;
+
+  function moneyBlock() {
+    return data.strategy_basis_disclosure?.money || null;
+  }
+
+  // dollars lead: the strategy's live profit and loss over every trace day
+  function strategyDollars(strategyId) {
+    const links = (data.account_manifest?.rows || []).filter((row) => row.strategy_id === strategyId).flatMap((row) => row.observation_trace?.links || []);
+    return links.length ? `<span class="cell-primary">${currency(links.reduce((sum, link) => sum + Number(link.ending_nav) - Number(link.base_nav) - Number(link.net_flow), 0))}</span>` : "";
+  }
+
+  function periodMoney() {
+    const size = selectedPeriod === "year" ? 4 : 7;
+    const strategies = new Map();
+    const dayPnl = new Map();
+    for (const row of data.account_manifest?.rows || []) {
+      for (const link of row.observation_trace?.links || []) {
+        const key = link.end_date.slice(0, size);
+        const pnl = Number(link.ending_nav) - Number(link.base_nav) - Number(link.net_flow);
+        if (!strategies.has(row.strategy_id)) strategies.set(row.strategy_id, new Map());
+        const cells = strategies.get(row.strategy_id);
+        const cell = cells.get(key) || { pnl: 0, flows: 0, growth: 1, links: [] };
+        cell.pnl += pnl;
+        cell.flows += Number(link.net_flow);
+        cell.growth *= Number(link.factor);
+        cell.links.push(link);
+        cells.set(key, cell);
+        const parent = moneyBlock()?.parent_account_id;
+        if (parent && row.account_id.startsWith(parent)) {
+          const id = `${link.end_date}|${row.strategy_id}`;
+          dayPnl.set(id, (dayPnl.get(id) || 0) + pnl);
+        }
+      }
+    }
+    // the shared account: its dollar gain, against what its sleeves made
+    const account = new Map();
+    const days = moneyBlock()?.account_days || [];
+    const sleeveIds = [...new Set([...dayPnl.keys()].map((id) => id.split("|")[1]))];
+    days.slice(1).forEach(([day, equity, flow], index) => {
+      const key = day.slice(0, size);
+      const previous = Number(days[index][1]);
+      const total = account.get(key) || { pnl: 0, sleeves: 0 };
+      const pnl = Number(equity) - previous - Number(flow);
+      for (const id of sleeveIds) {
+        const own = dayPnl.get(`${day}|${id}`);
+        if (own === undefined) continue;
+        total.sleeves += own;
+      }
+      total.pnl += pnl;
+      account.set(key, total);
+    });
+    return { strategies, account };
+  }
+
+  // the whole portfolio's dollars as the performance tab totals them: the tie for the total row
+  function periodPortfolioMoney() {
+    const size = selectedPeriod === "year" ? 4 : 7;
+    const slices = data.performance_tab?.slices;
+    const totals = new Map();
+    const net = slices?.flows?.net_flow_cents;
+    const values = slices?.reconciliation?.total_cents;
+    if (!net || !values) return totals;
+    slices.dates.forEach((day, index) => {
+      if (!index) return;
+      const key = day.slice(0, size);
+      totals.set(key, (totals.get(key) || 0) + (values[index] - values[index - 1] - net[index]) / 100);
+    });
+    return totals;
+  }
+
+  // Modified Dietz over the cell's links: profit over the money at work, flows at day end
+  function moneyWeighted(cell) {
+    const count = cell.links.length;
+    const base = cell.links.reduce((sum, link, index) => sum + (index ? 0 : Number(link.base_nav)) + Number(link.net_flow) * (count - 1 - index) / count, 0);
+    return base > 0 ? cell.pnl / base : null;
+  }
+
+  function capitalOver(strategyId, key) {
+    const rows = (data.invested_capital?.daily_by_strategy || []).filter((row) => row.strategy_id === strategyId && row.date.startsWith(key));
+    return rows.length ? rows.reduce((sum, row) => sum + Number(row.invested_capital_usd), 0) / rows.length : null;
+  }
+
+  function loanAt(strategyId, key) {
+    const accounts = new Set((data.account_manifest?.rows || []).filter((row) => row.strategy_id === strategyId).map((row) => row.account_id));
+    const days = Object.entries(moneyBlock()?.loans || {}).filter(([account]) => accounts.has(account)).flatMap(([, rows]) => rows).filter(([day]) => day.startsWith(key));
+    const last = (moneyBlock()?.account_days || []).map(([day]) => day).filter((day) => day.startsWith(key)).pop();
+    return { end: days.filter(([day]) => day === last).reduce((sum, [, loan]) => sum + Number(loan), 0), peak: days.reduce((peak, [, loan]) => Math.max(peak, Number(loan)), 0) };
+  }
+
+  function renderMoneyTable(keys, query) {
+    const money = periodMoney();
+    const names = [...money.strategies.keys()].map((id) => [id, strategyNameById(id)]).filter(([, name]) => !query || name.toLowerCase().includes(query));
+    const periods = keys.map((key) => periodHeading(key));
+    const years = selectedPeriod === "month" ? [...new Set(periods.map((period) => period.slice(0, 4)))] : [];
+    const yearSum = (cells, year) => [...cells].filter(([period]) => period.startsWith(year)).reduce((sum, [, value]) => sum + value, 0);
+    const yearCell = (cells, year) => `<td class="numeric">${[...cells.keys()].some((period) => period.startsWith(year)) ? currency(yearSum(cells, year)) : "—"}</td>`;
+    const totals = new Map();
+    const body = names.map(([id, name]) => {
+      const cells = money.strategies.get(id);
+      const pnl = new Map([...cells].map(([period, cell]) => [period, cell.pnl]));
+      pnl.forEach((value, period) => totals.set(period, (totals.get(period) || 0) + value));
+      return `<tr><th scope="row"><span class="cell-primary">${safe(name)}</span></th>${periods.map((period) => `<td>${cells.has(period) ? `<button type="button" class="weekly-cell ${pnl.get(period) < 0 ? "is-negative" : "is-positive"}" data-money-strategy="${safe(id)}" data-money-key="${safe(period)}">${currency(pnl.get(period))}</button>` : "—"}</td>`).join("")}${years.map((year) => yearCell(pnl, year)).join("")}</tr>`;
+    }).join("");
+    const line = (label, values) => `<tr><th scope="row"><strong>${label}</strong></th>${periods.map((period) => `<td class="numeric">${values.has(period) ? currency(values.get(period)) : "—"}</td>`).join("")}${years.map((year) => yearCell(values, year)).join("")}</tr>`;
+    const portfolio = periodPortfolioMoney();
+    const gaps = query ? [] : periods.filter((period) => portfolio.has(period) && Math.abs((totals.get(period) || 0) - portfolio.get(period)) > 1);
+    const other = new Map([...money.account].map(([period, total]) => [period, total.pnl - total.sleeves]));
+    // the strategies hold no idle cash: the account's change is their sum plus what it earned or paid outside them
+    const equityChange = new Map([...portfolio].map(([period, value]) => [period, value + (other.get(period) || 0)]));
+    const warning = gaps.length ? `<div class="callout callout-danger">WARNING: the strategy rows do not add to the portfolio equity change: ${gaps.map((period) => `${safe(period)} differs by ${currency((totals.get(period) || 0) - portfolio.get(period))}`).join("; ")}.</div>` : "";
+    $("#monthly-table").innerHTML = `${warning}<table class="weekly-table"><caption>Dollar profit and loss, live only: end equity less start equity less net external flows, borrowed money excluded. Backtest months have no dollars and are blank.</caption><thead><tr><th scope="col">Strategy</th>${periods.map((period) => `<th scope="col">${safe(period)}</th>`).join("")}${years.map((year) => `<th scope="col">${safe(year)} total</th>`).join("")}</tr></thead><tbody>${body}${line("Strategy total", totals)}${money.account.size ? line("Shared account: cash and other", other) : ""}${line("Portfolio equity change", equityChange)}</tbody></table>`;
+    $$("[data-money-strategy]").forEach((button) => button.addEventListener("click", () => {
+      selectedMoneyCell = { id: button.dataset.moneyStrategy, key: button.dataset.moneyKey };
+      renderMoneyDetail();
+    }));
+    renderMoneyDetail();
+    prepareScrollableTableRegions();
+  }
+
+  function renderMoneyDetail() {
+    const money = periodMoney();
+    const cell = selectedMoneyCell && money.strategies.get(selectedMoneyCell.id)?.get(selectedMoneyCell.key);
+    if (!cell) {
+      $("#monthly-detail-title").textContent = "Choose a dollar cell";
+      $("#monthly-detail").innerHTML = `<div class="callout callout-neutral">A cell states dollars, money-weighted and time-weighted return, average capital, flows and borrowed amount.</div>`;
+      return;
+    }
+    const { id, key } = selectedMoneyCell;
+    const loan = loanAt(id, key);
+    const weighted = moneyWeighted(cell);
+    const capital = capitalOver(id, key);
+    $("#monthly-detail-title").textContent = `${strategyNameById(id)} · ${key}`;
+    $("#monthly-detail").innerHTML = [["Dollar profit and loss", currency(cell.pnl)], ["Money-weighted return", weighted == null ? "—" : pct(weighted, 2)], ["Time-weighted return (the strategy's performance regardless of size)", pct(cell.growth - 1, 2)], ["Average invested capital", capital == null ? "—" : currency(capital)], ["Net flows", currency(cell.flows)], ["Borrowed at period end (peak)", `${currency(loan.end)} (${currency(loan.peak)})`]].map(([label, value]) => `<div class="validation-card"><div><strong>${label}</strong></div><div class="validation-score">${safe(value)}</div></div>`).join("");
+  }
+
   function renderPeriodDetail() {
     const labels = periodLabels[selectedPeriod];
     if (!selectedPeriodCell) {
@@ -3139,6 +3312,19 @@
     $("#monthly-detail").innerHTML = `<div class="validation-card"><div><strong>${labels.title} return</strong><span>${value == null ? `No accepted observation in this ${labels.noun}` : "Compounded from accepted daily returns"}</span></div><div class="validation-score">${value == null ? "UNAVAILABLE" : pct(value, 2)}</div></div><div class="validation-card"><div><strong>Series</strong><span>${safe(row.series_id)} · ${safe(humanStatus(row.return_basis))} · ${safe(row.source_key || "")}</span></div><div class="validation-score">${safe(humanStatus(row.primary_group))}</div></div><div class="validation-card"><div><strong>Observed days</strong><span>${meta ? `${safe(meta.actualStart)} to ${safe(meta.actualEnd)}` : "No observation"} · boundary: ${safe(reasons)}</span></div><div class="validation-score">${meta ? safe(meta.dailyCount) : "—"}</div></div>`;
   }
 
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-monthly-unit]");
+    if (!button) return;
+    selectedPeriodUnit = button.dataset.monthlyUnit;
+    $$("[data-monthly-unit]").forEach((item) => {
+      const active = item.dataset.monthlyUnit === selectedPeriodUnit;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-pressed", String(active));
+    });
+    renderPeriodTable();
+    if (selectedPeriodUnit === "pct") renderPeriodDetail();
+  });
+
   function renderPeriodTable() {
     const labels = periodLabels[selectedPeriod];
     if (!periodAxes || !weekly?.series?.length || !weekly.series.every((row) => row.period_returns)) {
@@ -3155,6 +3341,10 @@
     const pinnedSet = new Set(pinnedRows);
     const rows = [...groupRows, ...pinnedRows];
     const keys = periodVisibleKeys();
+    if (selectedPeriodUnit === "usd") {
+      renderMoneyTable(keys, query);
+      return;
+    }
     const missingCells = rows.reduce((count, row) => count + keys.filter((key) => periodValue(row, key) == null).length, 0);
     renderKpis("#monthly-kpis", [
       ["Visible series", String(rows.length), `${weeklyGroupLabels[selectedPeriodGroup] || selectedPeriodGroup}${pinnedRows.length ? ` + ${pinnedRows.length} pinned benchmark${pinnedRows.length === 1 ? "" : "s"}` : ""}`],

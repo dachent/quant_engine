@@ -49,7 +49,14 @@ def _world(
     kwargs: dict[str, Any] = {}
     if restated:
         kwargs = {"strategy_basis": DECLARATION, "sleeve_facts": _facts()}
-    report = _build(full, tmp_path, monkeypatch, tag_map=_tag_map(), **kwargs)
+    report = _build(
+        full,
+        tmp_path,
+        monkeypatch,
+        tag_map=_tag_map(),
+        account_value="200",  # the parent account's equity at the cutoff
+        **kwargs,
+    )
     # the manifest the epoch input stood in for, as the panel holds it
     _, _, _, _, crosswalk_bytes, details = (
         full.reporter._validate_epoch_manifest_input()

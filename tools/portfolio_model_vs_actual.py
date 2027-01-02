@@ -744,6 +744,72 @@ def _restated_parent_accounts(strategy: Mapping[str, Any] | None) -> list[str]:
     return [str(account) for account in scope.get("parent_account_ids") or []]
 
 
+# The sleeve bridge's categories in this block's component vocabulary.
+_SLEEVE_COMPONENTS: Final = {
+    "COMPOSITION_MULTI_MODEL_BENCHMARK": "composition",
+    "GROSS_EXECUTION_AND_SIZING_VS_MODEL": "execution",
+    "SLEEVE_COMMISSIONS": "commissions",
+    "ALLOCATED_INTEREST_FEES_AND_DIVIDEND_ACCRUAL": "interest_fees",
+    "FLOW_TIMING_ADR_0002_END_OF_DAY": "linking",
+    "RESIDUAL": "unattributed",
+}
+SLEEVE_WINDOW_ID: Final = "SLEEVE"
+
+
+def _sleeve_window(
+    panel: Mapping[str, Any],
+    strategy_id: str,
+    strategy: Mapping[str, Any] | None,
+    tolerance_pp: float,
+) -> dict[str, Any] | None:
+    """The restated sleeve against its model, from the panel's own sleeve bridge.
+
+    The audit input measures the whole account, so on a shared account it books every
+    other strategy's result as this one's gap.  None without a sleeve-basis bridge.
+    """
+
+    attribution = (strategy or {}).get("implementation_return_attribution")
+    if (
+        not isinstance(attribution, Mapping)
+        or attribution.get("basis") != "SLEEVE_EPOCH"
+    ):
+        return None
+    bridge = _mapping(attribution.get("bridge"), "sleeve bridge")
+    window = _build_window(
+        panel,
+        strategy_id,
+        {
+            "window_id": SLEEVE_WINDOW_ID,
+            "label": "Sleeve (own equity, margin loan netted) versus its model",
+            "kind": "ALIGNED",
+            "start": attribution.get("observed_start"),
+            "end": attribution.get("observed_end"),
+            "view": "SLEEVE_VS_MODEL_BOOK",
+            "account_return_pct": _num(bridge.get("account_return"), "account") * 100,
+            "model_return_pct": _num(bridge.get("model_return"), "model") * 100,
+            "account_currency": "USD",
+            "model_currency": "USD",
+            "components": [
+                {
+                    "component_id": _SLEEVE_COMPONENTS[str(item["category"])],
+                    "label": COMPONENT_LABELS[
+                        _SLEEVE_COMPONENTS[str(item["category"])]
+                    ],
+                    "pp": item["effect_pp"],
+                    "origin_tag": "D",
+                }
+                for item in _seq(bridge.get("categories"), "sleeve categories")
+            ],
+        },
+        tolerance_pp,
+    )
+    for component in window["bridge"]:
+        component["evidence_tag"] = TAG_DERIVED
+    window["basis"] = "SLEEVE_EPOCH"
+    window["basis_label"] = str(attribution.get("basis_label"))
+    return window
+
+
 def _portfolio_bridge(strategies: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     included: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
@@ -899,6 +965,15 @@ def build_model_vs_actual(
         )
         if primary_id not in {w["window_id"] for w in built}:
             raise ModelVsActualError(f"primary window missing for {sid}")
+        sleeve = (
+            _sleeve_window(panel, sid, panel_strategies.get(sid), tolerance)
+            if parent_ids
+            else None
+        )
+        if sleeve is not None:
+            # the row stands on the sleeve; the account windows stay beside it, labelled
+            built.append(sleeve)
+            primary_id = SLEEVE_WINDOW_ID
         # Nothing after the panel cutoff is published: a window that ends later
         # cannot be truncated from weekly or audit sums, so it is withheld.
         windows = [w for w in built if w["end"] <= cutoff]
@@ -954,7 +1029,11 @@ def build_model_vs_actual(
                                 "primary": b["window_id"]
                                 == item.get("primary_window_id"),
                             }
-                            for a, b in zip(item["windows"], built, strict=True)
+                            for a, b in zip(
+                                item["windows"],
+                                built[: len(item["windows"])],
+                                strict=True,
+                            )
                         ],
                     )
                     for n in item.get("notes") or []
@@ -1029,7 +1108,9 @@ def verify_model_vs_actual(
                 raise ModelVsActualError("residual does not close the gap")
             for component in window["bridge"]:
                 tag = component["evidence_tag"]
-                if tag in (TAG_EVIDENCED, TAG_DERIVED):
+                if tag in (TAG_EVIDENCED, TAG_DERIVED) and (
+                    window.get("basis") != "SLEEVE_EPOCH"
+                ):
                     raise ModelVsActualError(
                         "audit-sourced component tagged as governed"
                     )

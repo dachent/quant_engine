@@ -1114,16 +1114,22 @@ def _horizon_results(
     return results
 
 
-def _underwater_dates(rows: Sequence[ReturnRow]) -> set[date]:
+def _underwater_dates(
+    rows: Sequence[ReturnRow], spans: Sequence[AcceptedSpan] = ()
+) -> set[date]:
     wealth = 1.0
     high_water_mark = 1.0
     underwater: set[date] = set()
-    for row in rows:
-        wealth *= 1.0 + row.value
+    # accepted spans move the wealth path over gaps; their days are never paired
+    for day, value in sorted(
+        [(row.day, row.value) for row in rows]
+        + [(span.end_date, span.value) for span in spans]
+    ):
+        wealth *= 1.0 + value
         if wealth > high_water_mark:
             high_water_mark = wealth
         elif wealth < high_water_mark - 1e-14:
-            underwater.add(row.day)
+            underwater.add(day)
     return underwater
 
 
@@ -1306,8 +1312,11 @@ def _observed_cell(
         np.sum((left_values <= left_threshold) & (right_values <= right_threshold))
     )
     expected_joint = len(dates) * spec.tail_quantile**2
-    left_underwater = _underwater_dates(left_rows)
-    right_underwater = _underwater_dates(right_rows)
+    span_index = {
+        item.series_id: item.accepted_spans for item in spec.evidence_mode_series
+    }
+    left_underwater = _underwater_dates(left_rows, span_index.get(left, ()))
+    right_underwater = _underwater_dates(right_rows, span_index.get(right, ()))
     left_drawdown = np.asarray(
         [day in left_underwater for day in dates], dtype=np.bool_
     )

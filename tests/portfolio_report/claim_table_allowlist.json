@@ -3,6 +3,11 @@
  "entries": [
   {
    "file": "apps/portfolio-control-panel/app.js",
+   "pattern": "^A derived gap fill shown on the weekly performance chart is not an input to this regression",
+   "justification": "Static method note under the blank-span list of the regression path chart; it states no quantity, date or status read from the payload."
+  },
+  {
+   "file": "apps/portfolio-control-panel/app.js",
    "pattern": "^(No diversification credit: observations missing|No exclusion reason recorded|No daily NAV evidence is present|No lens or surface publishes|No lifecycle intervals match|No leverage disclosure was produced|No unresolved historical assignment intervals|No account-manifest evidence was supplied|No epoch-manifest artifact was bound|No governed replication disposition exists|No accepted version-matched backtest observations exist|No accepted version-compatible backtest decomposition|No component detail in this accepted fixture|No rows match the current fact-path filter|No line has data at the rebase week|No bridge components were published|No aligned window within the cutoff|No per-epoch rows were published|No attribution cell was published|No accepted model/provider path can be compared|The producer published no|The producer carries no dollar-weighted bridge|The producer.s orthogonal risk attribution is not in this snapshot|This accepted correlation generation has no backtest mode|This accepted weekly generation has no requested mode|no evidence mode is published|no slice block is published|no slice carries a value|the producer published no performance block)",
    "justification": "empty-state or reason notice rendered only on the branch where the data it names is absent; true by the branch condition, nothing to test in a payload that has the data"
   },
@@ -205,6 +210,12 @@
    "file": "tools/portfolio_performance_tab.py",
    "pattern": "^(An ended strategy leaves the average after its last week;|any other missing last week makes the mode UNAVAILABLE;)",
    "justification": "method description of the equal-weight line; the week an ended strategy leaves and the refusal on a missing last week are recomputed by the performance-tab verifier and its ended-strategy tests, not by a payload value"
-  }
- ]
+  },
+    {"file": "apps/portfolio-control-panel/app.js", "pattern": "^(Sleeve equity \\(the row's value\\))$", "justification": "column label; that the row value is the sleeve's equity is held by the account-equity-equals-sleeve-sum check and the sleeve margin-loan tests"},
+    {"file": "apps/portfolio-control-panel/app.js", "pattern": "^\\{\\}: off by \\{\\} USD on \\{\\}, \\{\\} of \\{\\} days$", "justification": "evidence line that prints the fields of the account-equity check row; every figure comes from the check's own details_json, tested in tests/core/test_account_equity_check.py"},
+    {"file": "apps/portfolio-control-panel/app.js", "pattern": "^(Dollar profit and loss, live only: end equity less start equity less net external flows, borrowed money excluded\\.|Backtest months have no dollars and are blank\\.)$", "justification": "method description of the Dollars grid; the cells are computed in the browser from live account observation traces only, which carry no backtest days"},
+    {"file": "tools/portfolio_report.py", "pattern": "^\\{\\}: (sleeve profit and loss after allocated costs over the prior-close gross sleeve assets|the same profit over the prior-close sleeve equity, net of the sleeve loan)", "justification": "method description of the two leverage bases; both series are recomputed from the sleeve facts by tools/strategy_leverage.py and its tests"},
+    {"file": "tools/portfolio_model_vs_actual.py", "pattern": "^Sleeve \\(own equity, margin loan netted\\) versus its model$", "justification": "window label; the window is built from the row's SLEEVE_EPOCH bridge and checked by the model-vs-actual verifier"},
+    {"file": "tools/portfolio_report.py", "pattern": "^\\{\\}: sleeve values and broker account equity differ by up to \\{\\} USD on \\{\\} account-days$", "justification": "warning on the money high-water mark; every value is a field of the account-equity check row, tested in tests/portfolio_report/test_portfolio_totals.py"}
+]
 }

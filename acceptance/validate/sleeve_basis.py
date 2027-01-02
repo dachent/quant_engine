@@ -283,7 +283,8 @@ def _check_nav_rows(account: str, days: Sequence[Mapping[str, Any]]) -> None:
             prior
             + _dec(row.get("own_pnl"), f"{account} {day} own_pnl")
             + _dec(row.get("flow_in"), f"{account} {day} flow_in")
-            - _dec(row.get("flow_out"), f"{account} {day} flow_out")
+            # the facts carry an outflow as a negative amount
+            + _dec(row.get("flow_out"), f"{account} {day} flow_out")
         )
         if abs(nav_end - rolled) > CLOSURE_TOLERANCE:
             raise Refusal(
@@ -409,7 +410,7 @@ def _derive_sleeve(
     }
     row_transfer = {
         _day(row.get("day"), "day"): _dec(row.get("flow_in"), "flow_in")
-        - _dec(row.get("flow_out"), "flow_out")
+        + _dec(row.get("flow_out"), "flow_out")
         for row in rows
     }
     days = sorted(nav)
@@ -1329,28 +1330,23 @@ def derive_leverage(
 ) -> dict[str, Decimal | None]:
     """A sleeve's unlevered and levered figures from the sleeve facts alone.
 
-    Written from the definition, not from the producer: the account loan of a day is the
-    debit of the unallocated bucket, a sleeve carries it by its share of the day's live
-    exposure, a day's P&L is the NAV change less the external flow, the unlevered return
-    divides it by the prior sleeve NAV and the levered one by that NAV less the prior loan.
+    Written from the definition, not from the producer: the facts' sleeve NAV is equity
+    and ``margin_loan`` the debit it carries, a day's P&L is the NAV change less the
+    external flow, the levered return divides it by the prior equity and the unlevered
+    one by equity plus the prior loan.
     """
 
     with localcontext() as context:
         context.prec = PRECISION
         sleeve = select_sleeve(facts, strategy_id)
         bucket = _mapping(facts.get("perimeter_account"), "perimeter_account")
-        loan_of: dict[str, Decimal] = {}
         for row in _sequence(bucket.get("days"), "perimeter_account.days"):
             entry = _mapping(row, "perimeter day")
-            nav = _dec(entry.get("nav_end"), "bucket nav")
-            loan_of[str(entry.get("day"))[:10]] = max(Decimal(0), -nav)
-        exposure: dict[str, Decimal] = {}
-        for other in _sequence(facts.get("sleeves"), "sleeves"):
-            for row in _sequence(_mapping(other, "sleeve").get("days"), "days"):
-                entry = _mapping(row, "sleeve day")
-                day = str(entry.get("day"))[:10]
-                exposure[day] = exposure.get(day, Decimal(0)) + _dec(
-                    entry.get("exposure"), "exposure"
+            if _dec(entry.get("nav_end"), "bucket nav") < -CLOSURE_TOLERANCE:
+                raise Refusal(
+                    BUCKET_CHAIN,
+                    f"{entry.get('day')}: the unallocated bucket holds a debit no "
+                    "sleeve carries",
                 )
         rows = [
             _mapping(row, "sleeve day") for row in _sequence(sleeve.get("days"), "days")
@@ -1365,27 +1361,27 @@ def derive_leverage(
             flow = _dec(row.get("flow_in"), "flow_in") + _dec(
                 row.get("flow_out"), "flow_out"
             )
-            total = exposure.get(day, Decimal(0))
-            share = _dec(row.get("exposure"), "exposure") / total if total > 0 else 0
-            nav_rows.append((day, nav, flow, loan_of.get(day, Decimal(0)) * share))
+            loan = _dec(row.get("margin_loan", "0"), "margin_loan")
+            nav_rows.append((day, nav, flow, loan))
         unlevered = levered = Decimal(1)
         peaks = [Decimal(1), Decimal(1)]
         worst = [Decimal(0), Decimal(0)]
         peak_ratio = Decimal(0)
         for before, after in zip(nav_rows, nav_rows[1:], strict=False):
             profit = after[1] - before[1] - after[2]
-            equity = before[1] - before[3]
-            if before[1] <= 0 or equity <= 0:
+            # the facts' NAV is equity; gross assets add the loan back
+            assets = before[1] + before[3]
+            if before[1] <= 0:
                 raise Refusal(NAV_NONPOSITIVE_BASE, f"{before[0]}: no positive base")
-            unlevered *= 1 + profit / before[1]
-            levered *= 1 + profit / equity
+            unlevered *= 1 + profit / assets
+            levered *= 1 + profit / before[1]
             for k, index in enumerate((unlevered, levered)):
                 peaks[k] = max(peaks[k], index)
                 worst[k] = min(worst[k], index / peaks[k] - 1)
         for _, nav, _, loan in nav_rows:
-            if nav - loan <= 0:
+            if nav <= 0:
                 raise Refusal(NAV_NONPOSITIVE_BASE, "equity is not positive")
-            peak_ratio = max(peak_ratio, nav / (nav - loan))
+            peak_ratio = max(peak_ratio, (nav + loan) / nav)
         span = (_day(rows[-1].get("day"), "day") - _day(rows[0].get("day"), "day")).days
         if span <= 0 or unlevered <= 0 or levered <= 0:
             raise Refusal(WINDOW_EMPTY, "a return is not annualisable")
@@ -1403,7 +1399,7 @@ def derive_leverage(
             "levered_max_drawdown": worst[1],
             "levered_current_drawdown": levered / peaks[1] - 1,
             "peak_gross_to_equity": peak_ratio,
-            "current_gross_to_equity": last[1] / (last[1] - last[3]),
+            "current_gross_to_equity": (last[1] + last[3]) / last[1],
         }
 
 

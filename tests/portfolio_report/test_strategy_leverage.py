@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 import strategy_leverage as sl
+from net_margin import net_margin
 
 D = Decimal
 SCALE = D(100)
@@ -92,29 +93,49 @@ def _facts(opening_bucket: str = "500") -> dict[str, Any]:
                 "residual_pnl": str(residual),
             }
         )
-    return {
-        "artifact_id": "sleeve-account-facts",
-        "schema_version": 1,
-        "base_currency": "USD",
-        "parent_account_id": PARENT,
-        "perimeter_account": {
-            "account_id": PARENT + "-unallocated",
-            "opening_nav": str(D(opening_bucket) * SCALE),
-            "days": bucket,
-        },
-        "sleeves": [
-            {"sleeve_id": "s1", "first_day": DAYS[0], "last_day": DAYS[5], "days": s1},
-            {"sleeve_id": "s2", "first_day": DAYS[2], "last_day": DAYS[5], "days": s2},
-        ],
-        "allocated_cost": {"convention": "EXPOSURE_SHARE", "sleeve_allocations": []},
-    }
+    return net_margin(
+        {
+            "artifact_id": "sleeve-account-facts",
+            "schema_version": 1,
+            "base_currency": "USD",
+            "parent_account_id": PARENT,
+            "perimeter_account": {
+                "account_id": PARENT + "-unallocated",
+                "opening_nav": str(D(opening_bucket) * SCALE),
+                "days": bucket,
+            },
+            "sleeves": [
+                {
+                    "sleeve_id": "s1",
+                    "first_day": DAYS[0],
+                    "last_day": DAYS[5],
+                    "days": s1,
+                },
+                {
+                    "sleeve_id": "s2",
+                    "first_day": DAYS[2],
+                    "last_day": DAYS[5],
+                    "days": s2,
+                },
+            ],
+            "allocated_cost": {
+                "convention": "EXPOSURE_SHARE",
+                "sleeve_allocations": [],
+            },
+        }
+    )
 
 
 def _loan(facts: dict[str, Any], day: str) -> Decimal:
-    nav = next(r for r in facts["perimeter_account"]["days"] if r["day"] == day)[
-        "nav_end"
-    ]
-    return max(D(0), -D(nav))
+    return sum(
+        (
+            D(row["margin_loan"])
+            for sleeve in facts["sleeves"]
+            for row in sleeve["days"]
+            if row["day"] == day
+        ),
+        D(0),
+    )
 
 
 def _derive(
@@ -141,7 +162,7 @@ def _expected_s1() -> tuple[list[Decimal], list[Decimal]]:
     loans = []
     for i in range(6):
         live = nav[i] + s2_nav_exposure[i]
-        loans.append(D(loan_total[i]) * nav[i] / live)
+        loans.append((D(loan_total[i]) * nav[i] / live).quantize(D("1e-10")))
     # day1: 1010-1000; day2: 730-1010+300; day3: 720-730; day4: 625-720+100; day5: 630-625
     pnl = [
         D(1010 - 1000),
@@ -165,8 +186,8 @@ def _chain(returns: list[Decimal]) -> Decimal:
 def test_synthetic_returns_match_the_independent_hand_computation() -> None:
     unlevered, levered = _expected_s1()
     result = _derive(_facts())
-    assert abs(result.unlevered_cumulative - _chain(unlevered)) < D("1e-25")
-    assert abs(result.levered_cumulative - _chain(levered)) < D("1e-25")
+    assert abs(result.unlevered_cumulative - _chain(unlevered)) < D("1e-9")
+    assert abs(result.levered_cumulative - _chain(levered)) < D("1e-9")
     assert result.levered_cumulative > result.unlevered_cumulative
     assert result.opening_date == DAYS[0] and result.end_date == DAYS[5]
     assert result.window_days == 7
@@ -191,12 +212,12 @@ def test_loans_close_to_the_account_loan_every_day_and_equity_to_the_account() -
 
 
 def test_unlevered_equals_the_trace_to_1e_20_and_a_tampered_link_fails() -> None:
-    unlevered, _levered = _expected_s1()
+    _unlevered, levered = _expected_s1()
     links = [
         {
             "start_date": DAYS[i],
             "end_date": DAYS[i + 1],
-            "factor": str(1 + unlevered[i]),
+            "factor": str(1 + levered[i]),
         }
         for i in range(5)
     ]
@@ -234,7 +255,7 @@ def test_series_hash_is_stable_and_follows_the_loan() -> None:
 def test_tamper_flip_a_bucket_value_fails_the_rollforward() -> None:
     facts = _facts()
     row = facts["perimeter_account"]["days"][3]
-    row["nav_end"] = str(-D(row["nav_end"]))
+    row["nav_end"] = str(D(row["nav_end"]) + 1)
     assert _reason(facts) == "BUCKET_ROLLFORWARD"
     last = _facts()
     last["perimeter_account"]["days"][-1]["nav_end"] = "999999"
@@ -257,25 +278,28 @@ def test_tamper_drop_a_reallocation_leg_fails_the_transfer_mirror() -> None:
     assert _reason(other) == "TRANSFER_MIRROR"
 
 
-def test_tamper_move_exposure_fails_with_loan_without_exposure() -> None:
+def test_a_debit_left_in_the_bucket_is_refused() -> None:
     facts = _facts()
-    for sleeve in facts["sleeves"]:
-        for row in sleeve["days"]:
-            if row["day"] == DAYS[3]:
-                row["exposure"] = "0"
-    assert _reason(facts) == "LOAN_WITHOUT_EXPOSURE"
+    for row in facts["perimeter_account"]["days"][:1]:
+        row["nav_end"] = str(D(row["nav_end"]) - 1)
+        row["residual_pnl"] = "-1"
+    for row in facts["perimeter_account"]["days"][1:]:
+        row["nav_end"] = str(D(row["nav_end"]) - 1)
+    assert _reason(facts) == "BUCKET_DEBIT_NOT_NETTED"
     negative = _facts()
     negative["sleeves"][0]["days"][1]["exposure"] = "-1"
     assert _reason(negative) == "NEGATIVE_EXPOSURE"
 
 
-def test_tamper_flow_sign_gap_and_non_positive_equity() -> None:
+def test_tamper_flow_sign_and_gap() -> None:
     signed = _facts()
     signed["sleeves"][0]["days"][2]["flow_out"] = "30000"
     assert _reason(signed) == "FLOW_SIGN"
-    gap = _facts()
+    # no debit, so the dropped day carries no loan transfer
+    gap = _facts(opening_bucket="2000")
     del gap["sleeves"][0]["days"][3]
-    assert _reason(gap) == "SLEEVE_NAV_GAP"
+    clear = D(936 + 2000 - 1000 - 2 + 100) * SCALE
+    assert _reason(gap, ledger_account_nav=clear) == "SLEEVE_NAV_GAP"
     deep = _facts(opening_bucket="-5000")
     ledger = (D(936) + D(-5000 - 1000 - 2 + 100)) * SCALE
     assert _reason(deep, ledger_account_nav=ledger) == "NON_POSITIVE_EQUITY"
@@ -518,7 +542,9 @@ def _settlement_world() -> tuple[
     book = sl._read(facts)
 
     def cash(day: str) -> Decimal:
-        return book.bucket_nav[day]  # sleeves hold no cash in the synthetic facts
+        return book.bucket_nav[day] - sl._account_loan(
+            book, day
+        )  # sleeves hold no cash in the synthetic facts
 
     broker = {
         day: (cash(day), cash(day) - sl.unsettled_proceeds(table, day)) for day in DAYS
