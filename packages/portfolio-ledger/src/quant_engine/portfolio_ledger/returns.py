@@ -885,11 +885,13 @@ def mwr_cashflows(
     terminal_date: date,
     terminal_value: Decimal,
 ) -> tuple[tuple[date, Decimal], ...]:
-    """Investor cash flows for XIRR, dated per R4 and netted by date.
+    """Investor cash flows for XIRR, dated per R4; opening and legs netted by date.
 
     The opening value is paid in at the opening point, every leg after it is
     paid in (+ legs) or received (- legs), and the terminal value is received.
-    Legs embedded in the opening value are not repeated.
+    Legs embedded in the opening value are not repeated. The terminal value is
+    its own last entry, never netted with a flow of the same day: consumers read
+    that entry as the account's value and the ones before it as its capital.
     """
 
     if not isinstance(opening, OpeningPoint):
@@ -916,8 +918,10 @@ def mwr_cashflows(
         else:
             cash_date = leg.nav_recognition_date
         totals[cash_date] += -leg.amount
-    totals[terminal_day] += value
-    return tuple((day, amount) for day, amount in sorted(totals.items()) if amount)
+    flows = [(day, amount) for day, amount in sorted(totals.items()) if amount]
+    if value or terminal_day in totals:
+        flows.append((terminal_day, value))
+    return tuple(flows)
 
 
 def _sign_changes(values: Sequence[Decimal]) -> int:

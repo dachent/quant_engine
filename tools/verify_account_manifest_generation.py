@@ -2781,10 +2781,15 @@ def _derive_independent_mwr_projection(
     )
     for cash_date, investor_amount, source_ids in dated:
         add(cash_date, investor_amount, source_ids)
-    add(terminal_date, terminal_value, {item[0] for item in terminal_navs})
-    cashflows = [
-        (when, amount) for when, (amount, _) in sorted(grouped.items()) if amount
+    entries = [
+        (when, amount, ids) for when, (amount, ids) in sorted(grouped.items()) if amount
     ]
+    # the terminal valuation is its own entry, never netted with a same-day flow
+    if terminal_value or terminal_date in grouped:
+        entries.append(
+            (terminal_date, terminal_value, {item[0] for item in terminal_navs})
+        )
+    cashflows = [(when, amount) for when, amount, _ in entries]
     status, reason, rate = _classify_independent_mwr(cashflows)
     return {
         "mwr_status": status,
@@ -2802,8 +2807,7 @@ def _derive_independent_mwr_projection(
                 "amount": _format_decimal(amount),
                 "source_record_ids": sorted(source_ids),
             }
-            for when, (amount, source_ids) in sorted(grouped.items())
-            if amount
+            for when, amount, source_ids in entries
         ],
         "mwr_label": (
             "STRATEGY_EPOCH_MWR" if basis == "STRATEGY_NAV" else "ACCOUNT_EPOCH_MWR"

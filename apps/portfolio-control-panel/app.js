@@ -2421,7 +2421,7 @@
     const minimum = Math.min(0, ...values);
     const maximum = Math.max(0, ...values);
     const span = Math.max(maximum - minimum, 1e-9);
-    const days = path.map((item) => Date.parse(item.date) / 86400000);
+    const days = path.map((item) => dayNumber(item.date));
     const x = (index) => left + (days[index] - days[0]) / Math.max(days[days.length - 1] - days[0], 1) * (width - left - right);
     const steps = days.slice(1).map((day, index) => day - days[index]);
     const usual = [...steps].sort((a, b) => a - b)[Math.floor(steps.length / 2)];

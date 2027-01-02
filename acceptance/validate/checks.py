@@ -510,9 +510,8 @@ def compound_window(
 ) -> tuple[Decimal | None, int]:
     """The plain geometric compound of the daily rows dated in ``[start, end]``.
 
-    Daily-only by design: it never splices an epoch HPR gap span. The benchmark
-    account return and the dependence performance are daily-only views, so the
-    epoch-basis comparisons use ``splice_window`` instead (C1 section 5-5).
+    Daily-only by design: it never splices an epoch HPR gap span; the epoch-basis
+    comparisons use ``splice_window`` instead (C1 section 5-5).
     """
 
     selected = [
@@ -5742,8 +5741,9 @@ def check_strategy_return_views(ctx: Context) -> Iterator[Finding]:
     labelled ``EPOCH_CUMULATIVE_TWR_WITH_HASH_BOUND_HPR_GAPS``, has an epoch basis
     (epoch-labelled summary headline and provider-evidence account value, and the
     validator's own splice of the daily rows with the verified receipt spans) and a
-    daily basis (daily-labelled or unlabelled values, the plain daily compound and
-    the daily-only dependence performance). The bases are never compared with each
+    daily basis (daily-labelled or unlabelled values and the plain daily compound).
+    The dependence performance is on the epoch basis when it declares
+    ``accepted_spans``, else on the daily one. The bases are never compared with each
     other, except over a summary window that holds no daily row (below): they meet
     only through the receipt, whose identity ``(1 + daily) x prod(1 + span) = 1 +
     epoch`` and totals ``check_epoch_hpr_receipts`` re-derives from the report's own
@@ -5815,7 +5815,8 @@ def check_strategy_return_views(ctx: Context) -> Iterator[Finding]:
                         to_date(perf.get("observed_end")),
                     ),
                     f"$.{perf_path}",
-                    False,
+                    # compounded over accepted spans, it is on the epoch basis
+                    bool(perf.get("accepted_spans")),
                 )
             )
         matched = evidence.get(strategy)
