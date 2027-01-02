@@ -22,12 +22,14 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final, Mapping, Sequence
 
 from .models import decimal_text
+from .returns import ValuePeriod, on_common_grid, summed_value_composite
 
 #: Origins a missing point may carry and still count as bounded.
 ADMITTED_POINT_ORIGINS: Final = frozenset(
@@ -221,14 +223,13 @@ def proof_covers_spans(
 
 CHECK_PASSED: Final = "CHECK_PASSED"
 CHECK_PENDING: Final = "CHECK_PENDING"
-ACCEPTED_SERIES_SCHEMA: Final = "portfolio-hwm-accepted-series/1"
+# The index (per strategy sleeve, beginning-capital weighted) against the summed value
+# of every epoch: two routes to one path.  They differ by weighting across unvalued
+# days only (0.32% at most on the 2026-12-24 data); an index that leaves a funded
+# epoch out differs by far more.
+INDEX_AGREEMENT_TOLERANCE: Final = Decimal("0.01")
 
 
-#: sha256 of the reference series.  Pinned here so a hand edit of the file cannot flip a
-#: status: changing it needs a reviewed change to this line.
-ACCEPTED_SERIES_SHA256: Final = (
-    "6c4234fd896a91c18fef6eb9e38bcd86e402eeb6625d0dc2a254f08ce7a86e28"
-)
 _SAME = Decimal("1e-9")  # the proof's own arithmetic (high-water mark, drawdowns)
 
 
@@ -236,22 +237,50 @@ def _close(left: Decimal, right: Decimal, tolerance: Decimal = _SAME) -> bool:
     return abs(left - right) <= tolerance * max(abs(right), Decimal(1))
 
 
+def _epoch_index(rows: Sequence[Mapping[str, Any]]) -> dict[str, Decimal]:
+    """Base-100 path of the summed values of every epoch's own observation trace."""
+
+    periods: list[ValuePeriod] = []
+    for row in rows:
+        trace = row.get("observation_trace")
+        links = trace.get("links") if isinstance(trace, Mapping) else None
+        member = "|".join(
+            str(row.get(k)) for k in ("account_id", "strategy_id", "effective_start")
+        )
+        for link in links or []:
+            capital = Decimal(str(link["base_nav"])) + Decimal(
+                str(link["beginning_flow"])
+            )
+            periods.append(
+                ValuePeriod(
+                    member,
+                    date.fromisoformat(str(link["start_date"])),
+                    date.fromisoformat(str(link["end_date"])),
+                    capital,
+                    capital * Decimal(str(link["factor"])),
+                )
+            )
+    if not periods:
+        return {}
+    level = Decimal(100)
+    path = {min(p.start_date for p in periods).isoformat(): level}
+    for item in summed_value_composite(on_common_grid(periods)):
+        level *= 1 + item.period_return
+        path[item.end_date.isoformat()] = level
+    return path
+
+
 def hwm_series_check(
-    document: Mapping[str, Any] | None, proof: Mapping[str, Any]
+    proof: Mapping[str, Any], epoch_rows: Sequence[Mapping[str, Any]] | None
 ) -> list[str]:
     """Why a governed HWM proof may not publish; empty means it may.
 
     Mechanical, never a question to anyone: the path's high-water mark is its running
     maximum, its drawdowns recompute from its index, its headline figures are those of
-    the path, and every point of the reference series is reproduced.
+    the path, and it agrees on every common date with the summed value of every
+    epoch in the account manifest, closed ones included.
     """
 
-    if not (
-        isinstance(document, Mapping)
-        and document.get("schema") == ACCEPTED_SERIES_SCHEMA
-        and document.get("policy_id") == proof.get("policy_id")
-    ):
-        return ["the reference series is absent or names another policy"]
     path = proof.get("index_path")
     if not isinstance(path, list) or not path:
         return ["the proof has no index path"]
@@ -284,19 +313,33 @@ def hwm_series_check(
         ]
         if previous != proof.get("complete_through"):
             reasons.append("the last day of the path is not complete_through")
-        tolerance = Decimal(str(document["tolerance_relative"]))
-        restated = [
+        with localcontext() as ctx:
+            ctx.prec = 50
+            epochs = _epoch_index(epoch_rows or [])
+        if not epochs:
+            return [*reasons, "no epoch values to check the index against"]
+        first = min(values)
+        if min(epochs) != first:
+            reasons.append(
+                f"the index starts {first} but the first funded epoch {min(epochs)}"
+            )
+        # both rebased to the first common date
+        common = sorted(set(values) & set(epochs))
+        if not common or previous not in epochs:
+            return [*reasons, "the index and the epoch values share no closing date"]
+        scale = values[common[0]] / epochs[common[0]]
+        off = [
             day
-            for day, value in document["points"]
-            if day not in values or not _close(values[day], Decimal(value), tolerance)
+            for day in common
+            if abs(values[day] / (epochs[day] * scale) - 1) > INDEX_AGREEMENT_TOLERANCE
         ]
+        if off:
+            reasons.append(
+                f"{len(off)} days differ from the summed epoch values by more than "
+                f"{INDEX_AGREEMENT_TOLERANCE} ({off[0]} to {off[-1]})"
+            )
     except (KeyError, TypeError, ValueError, InvalidOperation):
-        return ["the proof or the reference series is malformed"]
-    if restated:
-        reasons.append(
-            f"{len(restated)} reference days are not reproduced "
-            f"({restated[0]} to {restated[-1]})"
-        )
+        return ["the proof or the epoch values are malformed"]
     return reasons
 
 
@@ -326,26 +369,21 @@ def receipt_missing_points(
 
 def apply_hwm_series_check(
     proof: Mapping[str, Any],
-    series_bytes: bytes,
+    epoch_rows: Sequence[Mapping[str, Any]] | None,
+    gap_bounds_bytes: bytes,
     missing_daily_points: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The proof with its check state; a failure warns and leaves it pending.
 
     ``missing_daily_points`` are the span-filled days the epoch receipts declare: each
-    must be one the reference already bounds, or a missing day could hide a peak.
+    must be one the gap-bounds contract bounds, or a missing day could hide a peak.
     """
 
-    digest = hashlib.sha256(series_bytes).hexdigest()
-    document = json.loads(series_bytes)
-    reasons = (
-        hwm_series_check(document, proof)
-        if digest == ACCEPTED_SERIES_SHA256
-        else ["the reference series file differs from its pin"]
-    )
+    reasons = hwm_series_check(proof, epoch_rows)
     if not reasons and missing_daily_points is not None:
         bounded = {
             (str(p["strategy_id"]), str(p["date"]))
-            for p in document["missing_daily_points"]
+            for p in json.loads(gap_bounds_bytes)["points"]
         }
         unbounded = sorted(
             {(str(p["strategy_id"]), str(p["date"])) for p in missing_daily_points}
@@ -353,15 +391,9 @@ def apply_hwm_series_check(
         )
         if unbounded:
             reasons = [f"filled days without a bound: {unbounded[:3]}"]
-    out = {
-        **proof,
-        "financial_acceptance": CHECK_PENDING if reasons else CHECK_PASSED,
-    }
     if reasons:
         print(f"WARNING: high-water mark not published: {reasons}", file=sys.stderr)
-    else:
-        out["accepted_series_sha256"] = digest
-    return out
+    return {**proof, "financial_acceptance": CHECK_PENDING if reasons else CHECK_PASSED}
 
 
 def numerical_from_governed_proof(

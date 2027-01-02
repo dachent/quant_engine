@@ -30,6 +30,7 @@ TOTAL_KEYS = (
     "portfolio_twr_cumulative",
     "portfolio_mwr_annualised",
     "capital_reconciliation",
+    "portfolio_money_hwm",
 )
 OPENING_AND_FLOW_CLASSES = (
     "OPENING_CONTRIBUTED_BASIS",
@@ -257,7 +258,7 @@ def _check_epoch_set(
     ):
         if published.get(field) != expected:
             raise _fail(f"capital_reconciliation.epoch_set.{field} differs")
-    if published["gain_of_report_epochs_usd"] != block["gain_of_all_epochs_usd"]:
+    if published["gain_of_report_epochs_usd"] != block["gain_of_report_epochs_usd"]:
         raise _fail("epoch_set report gain differs from the gain of all epochs")
 
 
@@ -303,7 +304,24 @@ def _check_capital(
         governed = _d(capital["current_aggregate_usd"])
         for field, expected in (
             ("current_of_open_epochs_usd", open_current),
-            ("gain_of_all_epochs_usd", gains),
+            ("gain_of_report_epochs_usd", gains),
+            (
+                "gain_of_all_epochs_usd",
+                gains
+                + sum(
+                    (
+                        _d(r["gain"])
+                        for r in manifest_rows or []
+                        if r.get("gain") is not None
+                        and (r["account_id"], r["strategy_id"], r["effective_start"])
+                        not in {
+                            (x["account_id"], x["strategy_id"], x["effective_start"])
+                            for x in rows
+                        }
+                    ),
+                    Decimal(0),
+                ),
+            ),
             ("derived_total_net_capital_usd", derived),
             ("governed_invested_capital_usd", governed),
             ("difference_usd", derived - governed),
@@ -571,8 +589,9 @@ def _check_mwr(
 
 
 def _summed_epoch(rows: Sequence[Mapping[str, Any]]) -> tuple[str, Decimal | None]:
-    by_end: dict[date, list[tuple[Decimal, Decimal]]] = defaultdict(list)
-    spans: list[tuple[str, date, date]] = []
+    """Each member's own factors linked over every stretch no member values across."""
+
+    spans: list[tuple[str, date, date, Decimal, Decimal]] = []
     for r in rows:
         trace = r.get("observation_trace")
         if r.get("status") != "OK" or not trace or not trace.get("links"):
@@ -584,19 +603,35 @@ def _summed_epoch(rows: Sequence[Mapping[str, Any]]) -> tuple[str, Decimal | Non
                 date.fromisoformat(link["start_date"]),
                 date.fromisoformat(link["end_date"]),
             )
-            by_end[end].append((capital, capital * _d(link["factor"])))
-            spans.append((member, start, end))
+            spans.append((member, start, end, capital, _d(link["factor"])))
     if not spans:
         return "UNAVAILABLE", None
-    if len({member for member, _s, _e in spans}) > 1:
-        bounds = sorted({s for _m, s, _e in spans} | {e for _m, _s, e in spans})
-        previous = dict(zip(bounds[1:], bounds, strict=False))
-        if any(previous[e] != s for _m, s, e in spans):
-            return "UNAVAILABLE", None
+    # walk the spans in start order: a stretch closes where nothing spans across
+    stretches: list[list[tuple[str, date, date, Decimal, Decimal]]] = []
+    reach: date | None = None
+    for span in sorted(spans, key=lambda x: (x[1], x[2])):
+        if reach is None or span[1] >= reach:
+            stretches.append([])
+            reach = span[2]
+        stretches[-1].append(span)
+        reach = max(reach, span[2])
     wealth = Decimal(1)
-    for day in sorted(by_end):
-        capital = sum((c for c, _v in by_end[day]), Decimal(0))
-        value = sum((v for _c, v in by_end[day]), Decimal(0))
+    for stretch in stretches:
+        members: dict[str, list[tuple[date, Decimal, Decimal]]] = defaultdict(list)
+        for member, _start, end, capital_, factor in stretch:
+            members[member].append((end, capital_, factor))
+        capital = value = Decimal(0)
+        for links in members.values():
+            links.sort()
+            opening = links[0][1]
+            if all(c > 0 for _e, c, _f in links):
+                closing = opening
+                for _e, _c, factor in links:
+                    closing *= factor
+            else:
+                closing = opening + sum((c * f - c for _e, c, f in links), Decimal(0))
+            capital += opening
+            value += closing
         if capital == 0:
             continue
         wealth *= value / capital
@@ -698,6 +733,59 @@ def _check_twr(
             raise _fail("a difference is published without a summed-epoch TWR")
 
 
+def _manifest_rows(
+    manifest: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
+) -> Sequence[Mapping[str, Any]]:
+    found = manifest.get("rows")
+    return found if isinstance(found, list) else rows
+
+
+def _check_money_hwm(
+    block: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
+) -> None:
+    """The money figures against the ledger capital columns of every epoch."""
+
+    ledger = Decimal(0)
+    stated = Decimal(0)
+    with localcontext() as context:
+        context.prec = PRECISION
+        for r in rows:
+            if r.get("status") != "OK" or r.get("gain") is None:
+                continue
+            stated += _d(r["gain"])
+            ledger += (
+                _d(r["current_value"])
+                - _d(r["opening_capital"])
+                - _d(r["deposits"])
+                - _d(r["internal_in"])
+                + _d(r["external_withdrawals"])
+                + _d(r["internal_out"])
+            )
+    if block.get("status") != "AVAILABLE":
+        if stated:
+            raise _fail("portfolio_money_hwm is absent although epochs have gains")
+        return
+    cent = Decimal("0.01")
+    if abs(_d(block["epoch_gain_sum_usd"]) - stated) > cent:
+        raise _fail("portfolio_money_hwm epoch gain sum differs from the epochs")
+    if abs(stated - ledger) > cent and block["check_status"] != "WARN":
+        raise _fail("portfolio_money_hwm hides a difference from ledger capital")
+    gains = [_d(point["gain_usd"]) for point in block["path"]]
+    peak, worst = gains[0], Decimal(0)
+    for gain in gains:
+        peak = max(peak, gain)
+        worst = max(worst, peak - gain)
+    for name, wanted in (
+        ("current_gain_usd", gains[-1]),
+        ("hwm_usd", peak),
+        ("shortfall_usd", peak - gains[-1]),
+        ("maximum_drawdown_usd", worst),
+    ):
+        # the path is published in cents
+        if abs(_d(block[name]) - wanted) > cent:
+            raise _fail(f"portfolio_money_hwm.{name} differs from its path")
+
+
 def verify_portfolio_totals(
     report: Mapping[str, Any],
     manifest: Mapping[str, Any],
@@ -737,5 +825,8 @@ def verify_portfolio_totals(
         report.get("custody_current_capital"),
     )
     _check_twr(
-        report["portfolio_twr_cumulative"], report.get("hwm_governed_proof"), rows
+        report["portfolio_twr_cumulative"],
+        report.get("hwm_governed_proof"),
+        _manifest_rows(manifest, rows),
     )
+    _check_money_hwm(report["portfolio_money_hwm"], _manifest_rows(manifest, rows))

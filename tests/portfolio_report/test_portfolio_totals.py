@@ -32,6 +32,19 @@ def _row(
     links: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     net = Decimal(opening) + Decimal(deposits)
+    if links is None:
+        links = [
+            {
+                "start_date": start,
+                "end_date": last_nav,
+                "base_nav": opening,
+                "ending_nav": current,
+                "beginning_flow": deposits,
+                "ending_flow": "0",
+                "net_flow": deposits,
+                "factor": str(Decimal(current) / net),
+            }
+        ]
     return {
         "account_id": account,
         "strategy_id": strategy,
@@ -49,7 +62,7 @@ def _row(
         "net_capital": str(net),
         "current_value": current,
         "gain": str(Decimal(current) - net),
-        "observation_trace": {"links": links or []},
+        "observation_trace": {"links": links},
     }
 
 
@@ -165,6 +178,7 @@ def _manifest_rows(case: dict[str, Any]) -> list[dict[str, Any]]:
         basis="FIRST_AVAILABLE_NAV",
         opening="300",
         current="340",
+        links=[],  # outside the summed cross-check these tests pin
     )
     unpriced = {**retired, "account_id": "D", "status": "NO_NAV", "gain": None}
     unpriced["current_value"] = None
@@ -187,7 +201,10 @@ def _amounts(block: dict[str, Any]) -> dict[str, str]:
 
 
 def test_capital_reconciliation_names_components_summing_to_the_difference() -> None:
-    block = _build(_case())["capital_reconciliation"]
+    case = _case()
+    for row in case["rows"]:
+        row["observation_trace"] = {"links": []}
+    block = _build(case)["capital_reconciliation"]
     assert block["status"] == "RECONCILED"
     # Current of the open epochs (1200 + 700) minus every gain (50 + 160 + 100).
     assert block["derived_total_net_capital_usd"] == "1590"
@@ -214,7 +231,10 @@ def test_epoch_set_names_the_report_epochs_against_the_manifest_rows() -> None:
     epoch_set = block["epoch_set"]
     assert epoch_set["report_epoch_count"] == 3
     assert epoch_set["manifest_row_count"] == 5
-    assert epoch_set["gain_of_report_epochs_usd"] == block["gain_of_all_epochs_usd"]
+    assert epoch_set["gain_of_report_epochs_usd"] == "310"
+    assert block["gain_of_report_epochs_usd"] == "310"
+    # every epoch: the report set plus the retired one outside it
+    assert block["gain_of_all_epochs_usd"] == "350"
     assert epoch_set["gain_of_outside_report_epochs_usd"] == "40"
     outside = epoch_set["outside_report_epochs"]
     assert [(x["account_id"], x["gain_usd"]) for x in outside] == [
@@ -278,7 +298,10 @@ def test_unmatched_perimeter_is_unavailable_with_a_reason() -> None:
 
 
 def test_headline_twr_is_the_governed_hwm_index() -> None:
-    block = _build(_case())["portfolio_twr_cumulative"]
+    case = _case()
+    for row in case["rows"]:
+        row["observation_trace"] = {"links": []}
+    block = _build(case)["portfolio_twr_cumulative"]
     assert block["status"] == "AVAILABLE"
     assert block["basis"] == "GOVERNED_HWM_INDEX"
     assert block["value"] == "0.1"
@@ -299,10 +322,15 @@ def test_summed_epoch_twr_and_the_difference_when_grids_align() -> None:
         "base_nav": "1000",
         "beginning_flow": "0",
         "factor": "1.1",
+        "ending_nav": "1100",
+        "net_flow": "0",
+        "ending_flow": "0",
         "start_date": "2026-01-01",
         "end_date": "2026-01-02",
     }
     link2 = {**link, "start_date": "2026-01-02", "end_date": "2026-01-03"}
+    for row in case["rows"][:2]:
+        row["observation_trace"] = {"links": []}
     case["rows"][2]["observation_trace"] = {"links": [link, link2]}
     block = _build(case)["portfolio_twr_cumulative"]
     assert block["summed_epoch_twr"]["status"] == "AVAILABLE"
@@ -552,8 +580,18 @@ def test_a_derived_product_epoch_reconciles_and_the_verifier_agrees() -> None:
         "B-s2",
     }
 
-    report, _manifest, _crosswalk = _verification_inputs(case)
     manifest = {"rows": [*product_rows, retained]}
+    report, _manifest, _crosswalk = _verification_inputs(case)
+    report.update(
+        totals.build_portfolio_totals(
+            manifest_rows=manifest["rows"],
+            rows=case["rows"],
+            invested_capital=case["capital"],
+            governed_hwm_proof=_proof(),
+            hwm_summary={"governed_perimeter_value_usd": "1900"},
+            calculation_cutoff_date=CUTOFF,
+        )
+    )
     baseline = [
         {
             "account_id": r["account_id"],
@@ -798,3 +836,75 @@ def test_cash_of_a_closed_strategy_is_not_a_loss() -> None:
     with pytest.raises(verify.PortfolioTotalsVerificationError, match="unallocated"):
         verify.verify_portfolio_totals(report, manifest, crosswalk)
     verify.verify_portfolio_totals({**report, **published}, manifest, crosswalk)
+
+
+def test_money_hwm_counts_closed_epochs_and_ties_to_the_epoch_gains() -> None:
+    def link(start: str, end: str, base: str, ending: str) -> dict[str, str]:
+        return {
+            "start_date": start,
+            "end_date": end,
+            "base_nav": base,
+            "ending_nav": ending,
+            "net_flow": "0",
+        }
+
+    closed = _row(
+        "C",
+        "S9",
+        "2026-01-01",
+        "2026-01-02",
+        last_nav="2026-01-02",
+        basis="FIRST_AVAILABLE_NAV",
+        opening="1000",
+        current="1300",
+        links=[link("2026-01-01", "2026-01-02", "1000", "1300")],
+    )
+    open_row = _row(
+        "A",
+        "S1",
+        "2026-01-01",
+        None,
+        last_nav="2026-01-03",
+        basis="FIRST_AVAILABLE_NAV",
+        opening="500",
+        current="400",
+        links=[
+            link("2026-01-01", "2026-01-02", "500", "500"),
+            link("2026-01-02", "2026-01-03", "500", "400"),
+        ],
+    )
+    block = totals.build_money_hwm([closed, open_row], "2026-01-03")
+    assert block["check_status"] == "TIED_TO_EPOCH_GAINS"
+    assert (block["hwm_usd"], block["hwm_date"]) == ("300.00", "2026-01-02")
+    assert (block["current_gain_usd"], block["shortfall_usd"]) == ("200.00", "100.00")
+    assert block["capital_at_hwm_usd"] == "1800.00"
+    assert block["maximum_drawdown_usd"] == "100.00"
+    # a trace that disagrees with the ledger warns and is shown, never adjusted
+    open_row["current_value"], open_row["gain"] = "401", "-99"
+    warned = totals.build_money_hwm([closed, open_row], "2026-01-03")
+    assert warned["check_status"] == "WARN"
+    assert warned["difference_usd"] == "-1.00"
+
+
+def test_money_hwm_warns_when_sleeves_differ_from_broker_equity() -> None:
+    from portfolio_report import _warn_money_hwm_off_broker_equity
+
+    money = {
+        "status": "AVAILABLE",
+        "check_status": "TIED_TO_EPOCH_GAINS",
+        "warnings": [],
+    }
+    row = {
+        "status": "PASS",
+        "maximum_absolute_difference": "0.00",
+        "exception_date_count": 0,
+    }
+    _warn_money_hwm_off_broker_equity(money, row)
+    assert money["warnings"] == []
+    row = {
+        "status": "WARN_SLEEVE_SUM_DIFFERS_FROM_ACCOUNT_EQUITY",
+        "maximum_absolute_difference": "12.34",
+        "exception_date_count": 3,
+    }
+    _warn_money_hwm_off_broker_equity(money, row)
+    assert money["check_status"] == "WARN" and "12.34" in money["warnings"][0]

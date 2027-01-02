@@ -239,8 +239,10 @@ def derive_authority(
         "calculation inputs",
     )
     days = observed_dates(calculation)
-    strategies = required_strategies(_read_json(contract_path, "financial contract"))
-    missing = [item for item in strategies if item not in days]
+    required = required_strategies(_read_json(contract_path, "financial contract"))
+    missing = [item for item in required if item not in days]
+    # every funded strategy has a calendar, closed ones included
+    strategies = sorted(days)
     if missing:
         raise CalendarAuthorityError(
             "STRATEGY_PERIMETER",

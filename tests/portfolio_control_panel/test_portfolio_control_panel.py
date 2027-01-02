@@ -15151,6 +15151,33 @@ def _qc1p_governed_proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     )
 
 
+def _money_hwm_block() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "status": "AVAILABLE",
+        "basis": "CUMULATIVE_NET_GAIN_USD_NAV_LESS_NET_CONTRIBUTIONS",
+        "epoch_count": 1,
+        "epoch_gain_sum_usd": "140.00",
+        "difference_usd": "0.00",
+        "maximum_drawdown_peak_date": "2026-01-26",
+        "epochs": [],
+        "path": [],
+        "hwm_usd": "150.00",
+        "hwm_date": "2026-01-28",
+        "current_gain_usd": "140.00",
+        "shortfall_usd": "10.00",
+        "capital_at_hwm_usd": "1000.00",
+        "shortfall_of_capital_at_hwm": "0.010000",
+        "maximum_drawdown_usd": "20.00",
+        "maximum_drawdown_date": "2026-01-27",
+        "maximum_drawdown_of_capital_at_peak": "0.020000",
+        "check_status": "TIED_TO_EPOCH_GAINS",
+        "warnings": [],
+        "window_start": "2026-01-01",
+        "complete_through": "2026-01-28",
+    }
+
+
 def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -15179,17 +15206,31 @@ def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
             },
         }
     ]
-    candidate = panel._hwm_candidate(proof, summary, receipts)
+    money = _money_hwm_block()
+    assert panel._hwm_candidate(proof, summary, receipts) is None
+    candidate = panel._hwm_candidate(proof, summary, receipts, money)
     kpi = candidate.pop("kpi")
     path = proof["index_path"]
+    figures = {
+        name: money[name]
+        for name in (
+            "hwm_date",
+            "current_gain_usd",
+            "shortfall_usd",
+            "capital_at_hwm_usd",
+            "maximum_drawdown_usd",
+            "maximum_drawdown_date",
+            "check_status",
+            "warnings",
+            "complete_through",
+        )
+    }
     assert kpi == {
-        "value": format(
-            Decimal(proof["current_index"]).quantize(Decimal("0.0001")), "f"
-        ),
-        "hwm": format(Decimal(proof["current_hwm"]).quantize(Decimal("0.0001")), "f"),
-        "drawdown": format(
-            Decimal(proof["current_drawdown"]).quantize(Decimal("0.0001")), "f"
-        ),
+        **figures,
+        "value": "150.00",
+        "hwm": "150.00",
+        "drawdown": "-0.01",
+        "maximum_drawdown": "-0.02",
         "label": "Governed PORT-HWM-4 candidate, check not passed",
         "perimeter": "SYSTEMATIC_EX_RESERVE",
         "return_basis": proof["return_basis"],
@@ -15211,15 +15252,16 @@ def test_the_governed_number_is_a_candidate_beside_the_unaccepted_status(
             }
         ],
     }
-    assert panel._hwm_candidate(proof, summary)["kpi"]["missing_daily_points"] == []
+    bare = panel._hwm_candidate(proof, summary, money=money)
+    assert bare["kpi"]["missing_daily_points"] == []
 
     assert candidate == {
         "status": "CANDIDATE_CHECK_PENDING",
         "policy_id": "PORT-HWM-4",
-        "current_drawdown": proof["current_drawdown"],
-        "maximum_drawdown": proof["maximum_drawdown"],
-        "current_index": proof["current_index"],
-        "current_hwm": proof["current_hwm"],
+        "basis": money["basis"],
+        "current_drawdown": "-0.01",
+        "maximum_drawdown": "-0.02",
+        "current_hwm": "150.00",
         "complete_through": proof["complete_through"],
         "evaluated_on": proof["evaluated_on"],
         "financial_acceptance": "CHECK_PENDING",
@@ -15259,6 +15301,8 @@ def test_the_built_panel_publishes_the_candidate_and_leaves_the_status_alone(
         result, generation_bytes, calendar_bytes, receipt_bytes
     )
     report["hwm_governed_proof"] = proof
+    money = _money_hwm_block()
+    report["portfolio_money_hwm"] = money
     _republish_report(inputs["report"], tmp_path, report)
 
     candidate = panel.build_candidate(
@@ -15276,8 +15320,8 @@ def test_the_built_panel_publishes_the_candidate_and_leaves_the_status_alone(
 
     published = data["advisory"]["hwm_candidate"]
     assert published["status"] == "CANDIDATE_CHECK_PENDING"
-    assert published["current_index"] == proof["current_index"]
-    assert published["maximum_drawdown"] == proof["maximum_drawdown"]
+    assert published["current_hwm"] == money["hwm_usd"]
+    assert published["maximum_drawdown"] == "-0.02"
     assert published["not_accepted_reason"] is None
     assert (
         data["hwm_summary"]["hwm_numerical_status"]

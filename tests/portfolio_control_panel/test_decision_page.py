@@ -86,7 +86,7 @@ def test_policy_file_matches_its_schema_and_the_owner_rulings() -> None:
     ]
     assert policy["targets"]["blend_to_equal"] == "0.5"
     assert policy["stress_rule"]["backtest_counts_as_loss_evidence"] is True
-    assert policy["limit"]["acceptance"]["accepted_on"] == "2026-11-17"
+    assert policy["limit"]["acceptance"]["accepted_on"] == "2027-01-01"
 
 
 def test_policy_file_is_lf_bytes() -> None:

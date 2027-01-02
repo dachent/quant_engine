@@ -465,6 +465,48 @@ def b_hwm_accepted_label(payload: Payload) -> None:
     }
 
 
+def p_hwm_money_tie(payload: Payload) -> Result:
+    money = get(payload.panel, "portfolio_money_hwm")
+    if (
+        not isinstance(money, dict)
+        or money.get("check_status") != "TIED_TO_EPOCH_GAINS"
+    ):
+        return ok("the payload does not claim the money figure ties")
+    total = sum(Decimal(e["gain_usd"]) for e in money.get("epochs", []))
+    current = Decimal(str(money.get("current_gain_usd")))
+    if abs(total - current) > Decimal("0.005"):
+        return bad(f"epoch gains sum to {total}, the headline says {current}")
+    return ok(f"{len(money['epochs'])} epoch gains sum to {current}")
+
+
+def b_hwm_money_tie(payload: Payload) -> None:
+    payload.panel["portfolio_money_hwm"] = {
+        "check_status": "TIED_TO_EPOCH_GAINS",
+        "current_gain_usd": "10.00",
+        "epochs": [{"gain_usd": "9"}],
+    }
+
+
+def p_hwm_money_headline(payload: Payload) -> Result:
+    candidate = get(payload.panel, "advisory", "hwm_candidate")
+    money = get(payload.panel, "portfolio_money_hwm")
+    if not isinstance(candidate, dict) or not isinstance(money, dict):
+        return skip("no high-water mark published")
+    if candidate.get("current_hwm") != money.get("hwm_usd"):
+        return bad("the headline high-water mark is not the money figure")
+    return ok(f"the headline high-water mark is {money.get('hwm_usd')} USD")
+
+
+def b_hwm_money_headline(payload: Payload) -> None:
+    payload.panel["advisory"]["hwm_candidate"] = {"current_hwm": "166.52"}
+    payload.panel["portfolio_money_hwm"] = {"hwm_usd": "10.00"}
+
+
+def f_hwm_money_headline(payload: Payload) -> None:
+    payload.panel["advisory"]["hwm_candidate"] = {"current_hwm": "10.00"}
+    payload.panel["portfolio_money_hwm"] = {"hwm_usd": "10.00"}
+
+
 # --- coverage / facts / counts ---------------------------------------------
 
 _ATTENTION = {"UNAVAILABLE", "NO_ACCEPTED_FACT_PATH", "PARTIAL", "LATE", "STALE"}
@@ -1252,6 +1294,27 @@ ROWS: tuple[Row, ...] = (
         "the accepted-HWM sentence states the count of listed missing daily points, from the payload",
         p_hwm_accepted_label,
         b_hwm_accepted_label,
+    ),
+    Row(
+        "HWM3",
+        "epoch",
+        "Risk",
+        PANEL_JS,
+        (r"Ties to the epoch gains to the cent\.",),
+        "the money high-water mark's current figure is the sum of the epoch gains",
+        p_hwm_money_tie,
+        b_hwm_money_tie,
+    ),
+    Row(
+        "HWM4",
+        "universal",
+        "Risk",
+        PANEL_JS,
+        (r"TIME-WEIGHTED INDEX \(DETAIL ONLY, NOT THE HIGH-WATER MARK\)",),
+        "the index is detail only: the published high-water mark is the money figure",
+        p_hwm_money_headline,
+        b_hwm_money_headline,
+        pass_fixture=f_hwm_money_headline,
     ),
     Row(
         "B1",

@@ -296,22 +296,32 @@
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["complete_through", "current_drawdown", "current_hwm", "current_index", "evaluated_on", "financial_acceptance", "kpi", "label", "maximum_drawdown", "not_accepted_reason", "not_accepted_register", "policy_id", "receipt_sha256", "status"],
+              "required": ["complete_through", "basis", "current_drawdown", "current_hwm", "evaluated_on", "financial_acceptance", "kpi", "label", "maximum_drawdown", "not_accepted_reason", "not_accepted_register", "policy_id", "receipt_sha256", "status"],
               "properties": {
                 "complete_through": { "type": "string", "format": "date" },
                 "current_drawdown": { "$ref": "#/$defs/decimal" },
                 "current_hwm": { "$ref": "#/$defs/decimal" },
-                "current_index": { "$ref": "#/$defs/decimal" },
+                "basis": { "const": "CUMULATIVE_NET_GAIN_USD_NAV_LESS_NET_CONTRIBUTIONS" },
                 "evaluated_on": { "type": "string", "format": "date" },
                 "financial_acceptance": { "enum": ["CHECK_PENDING", "CHECK_PASSED"] },
                 "kpi": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["value", "hwm", "drawdown", "label", "perimeter", "return_basis", "index_points", "window_start", "window_end", "gated_status", "missing_daily_points"],
+                  "required": ["value", "hwm", "drawdown", "hwm_date", "current_gain_usd", "shortfall_usd", "capital_at_hwm_usd", "maximum_drawdown", "maximum_drawdown_usd", "maximum_drawdown_date", "check_status", "warnings", "complete_through", "label", "perimeter", "return_basis", "index_points", "window_start", "window_end", "gated_status", "missing_daily_points"],
                   "properties": {
                     "value": { "$ref": "#/$defs/decimal" },
                     "hwm": { "$ref": "#/$defs/decimal" },
                     "drawdown": { "$ref": "#/$defs/decimal" },
+                    "hwm_date": { "type": "string", "format": "date" },
+                    "current_gain_usd": { "$ref": "#/$defs/decimal" },
+                    "shortfall_usd": { "$ref": "#/$defs/decimal" },
+                    "capital_at_hwm_usd": { "$ref": "#/$defs/decimal" },
+                    "maximum_drawdown": { "$ref": "#/$defs/decimal" },
+                    "maximum_drawdown_usd": { "$ref": "#/$defs/decimal" },
+                    "maximum_drawdown_date": { "type": "string", "format": "date" },
+                    "check_status": { "enum": ["TIED_TO_EPOCH_GAINS", "WARN"] },
+                    "warnings": { "type": "array", "items": { "type": "string" } },
+                    "complete_through": { "type": "string", "format": "date" },
                     "label": { "anyOf": [{ "const": "Governed PORT-HWM-4 candidate, check not passed" }, { "type": "string", "pattern": "^Governed PORT-HWM-4 high-water mark, check passed; missing daily points filled by span returns: [0-9]+$" }] },
                     "perimeter": { "type": "string", "minLength": 1 },
                     "return_basis": { "type": "string", "minLength": 1 },
@@ -820,6 +830,7 @@
     "portfolio_twr_cumulative": {"$ref": "#/$defs/portfolio_twr_cumulative"},
     "portfolio_mwr_annualised": {"$ref": "#/$defs/portfolio_mwr_annualised"},
     "capital_reconciliation": {"$ref": "#/$defs/capital_reconciliation"},
+    "portfolio_money_hwm": {"$ref": "#/$defs/portfolio_money_hwm"},
     "hwm_portable_proof": { "$ref": "#/$defs/portable_hwm_proof" },
     "hwm_governed_proof": { "$ref": "#/$defs/governed_hwm_proof" },
     "performance_tab": { "$ref": "#/$defs/performance_tab" },
@@ -3445,6 +3456,7 @@
             "window_end": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
           }
         },
+        "summed_epoch_twr_check": {"enum": ["WITHIN_TOLERANCE", "WARN_DIFFERS", "WARN_NOT_RUN"]},
         "headline_minus_summed_epoch_twr": {"anyOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
         "annualised_act_365": {"anyOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
         "trailing_12_months": {"anyOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
@@ -3487,6 +3499,42 @@
           "if": {"properties": {"status": {"const": "AVAILABLE"}}, "required": ["status"]},
           "then": {"required": ["basis", "day_count", "window_start", "window_end", "window_days", "flow_count", "terminal_value_usd", "value", "annualisation_basis", "window_equivalent_cumulative"]},
           "else": {"required": ["reason"]}
+        }
+      ]
+    },
+    "portfolio_money_hwm": {
+      "$comment": "The headline high-water mark: cumulative net gain in USD over every funded epoch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "status", "basis", "warnings"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/portfolio_totals_schema_version"},
+        "status": {"enum": ["AVAILABLE", "UNAVAILABLE"]},
+        "basis": {"const": "CUMULATIVE_NET_GAIN_USD_NAV_LESS_NET_CONTRIBUTIONS"},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "check_status": {"enum": ["TIED_TO_EPOCH_GAINS", "WARN"]},
+        "complete_through": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "window_start": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "epoch_count": {"type": "integer", "minimum": 0},
+        "current_gain_usd": {"$ref": "#/$defs/decimal"},
+        "epoch_gain_sum_usd": {"$ref": "#/$defs/decimal"},
+        "difference_usd": {"$ref": "#/$defs/decimal"},
+        "hwm_usd": {"$ref": "#/$defs/decimal"},
+        "hwm_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "capital_at_hwm_usd": {"$ref": "#/$defs/decimal"},
+        "shortfall_usd": {"$ref": "#/$defs/decimal"},
+        "shortfall_of_capital_at_hwm": {"anyOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "maximum_drawdown_usd": {"$ref": "#/$defs/decimal"},
+        "maximum_drawdown_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "maximum_drawdown_peak_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "maximum_drawdown_of_capital_at_peak": {"anyOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]},
+        "epochs": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["account_id", "strategy_id", "effective_start", "end", "gain_usd", "nav_records_gain_usd"], "properties": {"account_id": {"type": ["string", "null"]}, "strategy_id": {"type": ["string", "null"]}, "effective_start": {"type": ["string", "null"]}, "end": {"type": ["string", "null"]}, "gain_usd": {"$ref": "#/$defs/decimal"}, "nav_records_gain_usd": {"anyOf": [{"$ref": "#/$defs/decimal"}, {"type": "null"}]}}}},
+        "path": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["as_of", "gain_usd", "hwm_usd"], "properties": {"as_of": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}, "gain_usd": {"$ref": "#/$defs/decimal"}, "hwm_usd": {"$ref": "#/$defs/decimal"}}}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "AVAILABLE"}}, "required": ["status"]},
+          "then": {"required": ["check_status", "complete_through", "window_start", "epoch_count", "current_gain_usd", "epoch_gain_sum_usd", "difference_usd", "hwm_usd", "hwm_date", "capital_at_hwm_usd", "shortfall_usd", "shortfall_of_capital_at_hwm", "maximum_drawdown_usd", "maximum_drawdown_date", "maximum_drawdown_peak_date", "maximum_drawdown_of_capital_at_peak", "epochs", "path"]}
         }
       ]
     },
@@ -3548,6 +3596,7 @@
         "derivation_rule": {"type": "string"},
         "current_of_open_epochs_usd": {"$ref": "#/$defs/decimal"},
         "gain_of_all_epochs_usd": {"$ref": "#/$defs/decimal"},
+        "gain_of_report_epochs_usd": {"$ref": "#/$defs/decimal"},
         "open_epoch_count": {"type": "integer", "minimum": 0},
         "epoch_count": {"type": "integer", "minimum": 0},
         "derived_total_net_capital_usd": {"$ref": "#/$defs/decimal"},
@@ -3561,7 +3610,7 @@
       "allOf": [
         {
           "if": {"properties": {"status": {"const": "RECONCILED"}}, "required": ["status"]},
-          "then": {"required": ["currency", "calculation_cutoff_date", "derivation_rule", "current_of_open_epochs_usd", "gain_of_all_epochs_usd", "open_epoch_count", "epoch_count", "derived_total_net_capital_usd", "governed_invested_capital_usd", "difference_usd", "components", "residual_usd", "memo"]},
+          "then": {"required": ["currency", "calculation_cutoff_date", "derivation_rule", "current_of_open_epochs_usd", "gain_of_all_epochs_usd", "gain_of_report_epochs_usd", "open_epoch_count", "epoch_count", "derived_total_net_capital_usd", "governed_invested_capital_usd", "difference_usd", "components", "residual_usd", "memo"]},
           "else": {"required": ["reason"]}
         }
       ]
@@ -4751,7 +4800,6 @@
         "schema_version": { "const": 1 },
         "status": { "const": "AVAILABLE" },
         "financial_acceptance": { "enum": ["CHECK_PENDING", "CHECK_PASSED"] },
-        "accepted_series_sha256": { "$ref": "#/$defs/hash" },
         "assurance_profile": { "type": "string", "minLength": 1 },
         "policy_id": { "const": "PORT-HWM-4" },
         "policy_sha256": { "$ref": "#/$defs/hash" },

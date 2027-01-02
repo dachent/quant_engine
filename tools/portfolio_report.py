@@ -207,11 +207,6 @@ HWM_GAP_BOUNDS: Final = (
     / "contracts"
     / "portfolio-hwm-gap-bounds-v1.json"
 )
-HWM_ACCEPTED_SERIES: Final = (
-    Path(__file__).resolve().parents[1]
-    / "contracts"
-    / "portfolio-hwm-accepted-series-v1.json"
-)
 _PORTABLE_HWM_PRODUCT_CONTRACT: Final = (
     Path(__file__).resolve().parents[1]
     / "contracts"
@@ -9578,6 +9573,19 @@ def _reconciliation_checks(
     return rows
 
 
+def _warn_money_hwm_off_broker_equity(money: Any, row: Mapping[str, Any]) -> None:
+    """The money high-water mark says so when its sleeves do not add up to the broker."""
+
+    if row["status"] == "PASS" or not money or money.get("status") != "AVAILABLE":
+        return
+    money["check_status"] = "WARN"
+    money["warnings"].append(
+        f"{row['status']}: sleeve values and broker account equity differ by up to "
+        f"{row['maximum_absolute_difference']} USD on "
+        f"{row['exception_date_count']} account-days"
+    )
+
+
 def _account_equity_check_row(
     catalog: Mapping[str, Any],
     baseline_root: Path,
@@ -10233,6 +10241,7 @@ def _report_governed_hwm_proof(
     *,
     product_contract_bytes: bytes | None = None,
     missing_daily_points: Sequence[Mapping[str, Any]] | None = None,
+    epoch_rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Verify a governed PORT-HWM-4 result and project it into report data.
 
@@ -10298,7 +10307,7 @@ def _report_governed_hwm_proof(
         ],
     }
     return apply_hwm_series_check(
-        proof, HWM_ACCEPTED_SERIES.read_bytes(), missing_daily_points
+        proof, epoch_rows, HWM_GAP_BOUNDS.read_bytes(), missing_daily_points
     )
 
 
@@ -11903,6 +11912,9 @@ def build_report_data_live(
             missing_daily_points=receipt_missing_points(
                 catalog.get("epoch_hpr_receipts")
             ),
+            epoch_rows=(
+                manifest_rows_raw if isinstance(manifest_rows_raw, list) else None
+            ),
         )
         if hwm_governed_result is not None
         else None
@@ -12550,6 +12562,7 @@ def build_report_data_live(
     )
     if equity_row is not None:
         report["reconciliation_checks"].append(equity_row)
+        _warn_money_hwm_off_broker_equity(report.get("portfolio_money_hwm"), equity_row)
     if epoch_perimeter is not None and epoch_perimeter.has_derived:
         sleeve_accounts = {
             key[0]: epoch_perimeter.parents[key] for key in epoch_perimeter.derived

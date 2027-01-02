@@ -17,7 +17,7 @@
       "dependence_analysis": 141980,
       "coverage": 142994,
       "strategies": 179502,
-      "hwm_governed_proof": 128894,
+      "hwm_governed_proof": 141419,
       "performance_tab": 393204,
       "orthogonal_risk_attribution": 270904,
       "strategy_underwriting": 90483,
@@ -58,7 +58,8 @@
       "strategy_basis_disclosure": 25714,
       "vendor_gap_fills": 1399,
       "strategy_concepts": 9502,
-      "context_pack": 75462
+      "context_pack": 75462,
+      "portfolio_money_hwm": 61665
     }
   },
   "blocks": {
@@ -73,7 +74,7 @@
     "dependence_analysis": 150000,
     "coverage": 151000,
     "strategies": 189000,
-    "hwm_governed_proof": 136000,
+    "hwm_governed_proof": 149000,
     "performance_tab": 413000,
     "orthogonal_risk_attribution": 274000,
     "strategy_underwriting": 96000,
@@ -114,9 +115,12 @@
     "strategy_basis_disclosure": 26000,
     "vendor_gap_fills": 2000,
     "strategy_concepts": 10000,
-    "context_pack": 80000
+    "context_pack": 80000,
+    "portfolio_money_hwm": 65000
   },
   "justifications": {
+    "hwm_governed_proof": "The proof now covers every funded epoch, the six closed ones included (21 epochs), from the first funded day 2024-07-24. Measured 141419 B on the cutoff 2026-12-24 replay against 128882 B for the same inputs without them. Limit = measured + 5%, rounded up to 1000 B.",
+    "portfolio_money_hwm": "New block: the money high-water mark, its 21 epoch tie lines and the daily cumulative gain path the panel verifier recomputes the peak and drawdowns from. Measured 61665 B on the cutoff 2026-12-24 account manifest (884 days). Limit = measured + 5%, rounded up to 1000 B.",
     "invested_capital": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 1180217 B against 1083905 B committed (+96312 B; 1093236 B on the same inputs before the change). Events grow from 84 to 214 rows because each change of the broker margin debit is now a stated transfer out of the sleeve's own capital; without them borrowed money reads as owner money. Limit = measured + 1%, rounded up to 1000 B.",
     "reconciliation_checks": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 4005 B against 3085 B: one added check, account-equity-equals-sleeve-sum, with its per-account mismatch amounts and closed funds held outside the account value. Limit = measured + 1%, rounded up to 1000 B.",
     "strategy_basis_disclosure": "Margin-loan equity rebuild 3535c2b2 (12/24 inputs): 25714 B against 7640 B before the change (+18074 B): the money block holds the shared account's daily equity and flows and each sleeve's daily loan, which the Dollars view, the borrowed line and the sleeve-sum tie read. Limit = measured + 1%, rounded up to 1000 B.",

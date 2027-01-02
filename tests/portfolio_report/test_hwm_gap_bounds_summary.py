@@ -402,28 +402,55 @@ def test_the_pinned_bounds_name_every_hashed_evidence_input() -> None:
     assert all(len(v) == 64 and int(v, 16) >= 0 for v in evidence.values())
 
 
-RECORD_PATH = REPOSITORY_ROOT / "contracts" / "portfolio-hwm-accepted-series-v1.json"
 RECORD_DATES = ("2026-01-27", "2026-07-03", "2026-10-16")
 
 
-def _record() -> dict[str, Any]:
-    return json.loads(RECORD_PATH.read_bytes())
+# two epochs: one open, one closed after 2026-01-03 (the kind the old index left out)
+_NAVS = {
+    "open": ("2026-01-01", ("1000", "1010", "1020", "1030", "1040")),
+    "closed": ("2026-01-01", ("1000", "900", "800")),
+}
+
+
+def _epoch_rows() -> list[dict[str, Any]]:
+    rows = []
+    for name, (first, navs) in _NAVS.items():
+        links = [
+            {
+                "start_date": f"2026-01-0{day}",
+                "end_date": f"2026-01-0{day + 1}",
+                "base_nav": base,
+                "beginning_flow": "0",
+                "factor": str(Decimal(end) / Decimal(base)),
+            }
+            for day, (base, end) in enumerate(zip(navs, navs[1:]), start=1)
+        ]
+        rows.append(
+            {
+                "account_id": name,
+                "strategy_id": name,
+                "effective_start": first,
+                "observation_trace": {"links": links},
+            }
+        )
+    return rows
 
 
 def _accepted_shape_proof(**over: Any) -> dict[str, Any]:
-    """A proof whose path reproduces the reference series, high-water mark and all."""
-
+    # the summed values: 2000, 1910, 1820, then the open epoch alone
+    index = [Decimal(100), Decimal("95.5"), Decimal(91)]
+    index.append(index[-1] * 1030 / 1020)
+    index.append(index[-1] * 1040 / 1030)
     peak = worst = Decimal(0)
     path = []
-    for day, value in _record()["points"]:
-        index = Decimal(value)
-        peak = max(peak, index)
-        drawdown = index / peak - 1
+    for day, value in enumerate(index, start=1):
+        peak = max(peak, value)
+        drawdown = value / peak - 1
         worst = min(worst, drawdown)
         path.append(
             {
-                "as_of": day,
-                "index": value,
+                "as_of": f"2026-01-0{day}",
+                "index": str(value),
                 "hwm": str(peak),
                 "drawdown": str(drawdown),
             }
@@ -441,52 +468,38 @@ def _accepted_shape_proof(**over: Any) -> dict[str, Any]:
     return proof
 
 
-def test_a_series_that_reproduces_the_reference_passes_and_anything_else_pends() -> (
+def test_an_index_that_agrees_with_the_epoch_values_passes_and_anything_else_pends() -> (
     None
 ):
     from quant_engine.portfolio_ledger import hwm_series_check
 
-    record = _record()
-    assert len(record["points"]) == 753
-    assert hwm_series_check(record, _accepted_shape_proof()) == []
+    rows = _epoch_rows()
+    assert hwm_series_check(_accepted_shape_proof(), rows) == []
     path = _accepted_shape_proof()["index_path"]
-    restated = [dict(p) for p in path]
-    restated[0]["index"] = "99.9"
-    # KILL: a restated, cut or wrongly summarised series is not published
+    # KILL: a wrongly summarised series is not published
     for over in (
         {"complete_through": "2026-11-09"},
         {"current_index": "160.7000"},
         {"current_hwm": "999"},
         {"maximum_drawdown": "-0.9"},
-        {"policy_id": "PORT-HWM-3"},
-        {"index_path": path[:-1]},
-        {"index_path": restated},
-        {"index_path": [p for p in path if p["as_of"] != RECORD_DATES[0]]},
         {"index_path": []},
+        {"index_path": path[1:]},
     ):
-        assert hwm_series_check(record, _accepted_shape_proof(**over)), over
-    for bad in (None, {**record, "schema": "x"}, {**record, "points": [["x"]]}):
-        assert hwm_series_check(bad, _accepted_shape_proof())
+        assert hwm_series_check(_accepted_shape_proof(**over), rows), over
+    # KILL: an index built without the closed epoch, self-consistent but wrong
+    alone = hwm_series_check(_accepted_shape_proof(), rows[:1])
+    assert any("differ from the summed epoch values" in r for r in alone)
+    assert hwm_series_check(_accepted_shape_proof(), None)
 
 
-def test_the_check_pins_the_reference_and_a_hand_edit_flips_nothing() -> None:
-    from quant_engine.portfolio_ledger import (
-        ACCEPTED_SERIES_SHA256,
-        apply_hwm_series_check,
-    )
+def test_a_failed_check_pends_and_never_raises() -> None:
+    from quant_engine.portfolio_ledger import apply_hwm_series_check
 
-    raw = RECORD_PATH.read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == ACCEPTED_SERIES_SHA256
-    passed = apply_hwm_series_check(_accepted_shape_proof(), raw)
+    raw = _bounds_bytes()
+    passed = apply_hwm_series_check(_accepted_shape_proof(), _epoch_rows(), raw)
     assert passed["financial_acceptance"] == "CHECK_PASSED"
-    assert passed["accepted_series_sha256"] == ACCEPTED_SERIES_SHA256
-    edited = json.loads(raw)
-    edited["tolerance_relative"] = "1"
-    tampered = apply_hwm_series_check(
-        _accepted_shape_proof(), json.dumps(edited).encode("utf-8")
-    )
-    assert tampered["financial_acceptance"] == "CHECK_PENDING"
-    assert "accepted_series_sha256" not in tampered
+    pending = apply_hwm_series_check(_accepted_shape_proof(), [], raw)
+    assert pending["financial_acceptance"] == "CHECK_PENDING"
 
 
 def test_a_checked_proof_publishes_without_an_envelope(tmp_path: Path) -> None:
@@ -510,6 +523,32 @@ def test_acceptance_does_not_bypass_the_bound_gate(
     accepted = {**PROOF, "financial_acceptance": "CHECK_PASSED"}
     result = compute(tmp_path, proof=accepted, range_high="0.95")
     assert result["hwm_numerical_status"] == "UNAVAILABLE"
+
+
+MONEY = {
+    "status": "AVAILABLE",
+    "basis": "CUMULATIVE_NET_GAIN_USD_NAV_LESS_NET_CONTRIBUTIONS",
+    "check_status": "TIED_TO_EPOCH_GAINS",
+    "warnings": [],
+    "window_start": "2026-01-01",
+    "complete_through": "2026-09-03",
+    "current_gain_usd": "90.00",
+    "hwm_usd": "100.00",
+    "hwm_date": "2026-08-01",
+    "capital_at_hwm_usd": "1000.00",
+    "shortfall_usd": "10.00",
+    "shortfall_of_capital_at_hwm": "0.010000",
+    "maximum_drawdown_usd": "20.00",
+    "maximum_drawdown_date": "2026-08-15",
+    "maximum_drawdown_of_capital_at_peak": "0.020000",
+}
+RECORD_DATES = tuple(
+    p["date"] for p in json.loads(reporter.HWM_GAP_BOUNDS.read_bytes())["points"]
+)
+
+
+def _bounds_bytes() -> bytes:
+    return reporter.HWM_GAP_BOUNDS.read_bytes()
 
 
 def _candidate_proof(state: str) -> dict[str, Any]:
@@ -546,7 +585,7 @@ def _receipts_on(dates: tuple[str, ...]) -> list[dict[str, Any]]:
 def test_the_panel_label_counts_the_checked_points_and_a_mismatch_raises() -> None:
     summary = {"policy_id": "PORT-HWM-4"}
     candidate = panel._hwm_candidate(
-        _candidate_proof("CHECK_PASSED"), summary, _receipts_on(RECORD_DATES)
+        _candidate_proof("CHECK_PASSED"), summary, _receipts_on(RECORD_DATES), MONEY
     )
     assert candidate is not None
     assert candidate["status"] == "CHECK_PASSED"
@@ -557,28 +596,29 @@ def test_the_panel_label_counts_the_checked_points_and_a_mismatch_raises() -> No
     for dates in ((*RECORD_DATES, "2026-03-03"), (*RECORD_DATES[:2], "2026-10-17")):
         with pytest.raises(panel.ControlPanelValidationError):
             panel._hwm_candidate(
-                _candidate_proof("CHECK_PASSED"), summary, _receipts_on(dates)
+                _candidate_proof("CHECK_PASSED"), summary, _receipts_on(dates), MONEY
             )
     pending = panel._hwm_candidate(
         _candidate_proof("CHECK_PENDING"),
         summary,
         _receipts_on(RECORD_DATES),
+        MONEY,
     )
+    assert candidate["current_hwm"] == "100.00"
+    assert candidate["current_drawdown"] == "-0.01"
     assert pending is not None
     assert pending["status"] == "CANDIDATE_CHECK_PENDING"
     assert pending["not_accepted_register"] == "E2"
 
 
 def test_a_filled_day_without_a_bound_is_not_published() -> None:
-    """KILL (review): only days the reference already bounds may be span-filled."""
+    """KILL (review): only days the gap contract already bounds may be span-filled."""
 
     from quant_engine.portfolio_ledger import (
         apply_hwm_series_check,
         receipt_missing_points,
     )
 
-    raw = RECORD_PATH.read_bytes()
-    proof = _accepted_shape_proof()
     for dates, state in (
         (RECORD_DATES, "CHECK_PASSED"),
         (RECORD_DATES[:2], "CHECK_PASSED"),
@@ -586,8 +626,12 @@ def test_a_filled_day_without_a_bound_is_not_published() -> None:
         ((*RECORD_DATES, "2026-03-03"), "CHECK_PENDING"),
         ((*RECORD_DATES[:2], "2026-10-17"), "CHECK_PENDING"),
     ):
-        points = receipt_missing_points(_receipts_on(dates))
-        out = apply_hwm_series_check(proof, raw, points)
+        out = apply_hwm_series_check(
+            _accepted_shape_proof(),
+            _epoch_rows(),
+            _bounds_bytes(),
+            receipt_missing_points(_receipts_on(dates)),
+        )
         assert out["financial_acceptance"] == state, dates
 
 
@@ -600,6 +644,7 @@ def test_an_accepted_candidate_states_no_unaccepted_reason() -> None:
             "hwm_numerical_reason": "NO_HWM_INPUTS",
         },
         _receipts_on(RECORD_DATES),
+        MONEY,
     )
     assert candidate is not None
     assert candidate["not_accepted_reason"] is None

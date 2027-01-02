@@ -1,15 +1,15 @@
 """E2 (#895, #899): does an unavailable hwm_summary come with a proof that passed its check?
 
-A governed PORT-HWM-4 proof publishes when it reproduces the reference series, recomputed
-here from the bytes and never read from a builder's stated flag:
+A governed PORT-HWM-4 proof publishes when it agrees with the epochs it is built from,
+recomputed here from the panel and never read from a builder's stated flag:
 
-* the proof is AVAILABLE, states ``financial_acceptance == CHECK_PASSED`` and pins the
-  reference file's sha256;
+* the proof is AVAILABLE and states ``financial_acceptance == CHECK_PASSED``;
 * its high-water mark is the running maximum of its index, its drawdowns recompute, its
   headline figures are the path's, and its last day is ``complete_through``;
-* every reference point is reproduced within the reference's tolerance;
-* the panel's missing daily points are among the reference's, each a day of the proof's
-  path with exactly one safe bound in ``contracts/portfolio-hwm-gap-bounds-v1.json``.
+* its path starts on the first funded day of any account-manifest epoch and agrees with
+  the summed values of every epoch, closed ones included, on every common date;
+* the panel's missing daily points are each a day of the proof's path with exactly one
+  safe bound in ``contracts/portfolio-hwm-gap-bounds-v1.json``.
 
 Nobody is asked anything: a failure is a finding with its reasons.  Pure functions; the
 caller reads the files.
@@ -18,11 +18,12 @@ caller reads the files.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from typing import Any
 
-SERIES_SCHEMA = "portfolio-hwm-accepted-series/1"
+AGREEMENT_TOLERANCE = Decimal("0.01")
 _SAME = Decimal("1e-9")
 CHECK_PASSED = "CHECK_PASSED"
 ADMITTED_ORIGINS = frozenset(
@@ -75,8 +76,58 @@ def _close(left: Decimal, right: Decimal, tolerance: Decimal = _SAME) -> bool:
     return abs(left - right) <= tolerance * max(abs(right), Decimal(1))
 
 
+def _epoch_levels(rows: Sequence[Mapping[str, Any]]) -> dict[str, Decimal]:
+    """Base-1 path of every epoch's factors, linked over stretches no member values across."""
+
+    spans: list[tuple[str, str, str, Decimal, Decimal]] = []
+    for row in rows:
+        trace = row.get("observation_trace") or {}
+        member = "|".join(
+            str(row.get(k)) for k in ("account_id", "strategy_id", "effective_start")
+        )
+        for link in trace.get("links") or []:
+            capital = Decimal(str(link["base_nav"])) + Decimal(
+                str(link["beginning_flow"])
+            )
+            start, end = str(link["start_date"]), str(link["end_date"])
+            date.fromisoformat(start), date.fromisoformat(end)
+            spans.append((member, start, end, capital, Decimal(str(link["factor"]))))
+    if not spans:
+        return {}
+    spans.sort(key=lambda s: (s[1], s[2]))
+    level, reach = Decimal(1), spans[0][2]
+    levels = {spans[0][1]: level}
+    stretch: dict[str, list[tuple[str, Decimal, Decimal]]] = {}
+
+    def close() -> None:
+        nonlocal level
+        capital = value = Decimal(0)
+        for links in stretch.values():
+            links.sort()
+            opening = closing = links[0][1]
+            if all(c > 0 for _e, c, _f in links):
+                for _e, _c, factor in links:
+                    closing *= factor
+            else:
+                closing += sum((c * f - c for _e, c, f in links), Decimal(0))
+            capital += opening
+            value += closing
+        if capital:
+            level *= value / capital
+        levels[reach] = level
+
+    for member, start, end, capital_, factor in spans:
+        if stretch and start >= reach:
+            close()
+            stretch.clear()
+        reach = max(reach, end)
+        stretch.setdefault(member, []).append((end, capital_, factor))
+    close()
+    return levels
+
+
 def _series_reasons(
-    proof: Mapping[str, Any], reference: Mapping[str, Any]
+    proof: Mapping[str, Any], epoch_rows: Sequence[Mapping[str, Any]]
 ) -> list[str]:
     path = proof.get("index_path")
     if not isinstance(path, list) or not path:
@@ -109,21 +160,37 @@ def _series_reasons(
             reasons.append(f"{name} is not the path's")
     if previous != proof.get("complete_through"):
         reasons.append("the last day of the path is not complete_through")
-    tolerance = _dec(reference.get("tolerance_relative"))
-    points = reference.get("points")
-    if tolerance is None or not isinstance(points, list) or not points:
-        return reasons + ["the reference states no points or no tolerance"]
-    restated = [
-        str(day)
-        for day, value in points
-        if day not in values
-        or (accepted := _dec(value)) is None
-        or not _close(values[day], accepted, tolerance)
-    ]
-    if restated:
+    return reasons + _epoch_reasons(values, previous, epoch_rows)
+
+
+def _epoch_reasons(
+    values: Mapping[str, Decimal], last: str, epoch_rows: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    try:
+        levels = _epoch_levels(epoch_rows)
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return ["the epoch values are malformed"]
+    if not levels:
+        return ["no epoch values to check the index against"]
+    reasons = []
+    first = min(values)
+    if min(levels) != first:
         reasons.append(
-            f"{len(restated)} reference days are not reproduced "
-            f"({restated[0]} to {restated[-1]})"
+            f"the index starts {first} but the first funded epoch {min(levels)}"
+        )
+    common = sorted(set(values) & set(levels))
+    if not common or last not in levels:
+        return reasons + ["the index and the epoch values share no closing date"]
+    scale = values[common[0]] / levels[common[0]]
+    off = [
+        day
+        for day in common
+        if abs(values[day] / (levels[day] * scale) - 1) > AGREEMENT_TOLERANCE
+    ]
+    if off:
+        reasons.append(
+            f"{len(off)} days differ from the summed epoch values by more than "
+            f"{AGREEMENT_TOLERANCE} ({off[0]} to {off[-1]})"
         )
     return reasons
 
@@ -131,39 +198,19 @@ def _series_reasons(
 def verify_acceptance(
     proof: Mapping[str, Any] | None,
     panel_missing: Sequence[Mapping[str, Any]] | None,
-    reference: Mapping[str, Any] | None,
+    epoch_rows: Sequence[Mapping[str, Any]] | None,
     bounds: Mapping[str, Any] | None,
-    reference_sha256: str | None = None,
 ) -> list[str]:
     """Reasons the proof did NOT pass its check; empty means E2 may clear."""
 
     if not isinstance(proof, Mapping) or proof.get("status") != "AVAILABLE":
         return ["the governed proof is absent or not AVAILABLE"]
-    if not isinstance(reference, Mapping):
-        return ["the reference series is absent or unreadable"]
-    reasons = _series_reasons(proof, reference)
+    reasons = _series_reasons(proof, epoch_rows or [])
     if proof.get("financial_acceptance") != CHECK_PASSED:
         reasons.append(
             f"the proof's financial acceptance is {proof.get('financial_acceptance')!r}"
         )
-    if (
-        reference_sha256 is None
-        or proof.get("accepted_series_sha256") != reference_sha256
-    ):
-        reasons.append("the proof's accepted_series_sha256 is not the reference's")
-    if reference.get("schema") != SERIES_SCHEMA:
-        reasons.append("the reference has another schema")
-    if reference.get("policy_id") != proof.get("policy_id"):
-        reasons.append("the reference names another policy")
-    recorded = reference.get("missing_daily_points")
-    if not isinstance(recorded, list):
-        return reasons + ["the reference states no missing daily points"]
-    recorded_keys = {_point_key(p) for p in recorded if isinstance(p, Mapping)}
-    if len(recorded_keys) != len(recorded):
-        reasons.append("the recorded missing points repeat or are malformed")
     shown = {_point_key(p) for p in (panel_missing or ()) if isinstance(p, Mapping)}
-    if not shown <= recorded_keys:
-        reasons.append("the panel has missing daily points without a bound")
     path_dates = {
         str(r.get("as_of"))
         for r in proof.get("index_path") or []

@@ -7,7 +7,6 @@ bound or an unsafe bound each leave E2 firing.  Synthetic numbers only.
 from __future__ import annotations
 
 import copy
-import hashlib
 from datetime import date
 from decimal import Decimal
 import json
@@ -29,7 +28,6 @@ VALUES = [
     ("2026-01-27", "100.5"),
     ("2026-01-28", "100"),
 ]
-PIN = "a" * 64
 MISSING = [{"date": "2026-01-27", "strategy_id": "alpha"}]
 
 
@@ -56,20 +54,29 @@ def proof(**over: Any) -> dict[str, Any]:
         "current_drawdown": path[-1]["drawdown"],
         "maximum_drawdown": path[-1]["drawdown"],
         "index_path": path,
-        "accepted_series_sha256": PIN,
         **over,
     }
 
 
-def record(**over: Any) -> dict[str, Any]:
-    return {
-        "schema": "portfolio-hwm-accepted-series/1",
-        "policy_id": "PORT-HWM-4",
-        "tolerance_relative": "0.000001",
-        "missing_daily_points": copy.deepcopy(MISSING),
-        "points": [[day, value] for day, value in VALUES[:3]],
-        **over,
-    }
+def epochs(values: list[tuple[str, str]] = VALUES) -> list[dict[str, Any]]:
+    links = [
+        {
+            "start_date": start,
+            "end_date": end,
+            "base_nav": before,
+            "beginning_flow": "0",
+            "factor": str(Decimal(after) / Decimal(before)),
+        }
+        for (start, before), (end, after) in zip(values, values[1:])
+    ]
+    return [
+        {
+            "account_id": "a",
+            "strategy_id": "alpha",
+            "effective_start": values[0][0],
+            "observation_trace": {"links": links},
+        }
+    ]
 
 
 def bounds(**point_over: Any) -> dict[str, Any]:
@@ -92,17 +99,12 @@ def reasons(**over: Any) -> list[str]:
     args = {
         "proof": proof(),
         "panel_missing": copy.deepcopy(MISSING),
-        "record": record(),
+        "epochs": epochs(),
         "bounds": bounds(),
-        "pin": PIN,
         **over,
     }
     return verify_acceptance(
-        args["proof"],
-        args["panel_missing"],
-        args["record"],
-        args["bounds"],
-        args["pin"],
+        args["proof"], args["panel_missing"], args["epochs"], args["bounds"]
     )
 
 
@@ -122,15 +124,11 @@ def _with(row: int, **over: str) -> list[dict[str, str]]:
         {"proof": None},
         {"proof": proof(status="UNAVAILABLE")},
         {"proof": proof(financial_acceptance="CHECK_PENDING")},
-        {"record": None},
-        {"record": record(schema="x/1")},
-        {"record": record(policy_id="PORT-HWM-3")},
-        {"record": record(points=[["2026-01-23", "100.01"]])},  # restated
-        {"record": record(points=[["2026-01-22", "100"]])},  # day dropped
-        {"record": record(points=[])},
-        {"record": record(missing_daily_points=[])},  # a filled day with no bound
-        {"pin": "b" * 64},  # not the reference the proof pins
-        {"proof": proof(accepted_series_sha256=None)},
+        {"epochs": None},
+        # an epoch the index leaves out moves the summed values
+        {"epochs": epochs([("2026-01-23", "100"), ("2026-01-28", "90")])},
+        # a funded day before the index starts
+        {"epochs": epochs([("2026-01-22", "100"), *VALUES])},
         {"proof": proof(index_path=_with(2, hwm="100.5"))},
         {"proof": proof(index_path=_with(2, drawdown="0"))},
         {"proof": proof(current_hwm="101.5")},
@@ -178,15 +176,11 @@ def test_a_duplicated_or_absent_bound_leaves_e2_firing():
 # ---------------------------------------------------------------- the check itself
 
 
-def _context(tmp_path: Path, *, accepted: bool, rec: Any = None, bnd: Any = None):
+def _context(tmp_path: Path, *, accepted: bool, rows: Any = None, bnd: Any = None):
     gen_dir = build(tmp_path / "g")
     root = tmp_path / "authority"
     contracts = root / "contracts"
     contracts.mkdir(parents=True, exist_ok=True)
-    if rec is not False:
-        (contracts / "portfolio-hwm-accepted-series-v1.json").write_text(
-            json.dumps(rec if rec is not None else record())
-        )
     (contracts / "portfolio-hwm-gap-bounds-v1.json").write_text(
         json.dumps(bnd if bnd is not None else bounds())
     )
@@ -201,17 +195,9 @@ def _context(tmp_path: Path, *, accepted: bool, rec: Any = None, bnd: Any = None
         "hwm_numerical_reason": "NO_HWM_INPUTS",
     }
     ctx.panel["hwm_governed_proof"] = proof(
-        financial_acceptance="CHECK_PASSED" if accepted else "CHECK_PENDING",
-        accepted_series_sha256=(
-            hashlib.sha256(
-                (
-                    root / "contracts" / "portfolio-hwm-accepted-series-v1.json"
-                ).read_bytes()
-            ).hexdigest()
-            if rec is not False
-            else PIN
-        ),
+        financial_acceptance="CHECK_PASSED" if accepted else "CHECK_PENDING"
     )
+    ctx.panel["account_manifest"] = {"rows": epochs() if rows is None else rows}
     ctx.panel["advisory"] = {
         "hwm_candidate": {"kpi": {"missing_daily_points": copy.deepcopy(MISSING)}}
     }
@@ -231,10 +217,10 @@ def test_the_check_still_fires_without_acceptance(tmp_path):
     assert len(found) == 1 and found[0].klass == checks.NOT_READY
 
 
-def test_the_check_fires_when_the_record_is_absent_or_mismatched(tmp_path):
-    assert len(_e2(_context(tmp_path / "a", accepted=True, rec=False))) == 1
-    rec = record(points=[["2026-01-23", "99"]])
-    found = _e2(_context(tmp_path / "b", accepted=True, rec=rec))
+def test_the_check_fires_when_the_epochs_are_absent_or_disagree(tmp_path):
+    assert len(_e2(_context(tmp_path / "a", accepted=True, rows=[]))) == 1
+    rows = epochs([("2026-01-23", "100"), ("2026-01-28", "90")])
+    found = _e2(_context(tmp_path / "b", accepted=True, rows=rows))
     assert len(found) == 1
     assert found[0].observed["series_check_failures"]
 

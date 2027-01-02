@@ -96,6 +96,7 @@ _ADMISSION_STATUSES: Final = frozenset({"FUNDED", "BLOCKED"})
 Row = dict[str, Any]
 EpochKey = tuple[str, str, str, str | None]
 IntervalKey = tuple[str, str, str]
+RETIRED_HISTORY_FIELD: Final = "retired_history_epoch"
 _GOVERNED_MEMBERSHIP_CENSUS: Final[Path] = (
     Path(__file__).resolve().parents[1]
     / "contracts"
@@ -822,9 +823,8 @@ def _source_rows(
         baseline_by_key[key] = row
 
     # Derived sleeves (#567): the manifest drops a residual parent's epoch and
-    # carries the sleeve epochs.  The HWM perimeter is the product epochs (the
-    # baseline strategies, with a sleeve epoch standing for its parent's); a
-    # retained sleeve of any other strategy is history and no part of it.
+    # carries the sleeve epochs.  The HWM counts every funded day of every epoch:
+    # a retained (closed) sleeve of a retired strategy is a member for its own days.
     output_rows = {
         _epoch_key(raw, f"output row {index}"): dict(raw)
         for index, raw in enumerate(
@@ -840,7 +840,7 @@ def _source_rows(
     except derived_epoch_perimeter.PerimeterError as exc:
         raise SelectedHwmInputError(str(exc)) from exc
     crosswalk_by_key: dict[EpochKey, Row] = {}
-    for key in sorted(effective.product):
+    for key in sorted(effective.included):
         if key in baseline_by_key:
             crosswalk_by_key[key] = baseline_by_key[key]
         else:
@@ -855,8 +855,9 @@ def _source_rows(
                 ),
                 # positive evidence from the DERIVED_SLEEVE_COVERAGE_V1 authority
                 DERIVED_PARENT_FIELD: effective.parents[key],
+                RETIRED_HISTORY_FIELD: key in effective.retained,
             }
-    if len(crosswalk_by_key) != 15:
+    if len(effective.product) != 15:
         raise SelectedHwmInputError(
             "the selected product perimeter must hold exactly 15 epochs"
         )
@@ -872,9 +873,6 @@ def _source_rows(
             raise SelectedHwmInputError(
                 "calculation epoch is outside the selected crosswalk"
             )
-        if key in effective.retained:
-            calculation_by_key[key] = row
-            continue
         if row.get("provider") != crosswalk_by_key[key].get("provider"):
             raise SelectedHwmInputError(
                 "calculation provider differs from selected crosswalk"
@@ -883,8 +881,6 @@ def _source_rows(
 
     output_by_key: dict[EpochKey, Row] = {}
     for key, row in output_rows.items():
-        if key in effective.retained:
-            continue
         if row.get("provider") != crosswalk_by_key[key].get("provider"):
             raise SelectedHwmInputError(
                 "output provider differs from selected crosswalk"
@@ -896,10 +892,6 @@ def _source_rows(
         raise SelectedHwmInputError(
             "calculation, output, and crosswalk epoch sets differ"
         )
-    calculation_by_key = {
-        key: row for key, row in calculation_by_key.items() if key in crosswalk_by_key
-    }
-
     funded_by_key: dict[EpochKey, Row] = {}
     excluded: list[Row] = []
     for key in sorted(output_by_key):
@@ -954,7 +946,9 @@ def _validate_contract_epoch_strategy_perimeter(
         )
         if row.get("product_requirement") == "REQUIRED"
     }
-    selected_strategy_ids = {key[1] for key in crosswalk}
+    selected_strategy_ids = {
+        key[1] for key, row in crosswalk.items() if not row.get(RETIRED_HISTORY_FIELD)
+    }
     if selected_strategy_ids != required_strategy_ids:
         raise SelectedHwmInputError(
             "selected epoch strategy perimeter differs from REQUIRED financial contract strategies"

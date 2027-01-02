@@ -40,11 +40,13 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Final
 
+from portfolio_money_hwm import build_money_hwm
 from quant_engine.portfolio_ledger import (
     ReturnsError,
     ValuePeriod,
     classify_xirr,
     decimal_text,
+    on_common_grid,
     splice_spans,
     summed_value_composite,
 )
@@ -54,8 +56,10 @@ DECIMAL_PRECISION: Final = 100
 PERIMETER_TOLERANCE: Final = Decimal("1e-18")
 ANNUALISATION_MINIMUM_DAYS: Final = 365
 TRAILING_ANCHOR_TOLERANCE_DAYS: Final = 7
+# headline index (strategy sleeves) against the summed epoch values, cumulative return
+SUMMED_TWR_TOLERANCE: Final = Decimal("0.01")
 TWR_BASIS: Final = "GOVERNED_HWM_INDEX"
-OPEN_RULE: Final = "CURRENT_OF_EPOCHS_OPEN_AT_CUTOFF_MINUS_GAIN_OF_ALL_EPOCHS"
+OPEN_RULE: Final = "CURRENT_OF_EPOCHS_OPEN_AT_CUTOFF_MINUS_GAIN_OF_REPORT_EPOCHS"
 
 COMPONENT_ACCOUNT_NAV: Final = "ACCOUNT_NAV_BASIS_VS_GOVERNED_SLEEVE_CAPITAL"
 COMPONENT_SLEEVE_ALLOCATION: Final = "SLEEVE_ALLOCATION_BASIS_DIFFERENCE"
@@ -210,7 +214,7 @@ def _summed_epoch_twr(
     if not periods:
         return {**base, "status": "UNAVAILABLE", "reason": "NO_EPOCH_TRACES"}
     try:
-        composite = summed_value_composite(periods)
+        composite = summed_value_composite(on_common_grid(periods))
         path = splice_spans([(item.end_date, item.period_return) for item in composite])
     except ReturnsError as exc:
         return {
@@ -268,7 +272,10 @@ def build_portfolio_twr(
     governed_hwm_proof: Mapping[str, Any] | None,
     rows: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """The headline portfolio TWR: the governed HWM index, base 100."""
+    """The headline portfolio TWR: the governed HWM index, base 100.
+
+    ``rows`` are every epoch, closed ones included: the index's own perimeter.
+    """
 
     if governed_hwm_proof is None or governed_hwm_proof.get("status") != "AVAILABLE":
         return _unavailable("NO_GOVERNED_HWM_PROOF", basis=TWR_BASIS)
@@ -308,6 +315,13 @@ def build_portfolio_twr(
         difference = None
         if summed["status"] == "AVAILABLE":
             difference = _text(headline - _decimal(summed["value"], "summed twr"))
+        check = (
+            "WARN_NOT_RUN"
+            if difference is None
+            else "WARN_DIFFERS"
+            if abs(Decimal(difference)) > SUMMED_TWR_TOLERANCE
+            else "WITHIN_TOLERANCE"
+        )
     return {
         "schema_version": TOTALS_SCHEMA_VERSION,
         "status": "AVAILABLE",
@@ -330,6 +344,7 @@ def build_portfolio_twr(
         },
         "summed_epoch_twr": summed,
         "headline_minus_summed_epoch_twr": difference,
+        "summed_epoch_twr_check": check,
     }
 
 
@@ -702,6 +717,14 @@ def build_capital_reconciliation(
                     row["post_liquidation_income"], "post_liquidation_income"
                 )
         derived = current_open - gain_all
+        every_epoch_gain = gain_all + sum(
+            (
+                _decimal(row.get("gain"), "gain")
+                for row in manifest_rows or ()
+                if _row_key(row) not in set(row_keys) and row.get("gain") is not None
+            ),
+            Decimal(0),
+        )
         difference = derived - governed_total
         closed_at_cutoff = [
             row
@@ -834,7 +857,8 @@ def build_capital_reconciliation(
             "calculation_cutoff_date": cutoff,
             "derivation_rule": OPEN_RULE,
             "current_of_open_epochs_usd": _text(current_open),
-            "gain_of_all_epochs_usd": _text(gain_all),
+            "gain_of_all_epochs_usd": _text(every_epoch_gain),
+            "gain_of_report_epochs_usd": _text(gain_all),
             "open_epoch_count": sum(1 for row in rows if not closed(row)),
             "epoch_count": len(rows),
             "derived_total_net_capital_usd": _text(derived),
@@ -935,7 +959,14 @@ def build_portfolio_totals(
                 )
                 terminal = None
     return {
-        "portfolio_twr_cumulative": build_portfolio_twr(governed_hwm_proof, rows),
+        "portfolio_money_hwm": build_money_hwm(
+            manifest_rows if manifest_rows is not None else rows,
+            calculation_cutoff_date,
+        ),
+        "portfolio_twr_cumulative": build_portfolio_twr(
+            governed_hwm_proof,
+            manifest_rows if manifest_rows is not None else rows,
+        ),
         "portfolio_mwr_annualised": build_portfolio_mwr(
             invested_capital,
             terminal,

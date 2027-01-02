@@ -42,6 +42,7 @@ moved from.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -666,6 +667,39 @@ def value_periods(
         prior_day = day
         prior_value = ending_value
     return tuple(periods)
+
+
+def on_common_grid(periods: Sequence[ValuePeriod]) -> list[ValuePeriod]:
+    """The members' sub-periods on the dates no member's own valuation spans.
+
+    A day one member is not valued (a weekend) is not a boundary: the others' sub-periods
+    are linked across it from their own values, and nothing is interpolated.  A member
+    entering or leaving inside such a span counts from its start or to its end.
+    """
+
+    days = {p.start_date for p in periods} | {p.end_date for p in periods}
+    grid = sorted(
+        day for day in days if not any(p.start_date < day < p.end_date for p in periods)
+    )
+    members: dict[tuple[str, date, date], list[ValuePeriod]] = defaultdict(list)
+    for period in sorted(periods, key=lambda p: (p.member_id, p.end_date)):
+        start = grid[bisect_right(grid, period.start_date) - 1]
+        end = grid[bisect_left(grid, period.end_date)]
+        members[period.member_id, start, end].append(period)
+    merged: list[ValuePeriod] = []
+    for (member, start, end), items in members.items():
+        capital = items[0].beginning_capital
+        if all(i.beginning_capital > 0 for i in items):
+            value = capital
+            for item in items:
+                value = value * item.ending_value_ex_flow / item.beginning_capital
+        else:  # a zero-capital run has no ratio: its money gains still add
+            value = capital + sum(
+                (i.ending_value_ex_flow - i.beginning_capital for i in items),
+                Decimal(0),
+            )
+        merged.append(ValuePeriod(member, start, end, capital, value))
+    return merged
 
 
 def summed_value_composite(

@@ -899,6 +899,11 @@
       1
     ],
     [
+      "portfolio_totals",
+      "portfolio_money_hwm",
+      1
+    ],
+    [
       "portfolio_weekly_returns",
       "series_label",
       1

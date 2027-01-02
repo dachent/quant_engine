@@ -1649,7 +1649,7 @@ def _report_crosscheck(
         net = _cents(
             _dec(reconciliation["derived_total_net_capital_usd"], "net capital")
         )
-        gain = _cents(_dec(reconciliation["gain_of_all_epochs_usd"], "gain"))
+        gain = _cents(_dec(reconciliation["gain_of_report_epochs_usd"], "gain"))
         report_current = _cents(
             _dec(reconciliation["current_of_open_epochs_usd"], "current of open")
         )
@@ -2238,7 +2238,7 @@ def _verify_slices(block: Mapping[str, Any], panel: Mapping[str, Any]) -> None:
             raise _fail("flows cross-check is published without a reconciled report")
     else:
         net = cents(Fraction(str(recon["derived_total_net_capital_usd"])))
-        gain = cents(Fraction(str(recon["gain_of_all_epochs_usd"])))
+        gain = cents(Fraction(str(recon["gain_of_report_epochs_usd"])))
         current_open = cents(Fraction(str(recon["current_of_open_epochs_usd"])))
         mine = block["flows"]["total_contributed_cents"]
         opening_total = 0

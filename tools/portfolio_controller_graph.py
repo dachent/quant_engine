@@ -416,6 +416,7 @@ _PATH_STAGES = {
     # #899: the pinned bounds of the missing Matrixport NAV points; the report and the
     # panel both read it to decide whether the numeric HWM can publish.
     "contracts/portfolio-hwm-gap-bounds-v1.json": ["report", "panel"],
+    # deleted (computed without the closed epochs); the entry classifies the removal
     "contracts/portfolio-hwm-accepted-series-v1.json": ["report", "panel"],
     # deleted; the entry stays so the change range that removes it can be classified
     "contracts/portfolio-hwm-owner-acceptance-v1.json": ["report", "panel"],

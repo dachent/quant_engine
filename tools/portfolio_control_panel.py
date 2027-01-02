@@ -176,6 +176,7 @@ PORTFOLIO_TOTALS_KEYS: Final = (
     "portfolio_twr_cumulative",
     "portfolio_mwr_annualised",
     "capital_reconciliation",
+    "portfolio_money_hwm",
 )
 PANEL_SCHEMA_VERSION: Final = 24
 # BIL DBC GLD HYG IEF IEFA IEMG ITOT UUP plus SPY and SPXL (weekly returns CORE_BENCHMARKS).
@@ -245,11 +246,6 @@ ACCOUNT_MANIFEST_INDEPENDENT_VERIFICATION_SCHEMA = (
 )
 HWM_POLICY = (
     Path(__file__).resolve().parents[1] / "contracts" / "portfolio-hwm-policy-v3.json"
-)
-_HWM_ACCEPTED_SERIES = (
-    Path(__file__).resolve().parents[1]
-    / "contracts"
-    / "portfolio-hwm-accepted-series-v1.json"
 )
 _HWM_GAP_BOUNDS = (
     Path(__file__).resolve().parents[1]
@@ -5331,6 +5327,7 @@ def _panel_governed_hwm_proof(
     product_contract_bytes: bytes | None = None,
     performance_policy_bytes: bytes | None = None,
     legacy_policy_bytes: bytes | None = None,
+    epoch_rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Independently verify + project a governed result for panel reconciliation.
 
@@ -5402,7 +5399,7 @@ def _panel_governed_hwm_proof(
             for row in accepted["index_path"]
         ],
     }
-    return apply_hwm_series_check(proof, _HWM_ACCEPTED_SERIES.read_bytes())
+    return apply_hwm_series_check(proof, epoch_rows, _HWM_GAP_BOUNDS.read_bytes())
 
 
 def _reconcile_hwm_coverage(
@@ -10790,12 +10787,32 @@ def _hwm_missing_daily_points(
     )
 
 
+def _money_drawdowns(money: Mapping[str, Any]) -> dict[str, str]:
+    """Signed non-positive drawdowns of the money HWM, as shares of peak capital."""
+
+    out = {}
+    for name, field in (
+        ("current", "shortfall_of_capital_at_hwm"),
+        ("maximum", "maximum_drawdown_of_capital_at_peak"),
+    ):
+        value = money.get(field)
+        if value is None:
+            raise ControlPanelValidationError(f"money high-water mark lacks {field}")
+        out[name] = decimal_text(-Decimal(str(value)))
+    return out
+
+
 def _hwm_candidate(
     proof: Mapping[str, Any] | None,
     hwm_summary: Mapping[str, Any],
     epoch_hpr_receipts: Sequence[Mapping[str, Any]] | None = None,
+    money: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """The governed number as a labelled candidate beside the numeric status.
+    """The high-water mark every drawdown consumer reads: money, not the index.
+
+    ``money`` is the report's ``portfolio_money_hwm``: the peak of cumulative net gain,
+    with drawdowns as shares of the capital at that peak.  Without it there is no
+    candidate.  The time-weighted index stays in ``hwm_governed_proof`` for detail.
 
     The numeric status stays what the report says (the E2 register when a missing
     daily point can hide a peak).  The acceptance state is the proof's own
@@ -10808,6 +10825,9 @@ def _hwm_candidate(
 
     if proof is None or proof.get("status") != "AVAILABLE":
         return None
+    if money is None or money.get("status") != "AVAILABLE":
+        return None
+    figures = _money_drawdowns(money)
     acceptance = proof.get("financial_acceptance")
     if acceptance not in ("CHECK_PENDING", CHECK_PASSED):
         raise ControlPanelValidationError(
@@ -10816,7 +10836,7 @@ def _hwm_candidate(
     accepted = acceptance == CHECK_PASSED
     missing = _hwm_missing_daily_points(epoch_hpr_receipts)
     if accepted:
-        recorded = json.loads(_HWM_ACCEPTED_SERIES.read_bytes())["missing_daily_points"]
+        recorded = json.loads(_HWM_GAP_BOUNDS.read_bytes())["points"]
         if not {(str(p["strategy_id"]), str(p["date"])) for p in missing} <= {
             (str(p["strategy_id"]), str(p["date"])) for p in recorded
         }:
@@ -10834,10 +10854,10 @@ def _hwm_candidate(
     return {
         "status": "CHECK_PASSED" if accepted else "CANDIDATE_CHECK_PENDING",
         "policy_id": proof["policy_id"],
-        "current_drawdown": proof["current_drawdown"],
-        "maximum_drawdown": proof["maximum_drawdown"],
-        "current_index": proof["current_index"],
-        "current_hwm": proof["current_hwm"],
+        "basis": money["basis"],
+        "current_drawdown": figures["current"],
+        "maximum_drawdown": figures["maximum"],
+        "current_hwm": money["hwm_usd"],
         "complete_through": proof["complete_through"],
         "evaluated_on": proof["evaluated_on"],
         "financial_acceptance": proof["financial_acceptance"],
@@ -10850,11 +10870,25 @@ def _hwm_candidate(
         "receipt_sha256": proof["receipt_sha256"],
         "label": label,
         "kpi": {
-            "value": _hwm_kpi_text(proof["current_index"], "HWM current index"),
-            "hwm": _hwm_kpi_text(proof["current_hwm"], "HWM current high-water mark"),
-            "drawdown": _hwm_kpi_text(
-                proof["current_drawdown"], "HWM current drawdown"
-            ),
+            "value": money["hwm_usd"],
+            "hwm": money["hwm_usd"],
+            "drawdown": figures["current"],
+            **{
+                name: money[name]
+                for name in (
+                    "hwm_date",
+                    "current_gain_usd",
+                    "shortfall_usd",
+                    "capital_at_hwm_usd",
+                    "maximum_drawdown_usd",
+                    "maximum_drawdown_date",
+                    "check_status",
+                    "warnings",
+                    "window_start",
+                    "complete_through",
+                )
+            },
+            "maximum_drawdown": figures["maximum"],
             "label": label,
             "perimeter": HWM_CANDIDATE_PERIMETER,
             "return_basis": proof["return_basis"],
@@ -11888,6 +11922,7 @@ def _panel_data(
             hwm_governed_generation_bytes or b"",
             hwm_governed_calendar_bytes or b"",
             hwm_governed_receipt_bytes or b"",
+            epoch_rows=(account_manifest or {}).get("rows"),
             policy_bytes=governed_policy,
             product_contract_bytes=governed_input_contract,
             performance_policy_bytes=portable_hwm_performance_policy_snapshot,
@@ -12413,6 +12448,18 @@ def _panel_data(
                     "hwm_index": hwm_summary["hwm_index"],
                     "hwm_current_drawdown": hwm_summary["hwm_current_drawdown"],
                     "hwm_maximum_drawdown": hwm_summary["hwm_maximum_drawdown"],
+                    # the money high-water mark is the measure wherever it exists
+                    **(
+                        {
+                            f"hwm_{name}_drawdown": value.lstrip("-")
+                            for name, value in _money_drawdowns(
+                                report["portfolio_money_hwm"]
+                            ).items()
+                        }
+                        if (report.get("portfolio_money_hwm") or {}).get("status")
+                        == "AVAILABLE"
+                        else {}
+                    ),
                 }
                 if hwm_summary.get("hwm_numerical_status") == "AVAILABLE"
                 else {}
@@ -12428,6 +12475,7 @@ def _panel_data(
                         "epoch_hpr_receipts",
                     )
                 ),
+                report.get("portfolio_money_hwm"),
             ),
             "nav_coverage": hwm_summary["nav_coverage"],
             "readiness": (
