@@ -38,6 +38,14 @@ import sleeve_inputs as inputs_module
 import sleeve_ledger as ledger_module
 import sleeve_nav as nav_module
 
+# The margin loan rule: a negative unallocated pool is the account's borrowed money.
+# It is carried by the sleeves holding positions at that close, in proportion to their
+# position value (interest stays allocated by exposure share).  A sleeve's NAV is its equity; a change of its
+# loan is a transfer with the pool, never a return.
+LOAN_PAIRING: Final = "ACCOUNT_DEBIT_POSITION_VALUE"
+LOAN_EVIDENCE: Final = "account ChangeInNAV ending NAV below the sleeves' assets"
+_LOAN_QUANTUM: Final = Decimal("0.00000001")
+
 SCHEMA_PATH: Final = (
     Path(__file__).resolve().parents[1]
     / "schemas"
@@ -759,6 +767,103 @@ def build_sleeve_account_facts(
     ).encode("ascii")
 
 
+def _net_margin_loan(
+    sleeves: list[dict[str, Any]],
+    flows: list[dict[str, Any]],
+    carried: dict[str, Decimal],
+    figures: Mapping[str, nav_module.AccountDay],
+    days: Sequence[str],
+    unallocated: str,
+) -> None:
+    """Take the account's debit out of the sleeves that hold it, in place.
+
+    Before: sleeve NAVs are gross of borrowed money and the pool is negative by the
+    debit.  After: sleeve NAVs are equity, the pool is never negative, and sleeves
+    plus pool still equal the account NAV to the last digit.
+    """
+
+    open_rows: dict[str, list[tuple[str, dict[str, Any]]]] = {d: [] for d in days}
+    for sleeve in sleeves:
+        for row in sleeve["days"]:
+            open_rows[row["day"]].append((sleeve["account_id"], row))
+    previous: dict[str, Decimal] = {}
+    pair = len(flows) // 2
+    for day in days:
+        debit = max(_ZERO, carried[day] - figures[day].end_nav)
+        holders = [
+            (account, abs(Decimal(row["value"])))
+            for account, row in open_rows[day]
+            if row["event"] != "EXIT" and Decimal(row["value"])
+        ]
+        total = sum((value for _, value in holders), _ZERO)
+        if debit and not total:
+            raise SleeveFactsError(
+                f"{day}: the account owes {_dec(debit)} and no open sleeve holds it"
+            )
+        loans: dict[str, Decimal] = {}
+        left = debit
+        for index, (account, value) in enumerate(holders, 1):
+            loan = (
+                left
+                if index == len(holders)
+                else (debit * value / total).quantize(_LOAN_QUANTUM)
+            )
+            loans[account] = loan
+            left -= loan
+        for account, row in open_rows[day]:
+            loan, prior = loans.get(account, _ZERO), previous.get(account, _ZERO)
+            delta = loan - prior
+            previous[account] = loan
+            row["margin_loan"] = _dec(loan)
+            row["flow_in"] = _dec(Decimal(row["flow_in"]) + max(-delta, _ZERO))
+            row["flow_out"] = _dec(Decimal(row["flow_out"]) - max(delta, _ZERO))
+            row["nav_prev"] = _dec(Decimal(row["nav_prev"]) - prior)
+            row["nav_end"] = _dec(Decimal(row["nav_end"]) - loan)
+            row["nav_end_after_alloc"] = _dec(
+                Decimal(row["nav_end_after_alloc"]) - loan
+            )
+            carried[day] -= loan
+            if not delta:
+                continue
+            pair += 1
+            out_account, in_account = (
+                (account, unallocated) if delta > 0 else (unallocated, account)
+            )
+            sleeve_id = account.rsplit("-", 1)[1]
+            trace = {
+                "kind": "MARGIN_LOAN",
+                "pairing": LOAN_PAIRING,
+                "from_sleeve": sleeve_id if delta > 0 else None,
+                "to_sleeve": None if delta > 0 else sleeve_id,
+                "evidence_refs": [LOAN_EVIDENCE],
+            }
+            for leg_account, flow_class, other in (
+                (out_account, "INTERNAL_OUT", in_account),
+                (in_account, "INTERNAL_IN", out_account),
+            ):
+                flows.append(
+                    {
+                        "pair_id": f"{day}:{pair:04d}",
+                        "account_id": leg_account,
+                        "class": flow_class,
+                        "flow_type": FLOW_TYPE,
+                        "event_date": day,
+                        "nav_recognition_date": day,
+                        "amount": _dec(abs(delta)),
+                        "counterparty_account_id": other,
+                        "trace": trace,
+                    }
+                )
+    flows.sort(
+        key=lambda leg: (
+            leg["event_date"],
+            leg["pair_id"],
+            leg["class"] != "INTERNAL_OUT",
+            leg["account_id"],
+        )
+    )
+
+
 def _artifact(
     tag_map: tag_map_module.TagMap,
     declared: DeclaredInputs,
@@ -852,6 +957,7 @@ def _artifact(
     opening = figures[first].start_nav
     signed: dict[str, Decimal] = {day: _ZERO for day in days}
     unallocated = f"{parent.parent_account_id}-{UNALLOCATED_SUFFIX}"
+    _net_margin_loan(sleeves, flows, carried, figures, days, unallocated)
     for leg in flows:
         if leg["account_id"] == unallocated:
             amount = Decimal(leg["amount"])

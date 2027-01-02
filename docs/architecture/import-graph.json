@@ -730,6 +730,11 @@
     ],
     [
       "portfolio_report",
+      "account_equity_check",
+      1
+    ],
+    [
+      "portfolio_report",
       "account_financing",
       1
     ],

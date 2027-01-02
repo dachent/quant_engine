@@ -1029,6 +1029,25 @@
         "strategies"
       ],
       "properties": {
+        "money": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parent_account_id", "account_days", "loans"],
+          "properties": {
+            "parent_account_id": {"type": "string", "minLength": 1},
+            "account_days": {
+              "type": "array",
+              "items": {"type": "array", "items": {"type": "string"}, "minItems": 3, "maxItems": 3}
+            },
+            "loans": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2}
+              }
+            }
+          }
+        },
         "schema": {
           "const": "strategy-basis-disclosure/1"
         },
@@ -1316,7 +1335,7 @@
                     "minimum": 0
                   },
                   "gross_by_definition": {
-                    "const": true
+                    "const": false
                   },
                   "statement": {
                     "type": "string",

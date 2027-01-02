@@ -113,6 +113,9 @@ def _publish(
         ],
     }
     baseline = {**full._baseline_catalog(), **catalog_extra}
+    for row in baseline["allocations"]:  # the parent account's equity at the cutoff
+        if row["scope"] == "SYSTEMATIC":
+            row["current_value"] = {**row["current_value"], "value": "200"}
     baseline_root = full._published_baseline(
         tmp_path,
         baseline,

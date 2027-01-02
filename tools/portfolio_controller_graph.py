@@ -442,6 +442,8 @@ _PATH_STAGES = {
     # #624: the disclosure of a restated row (account basis, margin liability line, the two
     # bridges), computed from the sleeve facts the report is then given.
     "tools/strategy_basis_disclosure.py": ["report", "panel"],
+    # per-account, per-day tie of strategy values to broker equity, a report reconciliation check
+    "tools/account_equity_check.py": ["report", "panel"],
     # #624: the table of lens models whose status changes between the sleeve lane and the
     # account lane; the panel reads and verifies it beside the lenses.
     "tools/strategy_basis_lens_moves.py": ["analytics", "panel"],
