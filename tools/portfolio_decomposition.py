@@ -4835,8 +4835,8 @@ def build_decomposition(
         outputs = cast(
             "dict[str, Any]", model_result.get("diagnostic_outputs", model_result)
         )
-        alpha = outputs.get("alpha")
-        pending = alpha.get("range_95") if isinstance(alpha, dict) else None
+        alpha = cast("dict[str, Any]", outputs.get("alpha") or {})
+        pending = alpha.get("range_95")
         if callable(pending):
             alpha["range_95"] = (
                 pending()
