@@ -503,6 +503,10 @@ _PATH_STAGES = {
     "packages/core/src/quant_engine/core/providers.py": [],
     "packages/core/src/quant_engine/core/credentials.py": [],
     "packages/core/src/quant_engine/core/__init__.py": [],
+    # Link-or-copy of identical bytes inside one run folder, and the post-run scratch sweeper (#478):
+    # neither changes an artifact's bytes, so no stage is affected.
+    "packages/core/src/quant_engine/core/linking.py": [],
+    "tools/release_sweep.py": [],
     # WS4 T1.4 (corrective program) scope note: this file is outside that
     # brief's literal write scope, but this one-line declaration for each new
     # `check_*.py` guard is forced by this gate itself -- an undeclared

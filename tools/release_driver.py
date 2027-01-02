@@ -74,6 +74,7 @@ import release_cache_setup
 import release_cycle_recipe
 import release_rehearsal
 import release_cycle_manifest
+import release_sweep
 
 GRAPH_DEFAULT = (
     Path(__file__).resolve().parents[1] / "ops" / "mvp2-release" / "release-stages.json"
@@ -87,6 +88,7 @@ TREE_SCHEME = "git-tree-v2"
 FULL_CEREMONY = "full"
 REPLICA_ONLY = "replica-only"
 ATTESTATION_FILENAME = "merge-attestation.json"
+SWEEP = "sweep"
 # Configuration that decides what code runs on which inputs, whatever a stage's templates say.
 _ALWAYS_BOUND_CONFIG = frozenset(
     {
@@ -212,14 +214,15 @@ class Run:
             raise Refusal("run config mode must be 'probe' or 'release'")
         self.repo = Path(self.values["repo_root"])
         self.cycle = Path(self.values["cycle"])
-        if bind_inputs:
-            self._bind_release_inputs()
         self.state_path = self.cycle / STATE_NAME
         self.state: dict[str, Any] = (
             _read_json(self.state_path)
             if self.state_path.is_file() and not offline
             else {"stages": {}}
         )
+        # once the sweep started, the run is over: its inputs are gone
+        if bind_inputs and SWEEP not in self.state["stages"]:
+            self._bind_release_inputs()
         self.derived: dict[str, str] = {}
         # which ceremony runs decides which later stages apply, not what an earlier stage produced
         self._bound_config = {
@@ -1112,6 +1115,14 @@ def check_ready(
 ) -> None:
     """Every refusal that applies before ``stage`` runs. Raises ``Refusal``; changes nothing."""
 
+    if stage["id"] == SWEEP:
+        # it deletes what the other checks read, so a second attempt could never pass them
+        check_no_live_stage(run)
+        for required in stage.get("requires", []):
+            record = run.state["stages"].get(required, {})
+            if _applies(run, required) and record.get("status") != "ok":
+                raise Refusal(f"{SWEEP} requires {required}, which has not completed")
+        return
     check_needs_config(run, stage)
     check_interpreter(run, stage)
     run.require_frozen_repo()
@@ -1559,6 +1570,11 @@ def _no_builtin_work(run: Run, target: Path) -> dict[str, Any]:
     return {}
 
 
+def _sweep(run: Run, target: Path) -> dict[str, Any]:
+    release_sweep.sweep_stage(run.values, run.cycle)
+    return {}
+
+
 def g2_gate(run: Run, target: Path) -> dict[str, Any]:
     """G2 product measurements on the panel candidate (``release_preflight_g2``): writes the receipt, refuses on FAIL."""
 
@@ -1574,6 +1590,7 @@ _BUILTINS: dict[str, Callable[[Run, Path], dict[str, Any]]] = {
     "replica_provider_generations": replica_provider_generations,
     "remove_replica_attestation": remove_replica_attestation,
     "replica_inventory": replica_inventory,
+    "sweep": _sweep,
 }
 
 
@@ -1975,6 +1992,19 @@ def _applies(run: Run, stage_id: str) -> bool:
 
 
 def _select(run: Run, only: str | None, through: str | None) -> list[str]:
+    selected = _selected(run, only, through)
+    # the sweep ends every run that reaches the end of its ceremony
+    if only is None and SWEEP in run.stage_ids() and SWEEP not in selected:
+        if set(run.stage(SWEEP)["requires"]) & {
+            i for i in selected if _applies(run, i)
+        }:
+            selected.append(SWEEP)
+    if SWEEP in run.state["stages"] and SWEEP in selected:
+        return [SWEEP]
+    return selected
+
+
+def _selected(run: Run, only: str | None, through: str | None) -> list[str]:
     ids = run.stage_ids()
     for name in (only, through):
         if name is not None and name not in ids:
@@ -2353,6 +2383,8 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
 
     run = load_run(config, graph)
     selected = _select(run, None, through)
+    if selected == [SWEEP]:  # published already; only the clean up is left
+        return main(["run", "--config", str(config), "--through", through])
     wanted = {g for i in selected for g in run.stage(i).get("needs_gate", [])}
     drive_to = ["run", "--config", str(config), "--through"]
     for gate, after in (("g0", "ledger"), ("g1", "prep-spec")):
@@ -2393,6 +2425,23 @@ def drive(config: Path, through: str, graph: Path | None) -> int:
         release_id = load_run(config, graph).derive("release_id")
         return main([*drive_to, through, "--confirm-release-id", release_id])
     return main([*drive_to, through])
+
+
+def _run_config_of(cycle_config: Path) -> Path:
+    """Where the cycle recipe writes the run config of a cycle config."""
+
+    config = json.loads(cycle_config.read_text(encoding="utf-8-sig"))
+    written = Path(config.get("out") or config["world"])
+    return written / f"run-{config.get('cycle', 'cycle')}.json"
+
+
+def _swept_run(cycle_config: Path) -> Path | None:
+    try:
+        written = _run_config_of(cycle_config)
+        state = Path(_read_json(written)["cycle"]) / STATE_NAME
+        return written if SWEEP in _read_json(state)["stages"] else None
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2461,16 +2510,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             capture = importlib.import_module("release_capture")
             if held := capture.run(args.config, args.cutoff):
                 return int(held)
+        # a published cycle was swept: building it again would start from nothing
+        if args.through and (swept := _swept_run(args.config)):
+            return main(["run", "--config", str(swept), "--through", args.through])
         failed = release_cycle_recipe.main(
             ["--config", str(args.config), "--cutoff", args.cutoff, *only, *phase]
         )
         if failed or not args.through:
             return failed
         # one verb: drive the run config the recipe just wrote
-        config = json.loads(args.config.read_text(encoding="utf-8-sig"))
-        written = Path(config.get("out") or config["world"])
-        written /= f"run-{config.get('cycle', 'cycle')}.json"
-        return drive(written, args.through, args.graph)
+        return drive(_run_config_of(args.config), args.through, args.graph)
     try:
         # stop and status never consume release inputs: an unmounted root must not block the kill path
         run = load_run(
@@ -2573,7 +2622,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(mode_line(run), flush=True)
         for stage_id in reconcile_state(run):
             print(f"{stage_id}: interrupted earlier; will resume from its own boundary")
-        release_cache_setup.prepare(run.config, run.values, run.cycle)
+        if selected != [SWEEP]:  # a swept run gets no cache again
+            release_cache_setup.prepare(run.config, run.values, run.cycle)
         code = run_selected(run, selected, only=args.only, replace=args.replace)
         warning = release_cache_setup.over_budget(run.values, run.cycle)
         if warning:

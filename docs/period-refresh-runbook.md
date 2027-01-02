@@ -24,6 +24,10 @@ Detail lives elsewhere: captures in `docs/provider-capture-runbook.md` and `docs
 - **Proof runs set `rehearsal_root`.** Without it the driver writes to the live data root. The guard sees
   Python writes only (not pyarrow, git, Node).
 
+- **One run folder per publish.** Create it once (`New-ScratchRun.ps1 -Project qe -Class experiment`) and put the
+  code checkout, `world`, `evidence_root`, `replica_workspace` and any retry in it. Never `evidence` or keep:
+  such a run is never swept. The driver removes the working files itself (`release-driver.md`, "Sweeping scratch").
+
 ## 1. Before sign-in
 
 | Step | Input | Source | Automatic check | Cmd? | Stops / warns |
@@ -104,6 +108,7 @@ Do not carry those typed reasons forward.
 | Restore the previous release: `data_pipeline.py restore-previous --spec <prod spec>` | journal, pointers, authority | one command (tested on a test release, never on live) | |
 | `post-commit-verify`, `archive`, `release-record`, `pack-evidence` | COMMITTED journal | yes (driver stages) | stop |
 | Rebuild capture inventory: `release-record` stage (`capture_required_list.py record`), written beside the release archive | next capture compares against it and refuses a stale one | yes (reached by `cycle --through pack-evidence`; unit-tested, never run for real) | stop |
+| Sweep scratch: stage `sweep`, after `pack-evidence`; also a rehearsal that passed | verified release archive; never a kept, evidence, busy, unmerged or waiting run (`release-driver.md`) | yes (driver stage; synthetic tests only, never run on a real run) | prints bytes freed; a file it cannot remove warns |
 | Keep what the next cycle reads | predecessor world comes from `evidence/release-archives` (`predecessor_archive`); P123 HARs inside it | predecessor yes; Quantbase recording still copied into scratch: g7 | stop |
 
 ## 6. Proof before the next real refresh

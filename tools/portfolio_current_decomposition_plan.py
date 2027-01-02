@@ -16,6 +16,7 @@ import sys
 from typing import Any, Mapping, Sequence, cast
 
 import strategy_basis_disclosure
+from quant_engine.core import link_or_copy
 
 
 BUILDER_VERSION = "0.18.0"
@@ -2152,6 +2153,17 @@ def _target_dates(rows: Sequence[Mapping[str, str]]) -> dict[str, tuple[date, ..
     return {key: tuple(sorted(value)) for key, value in grouped.items()}
 
 
+class _FileBytes(bytes):
+    """The bytes of a file the bundle takes unchanged, so it can link the file."""
+
+    source: Path
+
+    def __new__(cls, source: Path) -> "_FileBytes":
+        value = super().__new__(cls, source.read_bytes())
+        value.source = source
+        return value
+
+
 def _copy_definition(
     definition: Mapping[str, Any], relative_path: str
 ) -> dict[str, object]:
@@ -2368,7 +2380,7 @@ def build_bundle(
             base_source_root, definition, f"base provenance {index}"
         )
         relative = f"inputs/base/provenance/{index:02d}-{path.name}"
-        outputs[relative] = path.read_bytes()
+        outputs[relative] = _FileBytes(path)
         generated_provenance.append(_copy_definition(definition, relative))
 
     factor_manifest_content = public_factor_manifest_path.read_bytes()
@@ -3094,7 +3106,10 @@ def write_bundle(output_root: Path, **kwargs: Any) -> dict[str, object]:
             for relative, content in expected.items():
                 path = destination / PurePosixPath(relative)
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content)
+                if isinstance(content, _FileBytes):
+                    link_or_copy(content.source, path)
+                else:
+                    path.write_bytes(content)
         except Exception:
             shutil.rmtree(destination)
             raise

@@ -6,6 +6,7 @@
 * A new cycle drops the cache and run directory of an earlier, uncommitted cycle of the same
   cutoff.  Only a cycle that wrote ``cycle-owned-outputs.json`` is ever touched.
 * A run refuses to start below ``free_space_floor_gb`` and warns above ``scratch_budget_gb``.
+* Other finished and superseded runs are removed too (``release_sweep``).
 * Caches never go into a scratch run marked evidence or keep: those are never swept.
 """
 
@@ -26,6 +27,7 @@ from quant_engine.core import CacheBaseError
 
 import release_archive
 import release_cache_base
+import release_sweep
 
 OWNED = "cycle-owned-outputs.json"
 BUDGET_GB = 40
@@ -115,6 +117,12 @@ def seed_from_store(values: Mapping[str, str], cycle: Path) -> Path | None:
             partial = store / f"{key}.partial-{os.getpid()}" / "cachebase"
             release_archive.restore(archive, cache_base=partial)
             os.rename(partial.parent, store / key)
+        marker = store / key / release_sweep.MARKER
+        if not marker.is_file():  # so a sweep can remove it once a newer archive exists
+            marker.write_text(
+                json.dumps({"class": "tmp", "keep": False, "purpose": "cache store"}),
+                encoding="utf-8",
+            )
         release_cache_base.seed(stored, base)
     except (release_archive.ArchiveError, CacheBaseError) as exc:
         raise CacheSetupError(f"cache seed failed: {exc}") from exc
@@ -213,6 +221,8 @@ def prepare(
         _refuse_kept(path)
     for path in drop_superseded(config, values, cycle):
         print(f"cache: removed superseded {path}", flush=True)
+    named = [v for v in _strings(config) if "/" in v.replace("\\", "/")]
+    release_sweep.sweep_others(values, cycle, named)
     if "free_space_floor_gb" in values:
         probe = cycle
         while not probe.exists() and probe != probe.parent:

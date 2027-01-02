@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import sleeve_disclosures
+from quant_engine.core import link_or_copy
 
 from quant_engine.core import (
     RELEASE_INPUTS_CAPTURE_PROOF_LAG_DAYS as CAPTURE_PROOF_LAG_DAYS,
@@ -138,6 +139,15 @@ def _path(args: argparse.Namespace) -> int:
     loaded = _load(args)
     print(loaded.path(args.logical))
     return 0
+
+
+def _copy_root(root: Path, staging: Path) -> None:
+    """The pinned root's files, linked where they can be, without its manifest."""
+
+    shutil.copytree(
+        root, staging, symlinks=False, dirs_exist_ok=True, copy_function=link_or_copy
+    )
+    (staging / "release-inputs.manifest.json").unlink()
 
 
 def _canonical_path(path: Path) -> str:
@@ -329,12 +339,11 @@ def _add(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f"{out.name}.building-", dir=out.parent))
     try:
-        shutil.copytree(loaded.root, staging, symlinks=False, dirs_exist_ok=True)
-        (staging / "release-inputs.manifest.json").unlink()
+        _copy_root(loaded.root, staging)
         for logical, source in additions.items():
             target = staging.joinpath(*logical.split("/"))
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
+            link_or_copy(source, target)
         paths = sorted({*loaded.paths, *additions})
         _, pin = build_manifest(staging, paths, cutoff=loaded.cutoff)
         added = load_release_inputs(staging, pin)
@@ -493,7 +502,7 @@ def _new_cutoff(args: argparse.Namespace) -> int:
         for name in paths:
             target = staging.joinpath(*name.split("/"))
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(
+            link_or_copy(
                 sources[name] if name in sources else loaded.path(name), target
             )
         _, pin = build_manifest(staging, paths, cutoff=cutoff)
@@ -613,8 +622,7 @@ def _rebind_predecessor(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f"{out.name}.building-", dir=out.parent))
     try:
-        shutil.copytree(loaded.root, staging, symlinks=False, dirs_exist_ok=True)
-        (staging / "release-inputs.manifest.json").unlink()
+        _copy_root(loaded.root, staging)
         rewritten = {DISCLOSURE_INPUTS, POLICY_MANIFEST}
         for relative in loaded.paths:
             if relative in rewritten:
@@ -627,7 +635,9 @@ def _rebind_predecessor(args: argparse.Namespace) -> int:
                     f"{relative} differs from the pinned manifest in the copy "
                     "(the source changed while it was copied): nothing is published"
                 )
+        (staging / DISCLOSURE_INPUTS).unlink(missing_ok=True)  # may be a link
         (staging / DISCLOSURE_INPUTS).write_bytes(disclosure)
+        (staging / POLICY_MANIFEST).unlink(missing_ok=True)
         (staging / POLICY_MANIFEST).write_bytes(_canonical(policy))
         _, pin = build_manifest(staging, list(loaded.paths), cutoff=loaded.cutoff)
         # the rebuilt root must load under the new pin, and its predecessor must be the committed release

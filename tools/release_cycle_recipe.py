@@ -200,10 +200,8 @@ def context(config: Mapping[str, Any], cutoff: str) -> dict[str, str]:
         previous = values["previous_run"] = release_archive.predecessor_run(
             archives,
             values.get("predecessor_archive"),
-            # a rehearsal writes only under its own folder, so it cannot restore
-            restore_into=None
-            if values.get("rehearsal_root")
-            else Path(values["data_root"]),
+            # the sweeper removes a published run's inputs; this writes them back
+            restore_into=Path(values["data_root"]),
         )
     if previous:
         run = json.loads(Path(expand(previous, values)).read_bytes())
