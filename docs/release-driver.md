@@ -149,6 +149,42 @@ Stage `archive` (release mode, full ceremony, requires `post-commit-verify`; `pa
 reasons are in `docs/decision-refresh-runbook.md`, sections 7 and 11. `{config_file}` in the stage's command is the path of the run
 configuration, which the driver supplies itself.
 
+## Sweeping scratch
+
+Stage `sweep` is the last stage of both ceremonies. It needs no flag: a run that reaches `pack-evidence`
+(full) or `ceremony` (replica only) runs it, and prints the bytes freed. `--only` never includes it.
+
+| Run that passed | Removed | Kept |
+|---|---|---|
+| published (`full`) | everything else in the run folder, saved calculations included (the archive holds them) | state, `logs/`, top-level and `production/` JSON and text (`restore-previous` needs the production spec), login-data files the archive withheld with no governed copy, the folders a `har-root.txt` names, code checkouts |
+| rehearsal (`replica-only` with `rehearsal_root`) | the rest of `rehearsal_root` | the same, and `ev/`, `captures/`, `downloads/` until a release of their cutoff is published |
+| `replica-only` without `rehearsal_root` | nothing | |
+
+It deletes only inside a folder with `.run.json`, never one marked `keep` or class `evidence`, removes a
+junction or symlink as a link without entering it, and removes nothing when no release archive verifies.
+A folder that holds other run folders, or whose `.run.json` owner is `legacy`, is a project folder, not a
+run, and is never swept.
+
+At the start of every `run`, and again when a publish is swept, the other run folders beside this one
+are removed when they are finished: committed and archived, or not written to for 24 hours. A run is left, and
+the reason printed, when any of these holds: `keep` or `evidence`; it holds a folder of the live release's inputs (the
+next cycle reads them) or a path the current run config names; a process or running stage uses it; a checkout in it
+has uncommitted changes or a commit that is not on `origin/main`; a dry run in it is newer than the last publish.
+A rehearsal sweeps nothing outside its own folder. Unpacked cache-store copies of older archives go the same way.
+
+Once a run is swept its other stages cannot run again: `run --through` only finishes the sweep. The next cycle
+writes the predecessor's inputs back from the archive (`predecessor_run`), also in a rehearsal.
+
+Identical files are hard-linked instead of copied where nothing rewrites them and the publication rules allow
+it: release-input roots (the captured IBKR XML), base decomposition inputs and plan provenance
+(`quant_engine.core.link_or_copy`). A link is made only inside one run folder, and never from or to a
+generation bundle, which publication refuses when a file has a second name. So the copies between
+`candidates/` and `generations/` stay copies.
+
+NTFS compression of run folders is not used. On 4.71 GB of run output (596 files, 2027-01-02, one round
+on a busy workstation) it cut the size on disk to 1.77 GB but took writing with fsync from 176 s to
+548 s; reading and parsing was unchanged (128 s, 124 s).
+
 ## State
 
 `<cycle>/release-driver-state.json` records per stage its status, code identity, seconds,

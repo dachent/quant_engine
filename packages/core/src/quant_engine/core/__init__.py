@@ -195,6 +195,7 @@ from quant_engine.core.credentials import (
     sources_from_config,
 )
 from quant_engine.core.directory_identity import inventory_identity
+from quant_engine.core.linking import link_or_copy
 from quant_engine.core.run_storage import process_alive, process_started
 from quant_engine.core.interpreter import (
     InterpreterRefusal,
@@ -226,6 +227,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "BitwardenSource",
+    "link_or_copy",
     "CredentialError",
     "CredentialPlan",
     "CredentialResolver",

@@ -170,6 +170,7 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
 
     from quant_engine.core import (
         is_cutoff_dependent_release_input,
+        link_or_copy,
         load_release_inputs,
     )
     import release_inputs
@@ -181,9 +182,13 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
     stage = out.with_name(out.name + "-src")
     files: dict[str, Path] = {}
 
-    def put(logical: str, data: bytes) -> Path:
+    def put(logical: str, data: bytes | Path) -> Path:
         path = stage / logical
-        write_once(path, data)
+        if isinstance(data, Path) and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            link_or_copy(data, path)
+        else:
+            write_once(path, data.read_bytes() if isinstance(data, Path) else data)
         files[logical] = path
         return path
 
@@ -194,7 +199,7 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
 
     def implementation(name: str, path: Path, why: str) -> None:
         logical = INPUTS + "implementation/" + name
-        target = put(logical, path.read_bytes())
+        target = put(logical, path)
         provenance.append(
             {
                 "path": logical,
@@ -247,7 +252,7 @@ def release_inputs_cycle(step: Mapping[str, Any], values: Mapping[str, str]) -> 
         json.dumps(listing, indent=1).encode(),
     )
     for logical, source in step["files"].items():
-        put(logical, src(source).read_bytes())
+        put(logical, src(source))
 
     # sleeve declarations: last cycle's documents with this capture's cutoff and source pins
     def carried(name: str) -> Path:

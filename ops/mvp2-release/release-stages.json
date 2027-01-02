@@ -2533,7 +2533,8 @@
       ],
       "state_snapshot_to": "{cycle}/release-driver-state-at-pack.json",
       "only_ceremony": "full"
-    }
+    },
+    {"id": "sweep", "explicit": true, "requires": ["pack-evidence", "ceremony"], "builtin": "sweep"}
   ],
   "config_paths": {
     "retained_cache_base": {
