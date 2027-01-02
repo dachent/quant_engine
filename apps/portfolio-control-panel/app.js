@@ -4618,7 +4618,8 @@
   // closed disclosure.  Nothing is removed or reworded: the text stays in the cell (and in textContent).
   const DENSE_CELL_COLUMNS = {
     "implementation-table": [1, 11, 12, 13],
-    "underwriting-table": [1, 2, 3, 4, 5, 6],
+    // column 3, model versus account, stays open: folding it hid the causal waterfall
+    "underwriting-table": [1, 2, 4, 5, 6],
     "factor-model-table": [1, 6, 7, 11],
     "observation-windows-table": [4, 5],
   };
