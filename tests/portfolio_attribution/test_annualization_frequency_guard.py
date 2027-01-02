@@ -164,6 +164,8 @@ def test_the_qsi_weekly_shape_is_a_correct_short_window_annualization(
     assert metrics["observed_end"] == "2026-07-10"
     assert metrics["active_return_annualized"] is not None
     # Byte for byte: this digest was taken from the producer before the guard existed.
+    # The alpha fields were added later, so they are left out of it.
+    del metrics["alpha_annualized"], metrics["alpha_range_95"]
     digest = hashlib.sha256(canonical_json_bytes(row)).hexdigest()
     assert digest == _QSI_SHAPE_ROW_SHA256
 

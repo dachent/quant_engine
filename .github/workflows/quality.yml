@@ -202,6 +202,7 @@ jobs:
           tools/codex_scope_guard.py
           tools/merge_readiness.py
           tools/portfolio_adverse_loss.py
+          tools/portfolio_alpha_range.py
           tools/portfolio_attribution.py
           tools/attribution_reference_inputs.py
           tools/portfolio_attribution_returns.py

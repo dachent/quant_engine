@@ -340,8 +340,16 @@ def test_without_a_declaration_the_catalog_is_unchanged(tmp_path: Path) -> None:
     assert all("sleeve_basis" not in row for row in catalog["comparisons"])
     assert all("sleeve_basis" not in row for row in catalog["benchmark_comparisons"])
     assert not any("basis" in item.artifact_id for item in artifacts)
-    # the builder before this branch (the keystone's bytes) produced exactly these bytes
-    assert hashlib.sha256(content).hexdigest() == SWITCH_OFF_SHA256
+    # the builder before this branch (the keystone's bytes) produced exactly these bytes;
+    # the alpha fields were added later, so they are left out of the comparison
+    earlier = json.loads(content)
+    assert canonical_json_bytes(earlier) == content
+    for row in (*earlier["comparisons"], *earlier["benchmark_comparisons"]):
+        for name in ("alpha_annualized", "alpha_range_95"):
+            (row.get("metrics") or {}).pop(name, None)
+    assert (
+        hashlib.sha256(canonical_json_bytes(earlier)).hexdigest() == SWITCH_OFF_SHA256
+    )
 
 
 def test_declaration_and_facts_are_supplied_together(tmp_path: Path) -> None:

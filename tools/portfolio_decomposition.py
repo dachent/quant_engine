@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_right
 import csv
+import functools
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -36,6 +37,7 @@ from quant_engine.core import (
     rename_directory_with_retry,
 )
 from quant_engine.core.contracts import canonical_json_bytes
+import portfolio_alpha_range as alpha_range
 
 
 ANALYTICS_SCHEMA_VERSION: Final = 3
@@ -189,6 +191,8 @@ class ModelDefinition:
     parsimony_tolerance: float
     estimator: str
     smoothness_candidates: tuple[float, ...]
+    # a pairing outside the strategy's own market, whose trading days differ
+    other_market: bool = False
 
 
 @dataclass(frozen=True)
@@ -434,6 +438,10 @@ def _model_definition(value: Mapping[str, Any], index: int) -> ModelDefinition:
         expected_keys.add("estimator")
     if "as_of_date" in value:
         expected_keys.add("as_of_date")
+    if "other_market" in value:
+        if value["other_market"] is not True:
+            raise DecompositionError(f"{name}.other_market must be true when present")
+        expected_keys.add("other_market")
     if estimator == "DYNAMIC_FLS":
         expected_keys.add("smoothness_candidates")
     _strict_keys(
@@ -532,6 +540,7 @@ def _model_definition(value: Mapping[str, Any], index: int) -> ModelDefinition:
         ),
         estimator=estimator,
         smoothness_candidates=smoothness,
+        other_market="other_market" in value,
     )
 
 
@@ -2072,6 +2081,7 @@ def _consumed_producer_identity() -> dict[str, str]:
     """Hash only the local bytes the decomposition producer actually consumes."""
 
     paths = {
+        "alpha_range": Path(alpha_range.__file__).resolve(),
         "canonical_json": Path(canonical_json_bytes.__code__.co_filename).resolve(),
         "methodology": METHODOLOGY_PATH.resolve(),
         "producer": Path(__file__).resolve(),
@@ -2834,6 +2844,113 @@ def _annualize_coefficient_standard_error(
     return periodic_standard_error * periods_per_year
 
 
+def _simplex_intercepts(
+    matrix: FloatArray, targets: FloatArray, ridge: float
+) -> FloatArray:
+    """``_fit``'s long-only intercept for many return series over one factor matrix.
+
+    The same problem solved for every row at once, with momentum.
+    """
+
+    centered = matrix - np.mean(matrix, axis=0)
+    quadratic = centered.T @ centered + ridge * np.eye(matrix.shape[1])
+    linear = (targets - np.mean(targets, axis=1, keepdims=True)) @ centered
+    lipschitz = max(2.0 * float(np.linalg.eigvalsh(quadratic)[-1]), 1e-12)
+    rows, factors = linear.shape
+    positions = np.arange(1, factors + 1, dtype=np.float64)
+    weights = np.full((rows, factors), 1.0 / factors)
+    point, momentum = weights, 1.0
+    for _ in range(20_000):
+        stepped = point - 2.0 * (point @ quadratic - linear) / lipschitz
+        # project each row on the simplex, as _project_simplex does for one
+        ordered = -np.sort(-stepped, axis=1)
+        cumulative = np.cumsum(ordered, axis=1) - 1.0
+        support = np.sum(ordered - cumulative / positions > 0.0, axis=1)
+        threshold = cumulative[np.arange(rows), support - 1] / support
+        updated = np.maximum(stepped - threshold[:, None], 0.0)
+        if float(np.max(np.abs(updated - weights))) <= 1e-10:
+            weights = updated
+            break
+        following = (1.0 + math.sqrt(1.0 + 4.0 * momentum * momentum)) / 2.0
+        point = updated + (momentum - 1.0) / following * (updated - weights)
+        weights, momentum = updated, following
+    else:
+        raise DecompositionError("constrained regression did not converge")
+    return cast(FloatArray, np.mean(targets - weights @ matrix.T, axis=1))
+
+
+def _static_alpha_range(
+    matrix: FloatArray,
+    target: FloatArray,
+    fit: Fit,
+    ridge: float,
+    constraint: str,
+    periods_per_year: int,
+) -> dict[str, Any]:
+    predicted = _predict(fit, matrix)
+    if constraint != "UNCONSTRAINED":
+        return alpha_range.bootstrap_range(
+            predicted,
+            target - predicted,
+            lambda series: _simplex_intercepts(matrix, series, ridge),
+            matrix.shape[1] + 1.0,
+            periods_per_year,
+            seed=_data_digest(matrix, target),
+            selected=True,
+        )
+    design = np.column_stack((np.ones(len(target), dtype=np.float64), matrix))
+    penalty = np.diag(np.array([0.0, *([ridge] * matrix.shape[1])], dtype=np.float64))
+    solve = np.linalg.pinv(design.T @ design + penalty) @ design.T
+    return alpha_range.linear_range(
+        solve[0],
+        target - predicted,
+        float(np.trace(solve @ design)),
+        periods_per_year,
+        selected=True,
+    )
+
+
+def _dynamic_alpha_range(
+    matrix: FloatArray,
+    target: FloatArray,
+    fit: DynamicFit,
+    smoothness: float,
+    ridge: float,
+    periods_per_year: int,
+) -> dict[str, Any]:
+    """The smoother's intercept is linear in the returns: recover its weights."""
+
+    count, factors = matrix.shape
+    identity = np.eye(factors, dtype=np.float64)
+    diagonal = [
+        np.outer(row, row)
+        + (ridge + smoothness * (1.0 if index in {0, count - 1} else 2.0)) * identity
+        for index, row in enumerate(matrix)
+    ]
+    off_diagonal = [-smoothness * identity for _ in range(count - 1)]
+    solved, _status = _block_tridiagonal_solve(
+        diagonal, off_diagonal, matrix[:, :, None]
+    )
+    remainder = 1.0 - np.sum(matrix * solved[:, :, 0], axis=1)
+    denominator = float(np.sum(remainder))
+    if abs(denominator) <= 1e-12:
+        return alpha_range.unavailable("UNAVAILABLE_NO_RESIDUAL_VARIATION")
+    inverse, _status = _block_tridiagonal_inverse_diagonal(diagonal, off_diagonal)
+    effective = (
+        sum(
+            float(row @ block @ row) for row, block in zip(matrix, inverse, strict=True)
+        )
+        + float(remainder @ remainder) / denominator
+    )
+    return alpha_range.linear_range(
+        remainder / denominator,
+        target - fit.fitted,
+        effective,
+        periods_per_year,
+        selected=True,
+    )
+
+
 class _TerminalStateRecursion:
     """Carry the block-Thomas forward pass while a history grows one row at a time.
 
@@ -3193,10 +3310,13 @@ def _dynamic_model_result(
             gross_alpha = annualized_observed
             gross_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
         elif live_basis is not None and live_basis != "MODEL":
-            # an all-model series (backtest then the model's own live record) has no
-            # realized basis to attribute an observed alpha to
             net_alpha = annualized_observed
             net_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
+        else:
+            # an all-model series has no realized basis: the fitted intercept is
+            # still published, named as simulated so nothing reads it as realized
+            net_alpha = annualized_observed
+            net_status = "DIAGNOSTIC_ONLY_SIMULATED_RETURNS"
     elif observed_basis == "GROSS":
         gross_alpha = annualized_observed
         gross_status = "AVAILABLE_OBSERVED_BASIS"
@@ -3218,6 +3338,14 @@ def _dynamic_model_result(
         "alpha": {
             "annualized_standard_error": None,
             "confidence_status": "UNAVAILABLE_DYNAMIC_PATH_INFERENCE",
+            "range_95": _dynamic_alpha_range(
+                train_matrix,
+                train_target,
+                train_fit,
+                selected_smoothness,
+                ridge,
+                model.periods_per_year,
+            ),
             "gross_annualized": _number(gross_alpha),
             "gross_status": gross_status,
             "net_annualized": _number(net_alpha),
@@ -3469,6 +3597,7 @@ def _factor_anchor_observations(
     bucket_receipts: list[dict[str, object]] = []
     rejected_bucket_receipts: list[dict[str, object]] = []
     assigned: set[date] = set()
+    unmatched_factor_day = False
     for left, right in zip(anchors, anchors[1:]):
         source_gap: tuple[Mapping[str, object], Mapping[str, object]] | None = None
         for prior_segment, next_segment in zip(
@@ -3597,9 +3726,35 @@ def _factor_anchor_observations(
                 continue
             if not bucket_intersects_target_scope:
                 continue
+            if model.other_market:
+                # the factor's market traded and the strategy's did not
+                unmatched_factor_day = True
+                rejected_bucket_receipts.append(
+                    {
+                        "factor_anchor": right.isoformat(),
+                        "prior_factor_anchor": left.isoformat(),
+                        "reason": "NO_TARGET_SESSION_OTHER_MARKET",
+                        "target_labels": [],
+                    }
+                )
+                continue
             raise DecompositionError(
                 f"factor anchor {right.isoformat()} has no admitted target labels"
             )
+        if unmatched_factor_day:
+            # this return spans the unmatched factor day too: pairing it with one
+            # factor period would misattribute it, so it is left out as well
+            unmatched_factor_day = False
+            assigned.update(labels)
+            rejected_bucket_receipts.append(
+                {
+                    "factor_anchor": right.isoformat(),
+                    "prior_factor_anchor": left.isoformat(),
+                    "reason": "TARGET_SPANS_UNMATCHED_FACTOR_DAY",
+                    "target_labels": [label.isoformat() for label in labels],
+                }
+            )
+            continue
         if policy.target_calendar == "SESSION_LABELLED":
             unscheduled = [day for day in off_schedule_days if left < day <= right]
             if unscheduled:
@@ -4252,10 +4407,13 @@ def _model_result(
             gross_alpha = annualized_observed
             gross_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
         elif live_basis is not None and live_basis != "MODEL":
-            # an all-model series (backtest then the model's own live record) has no
-            # realized basis to attribute an observed alpha to
             net_alpha = annualized_observed
             net_status = "DIAGNOSTIC_ONLY_MIXED_MODEL_BASIS"
+        else:
+            # an all-model series has no realized basis: the fitted intercept is
+            # still published, named as simulated so nothing reads it as realized
+            net_alpha = annualized_observed
+            net_status = "DIAGNOSTIC_ONLY_SIMULATED_RETURNS"
     elif observed_basis == "GROSS":
         gross_alpha = annualized_observed
         gross_status = "AVAILABLE_OBSERVED_BASIS"
@@ -4277,6 +4435,17 @@ def _model_result(
         "alpha": {
             "annualized_standard_error": _number(alpha_standard_error),
             "confidence_status": confidence_status,
+            # a bootstrap re-runs the fit hundreds of times, so only the model a
+            # series selects is ranged: build_decomposition calls this and drops it
+            "range_95": functools.partial(
+                _static_alpha_range,
+                train_matrix,
+                train_target,
+                fit,
+                selected_ridge,
+                model.constraint,
+                model.periods_per_year,
+            ),
             "gross_annualized": _number(gross_alpha),
             "gross_status": gross_status,
             "net_annualized": _number(net_alpha),
@@ -4726,8 +4895,21 @@ def build_decomposition(
     selections = _select_models(results, spec.models)
     selected_model_ids = {str(item["model_id"]) for item in selections}
     for model_result in results:
-        if str(model_result["model_id"]) not in selected_model_ids:
+        selected = str(model_result["model_id"]) in selected_model_ids
+        if not selected:
             model_result.pop("orthogonal_attribution", None)
+        # a failed quality gate moves the computed alpha under diagnostic_outputs
+        outputs = cast(
+            "dict[str, Any]", model_result.get("diagnostic_outputs", model_result)
+        )
+        alpha = cast("dict[str, Any]", outputs.get("alpha") or {})
+        pending = alpha.get("range_95")
+        if callable(pending):
+            alpha["range_95"] = (
+                pending()
+                if selected
+                else alpha_range.unavailable("UNAVAILABLE_NOT_SELECTED_MODEL")
+            )
     methodology_hash, methodology_size = hash_file(METHODOLOGY_PATH)
     for model_result in results:
         model_id = str(model_result["model_id"])
